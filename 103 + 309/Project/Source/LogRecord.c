@@ -2,6 +2,7 @@
 #include "DebugWatch.h"
 
 #define EVENT_RECORD_LENGTH 100
+#define LOG_STARTUP_RETRY_INTERVAL_SECONDS 60U
 
 typedef struct LOG_RECORD_RUNTIME_TAG
 {
@@ -9,6 +10,7 @@ typedef struct LOG_RECORD_RUNTIME_TAG
 	UINT8 records[EVENT_RECORD_LENGTH][2];
 	LOG_RECORD_FLAG flags;
 	UINT32 uptimeSeconds;
+	UINT32 startupLastAttemptSeconds;
 	UINT32 lastSaveSeconds[EVENT_NUM];
 	UINT8 lastSaveValid[EVENT_NUM];
 	UINT8 eventLatch[EVENT_NUM];
@@ -18,6 +20,9 @@ typedef struct LOG_RECORD_RUNTIME_TAG
 UINT32 su32_Interval_S_Tcnt = 0;
 
 static LogRecordRuntime s_log_record;
+
+static UINT8 LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt);
+static void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt);
 
 #if DEBUG_WATCH_ENABLED
 void LogRecord_DebugWatchBind(DEBUG_WATCH_ROOT *watch)
@@ -82,6 +87,8 @@ static UINT8 LogRecord_IsEntryValid(UINT8 event, UINT8 delta)
 void LogRecord_RequestStartup(void)
 {
 	s_log_record.flags.bits.Log_StartUp = 1U;
+	/* Persist before the main loop can commit a main-switch shutdown. */
+	(void)LogEvent_EEPROM(BMS_START_UP, &su32_Interval_S_Tcnt);
 }
 
 void LogRecord_RequestSleep(void)
@@ -89,61 +96,93 @@ void LogRecord_RequestSleep(void)
 	LogEvent_Record(1U, BMS_SLEEP, &su32_Interval_S_Tcnt);
 }
 
-UINT8 LogTime_Map(UINT32 *Time_S_Cnt)
+static UINT8 LogTime_Map(UINT32 seconds)
 {
-	UINT8 result = 0;
-
-	if ((*Time_S_Cnt) <= 60)
+	if (seconds <= 60U)
 	{
-		result = 171;
+		return 171U;
 	}
-	else if ((*Time_S_Cnt) <= 3600 * 168)
+	if (seconds <= 3600UL * 168U)
 	{
-		result = (UINT8)((*Time_S_Cnt) / 3600 + (((*Time_S_Cnt) % 3600) > 0 ? 1 : 0));
+		return (UINT8)(seconds / 3600U + ((seconds % 3600U) != 0U ? 1U : 0U));
 	}
-	else
-	{
-		result = 170;
-	}
-
-	(*Time_S_Cnt) = 0;
-	return result;
+	return 170U;
 }
 
-void LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
+static UINT8 LogRecord_ConfirmSaved(UINT8 point)
 {
-	if (!LogRecord_CanSaveEvent(event))
-	{
-		return;
-	}
+	UINT8 saved_point;
+	UINT8 saved_records[EVENT_RECORD_LENGTH][2];
 
-	if (s_log_record.point >= EVENT_RECORD_LENGTH)
-	{
-		s_log_record.point = 0;
-	}
-
-	s_log_record.records[s_log_record.point][0] = event;
-	s_log_record.records[s_log_record.point][1] = LogTime_Map(Time_S_Cnt);
-	if (event == BMS_START_UP)
-	{
-		s_log_record.records[s_log_record.point][1] = 0;
-	}
-	++s_log_record.point;
-
-	if (StorageFlash_SaveLogData(s_log_record.point, (const UINT8(*)[2])s_log_record.records))
-	{
-		LogRecord_MarkEventSaved(event);
-	}
+	/* A programming error may be reported after the complete record landed. */
+	return (UINT8)(StorageFlash_LoadLogData(&saved_point, saved_records) &&
+		(saved_point == point) &&
+		(memcmp(saved_records, s_log_record.records, sizeof(saved_records)) == 0));
 }
 
-void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
+static UINT8 LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
+{
+	UINT8 first;
+	UINT8 next_point;
+	UINT8 old_records[2][2];
+	UINT8 prepend_startup;
+
+	if ((event >= EVENT_NUM) || !LogRecord_CanSaveEvent(event))
+	{
+		return 0U;
+	}
+
+	first = (s_log_record.point >= EVENT_RECORD_LENGTH) ? 0U : s_log_record.point;
+	next_point = first;
+	prepend_startup = (UINT8)(s_log_record.flags.bits.Log_StartUp && (event != BMS_START_UP));
+	if ((event == BMS_START_UP) || prepend_startup)
+	{
+		s_log_record.startupLastAttemptSeconds = s_log_record.uptimeSeconds;
+	}
+	memcpy(old_records[0], s_log_record.records[first], 2U);
+	if (prepend_startup)
+	{
+		s_log_record.records[next_point][0] = BMS_START_UP;
+		s_log_record.records[next_point][1] = 0U;
+		next_point = (UINT8)((next_point + 1U) % EVENT_RECORD_LENGTH);
+		memcpy(old_records[1], s_log_record.records[next_point], 2U);
+	}
+	s_log_record.records[next_point][0] = (UINT8)event;
+	s_log_record.records[next_point][1] = (event == BMS_START_UP) ? 0U : LogTime_Map(*Time_S_Cnt);
+	++next_point;
+
+	/* Both events share one snapshot; failed writes must not consume either. */
+	if (!StorageFlash_SaveLogData(next_point, (const UINT8(*)[2])s_log_record.records) &&
+		!LogRecord_ConfirmSaved(next_point))
+	{
+		memcpy(s_log_record.records[first], old_records[0], 2U);
+		if (prepend_startup)
+		{
+			memcpy(s_log_record.records[(first + 1U) % EVENT_RECORD_LENGTH], old_records[1], 2U);
+		}
+		return 0U;
+	}
+
+	s_log_record.point = next_point;
+	*Time_S_Cnt = 0U;
+	if ((event == BMS_START_UP) || prepend_startup)
+	{
+		s_log_record.flags.bits.Log_StartUp = 0U;
+		LogRecord_MarkEventSaved(BMS_START_UP);
+	}
+	LogRecord_MarkEventSaved(event);
+	return 1U;
+}
+
+static void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
 {
 	if (BMS_START_UP == event)
 	{
-		if (s_log_record.flags.bits.Log_StartUp)
+		if (s_log_record.flags.bits.Log_StartUp &&
+			((UINT32)(s_log_record.uptimeSeconds - s_log_record.startupLastAttemptSeconds) >=
+			 LOG_STARTUP_RETRY_INTERVAL_SECONDS))
 		{
 			LogEvent_EEPROM(event, Time_S_Cnt);
-			s_log_record.flags.bits.Log_StartUp = 0U;
 		}
 	}
 	else if (BMS_SLEEP == event)

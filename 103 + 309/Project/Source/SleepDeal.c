@@ -8,7 +8,7 @@ typedef struct SLEEP_RUNTIME_TAG
 	UINT8 ext_comm;
 	UINT8 boot_sleep;
 	UINT8 chg_wake;
-	UINT8 reserved;
+	UINT8 main_sw_sleep_handled;
 } SLEEP_RUNTIME;
 
 static SLEEP_RUNTIME s_sleep;
@@ -129,7 +129,21 @@ static UINT8 SleepDeal_IsWakeupValid(void)
 	}
 }
 
-void SleepDeal_Continue(UINT8 sleep_mode)
+void SleepDeal_ServiceMainSwitch(void)
+{
+	if (SleepDeal_IsMainSwitchClosed() || SleepDeal_IsChargerWakeupActive())
+	{
+		s_sleep.main_sw_sleep_handled = 0U;
+		return;
+	}
+	if (s_sleep.main_sw_sleep_handled == 0U)
+	{
+		s_sleep.main_sw_sleep_handled = 1U;
+		SleepDeal_EnterResetSleep(DEEP_MODE);
+	}
+}
+
+void SleepDeal_EnterResetSleep(UINT8 sleep_mode)
 {
 	UINT16 boot_flag;
 
@@ -137,9 +151,6 @@ void SleepDeal_Continue(UINT8 sleep_mode)
 	{
 	case NORMAL_MODE:
 		boot_flag = FLASH_NORMAL_SLEEP_VALUE;
-		break;
-	case HICCUP_MODE:
-		boot_flag = FLASH_HICCUP_SLEEP_VALUE;
 		break;
 	case DEEP_MODE:
 		boot_flag = FLASH_DEEP_SLEEP_VALUE;
@@ -149,6 +160,9 @@ void SleepDeal_Continue(UINT8 sleep_mode)
 	}
 
 	IrqDebug_SetPhase((uint8_t)IRQDBG_PHASE_SLEEP_PREPARE);
+	LedBar_SetSleep(1U);
+	/* Logging failure must not veto a protective shutdown. */
+	LogRecord_RequestSleep();
 	LowPowerSleep_SaveResetState();
 	BootFlag_Write(boot_flag);
 	InitAFE1_Sleep(0);

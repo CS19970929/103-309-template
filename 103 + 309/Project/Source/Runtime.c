@@ -63,6 +63,8 @@ void Runtime_RunOnce(void)
 	FactoryAging_Task();
 	DebugHooks_RuntimeAfterAging();
 
+	/* Keep switch shutdown ahead of AFE access and independent of the 1s tick. */
+	SleepDeal_ServiceMainSwitch();
 	APP_LedBar();
 	DebugHooks_RuntimeAfterLed();
 

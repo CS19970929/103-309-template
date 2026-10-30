@@ -32,7 +32,6 @@ typedef struct LEDBAR_RUNTIME_TAG
     uint8_t startup_display_armed;
     uint8_t key_active;
     uint8_t main_sw_closed;
-    uint8_t main_sw_sleep_handled;
     uint8_t blink_active;
     uint8_t blink_tick;
 } LedBarRuntime;
@@ -46,8 +45,6 @@ static const LedBarLed s_ledbar_leds[LEDBAR_SOC_LED_COUNT] =
 };
 
 static LedBarRuntime s_ledbar;
-
-extern void low_power_log_and_commit_sleep(uint8_t sleep_mode);
 
 #if DEBUG_WATCH_ENABLED
 void LedBar_DebugWatchBind(DEBUG_WATCH_ROOT *watch)
@@ -235,34 +232,6 @@ static void LedBar_ServiceStartupDisplayWindow(void)
     }
 }
 
-static void LedBar_ServiceMainSwitch(void)
-{
-    uint8_t closed = LedBar_ReadMainSwitchClosed();
-
-    s_ledbar.main_sw_closed = closed;
-    if (closed != 0u)
-    {
-        s_ledbar.main_sw_sleep_handled = 0u;
-        return;
-    }
-
-    if (LedBar_IsChargeActive() != 0u)
-    {
-        s_ledbar.main_sw_sleep_handled = 0u;
-        return;
-    }
-
-    if (s_ledbar.main_sw_sleep_handled != 0u)
-    {
-        return;
-    }
-
-    s_ledbar.main_sw_sleep_handled = 1u;
-    LedBar_SaveSleepSoc();
-    LedBar_SetSleep(1u);
-    low_power_log_and_commit_sleep(DEEP_MODE);
-}
-
 static void LedBar_ServiceSocKey(void)
 {
     uint8_t pressed;
@@ -306,7 +275,6 @@ void LedBar_Init(void)
     s_ledbar.indicator_mask = LEDBAR_ICON_PERCENT_MASK;
     s_ledbar.soc_display_10ms = 0u;
     s_ledbar.startup_display_armed = 0u;
-    s_ledbar.main_sw_sleep_handled = 0u;
     s_ledbar.blink_active = 0u;
     s_ledbar.blink_tick = 0u;
     LedBar_GpioInitForDisplay();
@@ -444,9 +412,9 @@ void APP_LedBar(void)
     uint8_t display_value;
 
     LedBar_EnsureInit();
-    LedBar_ServiceMainSwitch();
+    s_ledbar.main_sw_closed = LedBar_ReadMainSwitchClosed();
     if ((s_ledbar.main_sw_closed == 0u) &&
-        (s_ledbar.main_sw_sleep_handled != 0u))
+        (LedBar_IsChargeActive() == 0u))
     {
         return;
     }

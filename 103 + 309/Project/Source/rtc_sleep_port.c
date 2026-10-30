@@ -65,12 +65,6 @@ UINT8 RtcSleep_PortIsEmergencyWakeVoltage(void)
     return (UINT8)(g_stCellInfoReport.u16VCellMin <= 2750U);
 }
 
-void RtcSleep_PortCommitResetSleep(UINT8 sleep_mode)
-{
-    LogRecord_RequestSleep();
-    SleepDeal_Continue(sleep_mode);
-}
-
 void RtcSleep_PortEnterStop(void)
 {
     Feed_IWatchDog;

@@ -1,7 +1,8 @@
 #ifndef SLEEPDEAL_H
 #define SLEEPDEAL_H
 
-void SleepDeal_Continue(UINT8 sleep_mode);
+void SleepDeal_ServiceMainSwitch(void);
+void SleepDeal_EnterResetSleep(UINT8 sleep_mode);
 void BootFlag_Write(UINT16 flag);
 UINT16 BootFlag_Read(void);
 void BootFlag_Clear(void);

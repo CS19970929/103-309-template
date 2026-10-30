@@ -97,17 +97,6 @@ static void lp_refresh_status(void)
     g_stLowPowerRtcStatus.idleMax = sys_time.time_enter_rtc;
 }
 
-void low_power_log_and_commit_sleep(uint8_t sleep_mode)
-{
-    if ((sleep_mode != NORMAL_MODE) && (sleep_mode != DEEP_MODE))
-    {
-        LowPower_Request(NO_SLEEP);
-        return;
-    }
-
-    RtcSleep_PortCommitResetSleep(sleep_mode);
-}
-
 void LowPower_Request(enum _SLEEP_MODE mode)
 {
     switch (mode)
@@ -255,7 +244,7 @@ static bool rtc_sleep_run_hiccup_cycle(void)
             g_stLowPowerRtcStatus.last = g_stLowPowerRtcStatus.sleep;
             RtcSleep_PortAddRuntimeSeconds(g_stLowPowerRtcStatus.sleep);
             LowPower_Request(DEEP_MODE);
-            low_power_log_and_commit_sleep(DEEP_MODE);
+            SleepDeal_EnterResetSleep(DEEP_MODE);
             return false;
         }
 
@@ -302,7 +291,7 @@ void rtc_sleep(void)
     {
     case NORMAL_MODE:
     case DEEP_MODE:
-        low_power_log_and_commit_sleep(sleep_mode);
+        SleepDeal_EnterResetSleep(sleep_mode);
         break;
     case HICCUP_MODE:
         rtc_sleep_prepare_rtc();

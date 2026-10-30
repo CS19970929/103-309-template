@@ -3,8 +3,17 @@
 文档状态：CURRENT
 源码验证：PARTIAL
 主要参考源码：`rtc_sleep.c`, `rtc_sleep.h`, `rtc_sleep_port.c`, `RTC.c`, `SleepDeal.c`, `LowPowerSleep.c`, `conf.c`, `Can_HDX.c`, `SocEnhance.c`, `LedBar.c`
-最后更新时间：2026-06-04
+最后更新时间：2026-10-31
 未确认事项：factory aging / AFE not idle 是否阻塞 sleep、`OtherElement` 普通休眠和 RTC 参数是否仍为有效需求。
+
+## 2026-10-31 开关关机与事件日志
+
+- `Runtime_Boot()` 在进入主循环前通过 `LogRecord_RequestStartup()` 立即尝试保存开机事件，成功才清除待记录标志；运行期间失败后每 60 秒重试，新的事件/休眠提交可立即携带待补的开机事件；开机事件间隔字段仍为 `0`。
+- 主开关断开且 `MosStartup_Is5vChargeActive()` 为假时，由 `SleepDeal_ServiceMainSwitch()` 提交深休眠。该检查位于 `Runtime_RunOnce()` 的 LED/AFE 任务之前，不受 1 秒任务节拍限制。`LedBar` 仅处理显示，不再保存日志或执行关机。
+- `NORMAL_MODE/DEEP_MODE` 统一走 `SleepDeal_EnterResetSleep()`：关闭显示、提交日志、保存核心状态与休眠 SOC、写 BKP 标记、请求 AFE SLEEP、复位。RTC 周期 HICCUP STOP 及旧 BKP 启动标记的读取兼容保留。
+- 若开机日志仍待保存，下一条事件（包括休眠）与开机一起提交同一份原格式 Flash 快照。失败回读确认仍未保存时恢复被覆盖记录，指针、计时和开机标志不提交；日志失败不能阻止保护休眠。持续 Flash 故障或掉电仍可能丢失尚未保存的事件。
+- 配套上位机对 `0xC008` 发出一次 100-register 读取，完整验证后更新界面；失败时整批重读。CAN 使用已有 `read_block_words` 固定本批数据，多帧发送期间新增日志不影响该批内容。旧工具自行多次分段读取仍不具备跨请求快照保证。
+- 验证：`tools/run_log_sleep_host_test.py` 覆盖真实 C 源码的快速关机、101 个队列指针位置、失败回滚、完成写入后的失败结果确认、开关/充电条件和统一关机顺序；`tools/test_log_read_consistency.py` 覆盖串口/CAN 整批读取及失败重试。ARMCC 验证为 Release/Debug 目标文件编译，不包含链接、BIN 或实板验收。
 
 ## 2026-06-02 源码复核补充
 
@@ -29,16 +38,22 @@
 运行态入口：
 
 ```text
-Runtime_RunIoAndPowerTasks()
-  rtc_sleep()
+Runtime_RunOnce()
+  SleepDeal_ServiceMainSwitch()  // 每轮，AFE 访问之前
+  APP_LedBar()
+  App_AFEGet()
+  ...
+  rtc_sleep()                   // RTC/保护休眠判断
     LP_GetBlockReason()
 ```
 
 Reset 式 sleep 入口：
 
 ```text
-SleepDeal_Continue()
-  select boot_flag
+SleepDeal_EnterResetSleep()
+  select boot_flag (NORMAL/DEEP)
+  LedBar_SetSleep(1)
+  LogRecord_RequestSleep()
   LowPowerSleep_SaveResetState()
   BootFlag_Write()
   InitAFE1_Sleep()
@@ -49,7 +64,7 @@ SleepDeal_Continue()
 Reset 后启动早期入口：
 
 ```text
-AppInit_InitDevice()
+Runtime_Boot()
   SleepDeal_HandleBootSleepStartup()
     BootFlag_Read()
     IOstatus_xxxMode()
