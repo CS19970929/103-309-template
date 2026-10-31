@@ -32,8 +32,8 @@ UINT8 RtcSleep_AfePortHasCurrentWake(enum irqWakeup *source)
 
     DataLoad_Current();
 
-    result = (UINT8)((g_stCellInfoReport.u16Ichg != 0U) ||
-                     (g_stCellInfoReport.u16IDischg != 0U));
+    result = (UINT8)((g_stCellInfoReport.u16Ichg >= 5U) ||
+                     (g_stCellInfoReport.u16IDischg >= 5U));
     if (result != 0U)
     {
         if (source != 0)

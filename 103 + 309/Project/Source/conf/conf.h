@@ -88,6 +88,9 @@ typedef enum GPIO_TYPE {
 
 typedef struct
 {
+  uint32_t    test_rf_en;
+  uint32_t    test_adc_vbat_fuse_ovp;
+  uint32_t    test_Vbat_mv;
   uint32_t    can_rcv_cnt_test;
   uint32_t    last_ext_comm_cnt_can;
   uint32_t    can_rcv_cnt;
