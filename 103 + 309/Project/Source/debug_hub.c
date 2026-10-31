@@ -898,8 +898,8 @@ static void dbg_capture_business(void)
 	g_dbg.afe.cell_max_mv = g_stCellInfoReport.u16VCellMax;
 	g_dbg.afe.pec_error_count = sys_time.pec_err_cnt;
 	g_dbg.afe.afe_seq = AfeCurrent_GetSeq();
-	g_dbg.afe.current_zero_ready = AfeCurrent_IsStartupZeroDone();
-	g_dbg.afe.current_zero_state = g_dbg.afe.current_zero_ready ? 2U : 1U;
+	g_dbg.afe.current_zero_ready = BmsCurrent_IsBootZeroValid();
+	g_dbg.afe.current_zero_state = BmsCurrent_GetBootZeroStatus();
 	g_dbg.afe.startup_cold_boot = 0U;
 
 	g_dbg.comm.sci1_irq_count = sys_time.sci1_irq_cnt;

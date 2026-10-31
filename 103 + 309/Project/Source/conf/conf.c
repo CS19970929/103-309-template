@@ -195,8 +195,9 @@ void InitIO(void)
         // GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz; // IOÂè£ÈüÂ∫¶‰∏2MHz
         // GPIO_Init(GPIOA, &GPIO_InitStructure);
 
-        Conf_InitGpioMode(GPIOB, PIN_AFE1_PRO_EN | PIN_AFE1_CTL, GPIO_Mode_Out_PP);
+        /* Latch CTLC low before enabling its output driver. */
         MCUO_AFE_CTLC = 0;
+        Conf_InitGpioMode(GPIOB, PIN_AFE1_PRO_EN | PIN_AFE1_CTL, GPIO_Mode_Out_PP);
     }
 
     Conf_InitRunSharedIo();

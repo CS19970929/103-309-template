@@ -156,7 +156,12 @@ void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void)
 	// 看门狗不关，他自己的保护体系判断是否关MOS，风险也不大。
 	SH367309_Reg_Store.REG_MTP_CONF.bits.CADCON = 1; // 开启CADC
 	SH367309_Reg_Store.REG_MTP_CONF.bits.CHGMOS = 0; // 充电MOS由AFE硬件控制
-	SH367309_Reg_Store.REG_MTP_CONF.bits.DSGMOS = 1; // 放电MOS由AFE硬件控制
+	SH367309_Reg_Store.REG_MTP_CONF.bits.DSGMOS =
+		(BmsCurrent_GetBootZeroStatus() != BOOT_CURRENT_ZERO_NOT_RUN);
+	if (BmsCurrent_GetBootZeroStatus() == BOOT_CURRENT_ZERO_NOT_RUN)
+	{
+		SH367309_Reg_Store.REG_MTP_CONF.bits.PCHMOS = 0U;
+	}
 	MTPWrite(MTP_CONF, 1, &SH367309_Reg_Store.REG_MTP_CONF.all);
 }
 
@@ -200,6 +205,13 @@ UINT8 SH367309_SC_DelayT_Set(void)
 
 void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
 {
+	if (BmsCurrent_GetBootZeroStatus() == BOOT_CURRENT_ZERO_NOT_RUN)
+	{
+		OnOFF = 0U;
+		SH367309_Reg_Store.REG_MTP_CONF.bits.CHGMOS = 0U;
+		SH367309_Reg_Store.REG_MTP_CONF.bits.DSGMOS = 0U;
+		SH367309_Reg_Store.REG_MTP_CONF.bits.PCHMOS = 0U;
+	}
 	switch (Type)
 	{
 	case GPIO_PreCHG:

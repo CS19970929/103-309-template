@@ -677,31 +677,16 @@ Others:
 *******************************************************************************/
 void InitAFE1(void)
 {
-	UINT8 do_startup_zero;
-
-	do_startup_zero = ((AfeCurrent_GetSeq() == 0U) && (AfeCurrent_IsStartupZeroDone() == 0U)) ? 1U : 0U;
-
+	/* AFE recovery retains this boot's calibration and never learns under load. */
 	initAFE1_IIC();
 	close_ctlc();
-	if (do_startup_zero != 0U)
-	{
-		AfeCurrent_SetStartupColdBoot((SleepDeal_IsBootFromSleepStartup() != 0U) ? 0U : 1U);
-		AfeCurrent_PrepareStartupZero();
-	}
-
 	AFE_Reset();
 	AFE_IsReady();
 	SH367309_UpdataAfeConfig();
-	MosStartup_ApplyInitialState();
-	if (do_startup_zero != 0U)
+	if (BmsCurrent_GetBootZeroStatus() != BOOT_CURRENT_ZERO_NOT_RUN)
 	{
-		AfeCurrent_StartupZeroCal();
+		MosStartup_ApplyInitialState();
 	}
-	else
-	{
-		open_ctlc();
-	}
-	MosStartup_ApplyInitialState();
 }
 
 /*调试心得

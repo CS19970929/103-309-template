@@ -75,14 +75,16 @@ enum tagInfoForKBArray {
     KB_NUM		  // KB number_47
 };
 
-typedef enum _AFE_CURRENT_ZERO_STATE {
-    AFE_CURRENT_ZERO_IDLE = 0,
-    AFE_CURRENT_ZERO_STARTUP = 1,
-    AFE_CURRENT_ZERO_READY = 2,
-    AFE_CURRENT_ZERO_TIMEOUT = 3,
-    AFE_CURRENT_ZERO_IIC_FAIL = 4,
-    AFE_CURRENT_ZERO_RANGE_FAIL = 5
-} AFE_CURRENT_ZERO_STATE;
+enum BOOT_CURRENT_ZERO_STATUS_E {
+	BOOT_CURRENT_ZERO_NOT_RUN = 0,
+	BOOT_CURRENT_ZERO_VALID,
+	BOOT_CURRENT_ZERO_CONFIG_WRITE_ERROR,
+	BOOT_CURRENT_ZERO_CONFIG_READBACK_ERROR,
+	BOOT_CURRENT_ZERO_SAMPLE_READ_ERROR,
+	BOOT_CURRENT_ZERO_FET_ACTIVE,
+	BOOT_CURRENT_ZERO_UNSTABLE,
+	BOOT_CURRENT_ZERO_OUT_OF_RANGE
+};
 
 #define SYSKMAX   		((UINT16)1536)      // 1.5
 #define SYSKDEFAULT		((UINT16)1024)      // 1
@@ -201,10 +203,12 @@ extern struct OTHER_ELEMENT OtherElement;
 extern UINT32 g_u32CS_Res_AFE;
 
 void App_AFEGet(  void);
-void AfeCurrent_SetStartupColdBoot(UINT8 cold_boot);
-void AfeCurrent_PrepareStartupZero(void);
-void AfeCurrent_StartupZeroCal(void);
-UINT8 AfeCurrent_IsStartupZeroDone(void);
+UINT8 BmsCurrent_BootZeroCalibrate(void);
+UINT8 BmsCurrent_IsBootZeroValid(void);
+UINT8 BmsCurrent_GetBootZeroStatus(void);
+INT32 BmsCurrent_GetBootZeroRawX4(void);
+INT32 BmsCurrent_GetCurrent_mA(void);
+void BmsCurrent_Update(void);
 UINT32 AfeCurrent_GetSeq(void);
 void open_ctlc(void);
 void close_ctlc(void);

@@ -27,37 +27,21 @@ const unsigned char SeriesSelect_AFE1[16][16] = {
 #define MONITOR_AFE_TASK_PERIOD_MS ((UINT16)200)
 #define MONITOR_AFE_SLEEP_DELAY_SEC ((UINT16)(5U * 60U))
 #define MONITOR_AFE_SLEEP_DELAY_TICKS ((UINT16)((MONITOR_AFE_SLEEP_DELAY_SEC * 1000U) / MONITOR_AFE_TASK_PERIOD_MS))
-#define AFE_CURRENT_ADC_FULL_SCALE_MV ((UINT32)200U)
-#define AFE_CURRENT_ADC_DENOMINATOR ((UINT32)21470U)
-#define AFE_CURRENT_AUTO_ZERO_LIMIT_MA ((UINT32)1000U)
-#define AFE_CURRENT_AUTO_ZERO_STABLE_RAW ((UINT16)8U)
-#define AFE_CURRENT_AUTO_ZERO_CONFIRM_CNT ((UINT8)16U)
-#define AFE_CURRENT_AUTO_ZERO_FILTER_DIV ((INT32)16L)
-#define AFE_CURRENT_CALIB_MIN_MA ((UINT32)2000U)
-#define AFE_CURRENT_OUTPUT_DEADBAND_MA ((UINT32)200U)
-#define AFE_CURRENT_OUTPUT_DEADBAND_A10 ((UINT16)2U)
+#define SH309_CADC_NUMERATOR_REDUCED          20000u
+#define SH309_CADC_DENOMINATOR_REDUCED         2147u
+#define BOOT_CURRENT_ZERO_SAMPLE_INTERVAL_MS    300u
+#define BOOT_CURRENT_CADC_DATA_LENGTH              2u
+#define BOOT_CURRENT_ZERO_MAX_ABS_COUNTS           65
+#define BOOT_CURRENT_ZERO_MAX_DELTA_COUNTS          15
+#define BOOT_CURRENT_FET_STATUS_MASK              0x07u
+#define CURRENT_FIXED_SCALE                          4u
+#define CURRENT_REPORT_MA_PER_LSB                  100u
+#define CURRENT_DEADBAND_CALIBRATED_MA               0u
+#define CURRENT_DEADBAND_FALLBACK_MA               500u
+#define CURRENT_CALIBRATION_Q10_SCALE              1024u
+#define CURRENT_MA_PER_A                           1000u
+#define CURRENT_MAX_MA_X4                   0x7FFFFFFFu
 #define AFE_CURRENT_KB_CALIB_ENABLE 0U
-typedef struct _AFE_CURRENT_STARTUP_ZERO_PARAM
-{
-    UINT8 u8ConfirmCnt;
-    UINT8 u8MaxCnt;
-    UINT8 u8DiscardCnt;
-    UINT16 u16SettleMs;
-    UINT16 u16IntervalMs;
-} AFE_CURRENT_STARTUP_ZERO_PARAM;
-
-static const AFE_CURRENT_STARTUP_ZERO_PARAM s_stAfeCurrentColdStartupZeroParam = {4U, 32U, 6U, 800U, 25U};
-static const AFE_CURRENT_STARTUP_ZERO_PARAM s_stAfeCurrentWarmStartupZeroParam = {4U, 16U, 2U, 120U, 20U};
-
-typedef struct _AFE_CURRENT_RUNTIME
-{
-    UINT8 startupColdBoot;
-    INT32 zeroOffsetRawQ4;
-    INT32 lastRawSigned;
-    UINT8 zeroStableCnt;
-    UINT8 zeroReady;
-    UINT8 zeroState;
-} AFE_CURRENT_RUNTIME;
 
 typedef struct _AFE_MONITOR_CH
 {
@@ -74,18 +58,21 @@ typedef struct _AFE_MONITOR_RUNTIME
 
 typedef struct _DATA_RUNTIME
 {
-    AFE_CURRENT_RUNTIME cur;
     AFE_MONITOR_RUNTIME mon;
     UINT32 afeSeq;
 } DATA_RUNTIME;
 
 static DATA_RUNTIME s_data =
     {
-        {1U, 0, 0, 0U, 0U, (UINT8)AFE_CURRENT_ZERO_IDLE},
         {{{0U, 0U, 0U},
           {0U, 0U, 0U}},
          {0U, 0U, 0U}},
         0U};
+
+/* Boot offset is RAM-only; it stays fixed until the next MCU boot. */
+static INT32 g_i32BootCurrentZeroRawX4 = 0;
+static UINT8 g_u8BootCurrentZeroStatus = BOOT_CURRENT_ZERO_NOT_RUN;
+static INT32 g_i32Current_mA = 0;
 
 UINT16 g_u16CalibCoefK[KB_NUM];
 INT16 g_i16CalibCoefB[KB_NUM];
@@ -360,166 +347,312 @@ void DataLoad_TemperatureMaxMinFind(void)
     g_stCellInfoReport.u16TempMin = t_u16VcellMinTemp; // min temp
 }
 
-static INT32 DataLoad_CurrentRawToSigned(UINT16 raw_code)
+static INT32 BmsCurrent_RawToSigned(UINT16 raw)
 {
-    if ((raw_code & 0x8000U) != 0U)
-    {
-        return (INT32)raw_code - 65536L;
-    }
-
-    return (INT32)raw_code;
+	return (INT32)(INT16)raw;
 }
 
-static UINT32 DataLoad_CurrentAbsI32(INT32 value)
+static UINT32 BmsCurrent_AbsI32(INT32 value)
 {
-    if (value < 0)
-    {
-        return (UINT32)(-value);
-    }
-
-    return (UINT32)value;
+	return (value < 0) ? (UINT32)(-value) : (UINT32)value;
 }
 
-static UINT16 DataLoad_CurrentMilliAmpToRaw(UINT32 current_mA)
+static uint64_t SH309_CurrentRawX4To_mAX4(UINT32 raw_abs_x4)
 {
-    uint64_t numerator;
-    uint64_t denominator;
-    uint64_t raw_code;
+	UINT32 res_mohm = (UINT32)OtherElement.u16Sys_CS_Res;
+	UINT32 res_num = (UINT32)OtherElement.u16Sys_CS_Res_Num;
+	uint64_t numerator;
+	UINT32 denominator;
 
-    if ((current_mA == 0U) || (g_u32CS_Res_AFE == 0U))
-    {
-        return 0;
-    }
+	if (res_mohm == 0u)
+		res_mohm = (UINT32)CS_Res;
+	if (res_num == 0u)
+		res_num = (UINT32)CS_Res_Num;
 
-    denominator = (uint64_t)AFE_CURRENT_ADC_FULL_SCALE_MV * (uint64_t)g_u32CS_Res_AFE;
-    numerator = ((uint64_t)current_mA * (uint64_t)AFE_CURRENT_ADC_DENOMINATOR) + (denominator / 2U);
-    raw_code = numerator / denominator;
+	if ((raw_abs_x4 == 0u) || (res_mohm == 0u) || (res_num == 0u))
+		return 0u;
 
-    if (raw_code > 0x7FFFU)
-    {
-        return 0x7FFFU;
-    }
-
-    return (UINT16)raw_code;
+	/* Configurable shunt ratios can overflow a 32-bit intermediate. */
+	numerator = (uint64_t)raw_abs_x4 * SH309_CADC_NUMERATOR_REDUCED * res_num;
+	denominator = SH309_CADC_DENOMINATOR_REDUCED * res_mohm;
+	return (numerator + (denominator / 2u)) / denominator;
 }
 
-static UINT32 DataLoad_CurrentRawToMilliAmp(UINT32 raw_abs)
+static UINT32 BmsCurrent_ApplyCalibration_mAX4(uint64_t current_mA_x4, UINT8 channel)
 {
-    uint64_t current_mA;
+#if AFE_CURRENT_KB_CALIB_ENABLE
+	UINT16 gain_q10 = g_u16CalibCoefK[channel];
+	INT16 offset_a_q10 = g_i16CalibCoefB[channel];
+	int64_t calibrated_mA_x4_q10;
+	int64_t calibrated_mA_x4;
+	int64_t offset_mA_x4_q10;
+	int64_t offset_limit_q10;
 
-    if ((raw_abs == 0U) || (g_u32CS_Res_AFE == 0U))
-    {
-        return 0U;
-    }
+	/* Apply K/B at every nonzero magnitude; zero has no active direction. */
+	if (current_mA_x4 == 0u)
+		return 0u;
 
-    current_mA = (uint64_t)raw_abs * (uint64_t)AFE_CURRENT_ADC_FULL_SCALE_MV * (uint64_t)g_u32CS_Res_AFE;
-    current_mA = (current_mA + ((uint64_t)AFE_CURRENT_ADC_DENOMINATOR / 2U)) / (uint64_t)AFE_CURRENT_ADC_DENOMINATOR;
+	/* EEPROM loading flags invalid values but leaves them in the arrays. */
+	if ((gain_q10 < SYSKMIN) || (gain_q10 > SYSKMAX))
+		gain_q10 = SYSKDEFAULT;
+	if ((offset_a_q10 < SYSBMIN) || (offset_a_q10 > SYSBMAX))
+		offset_a_q10 = SYSBDEFAULT;
 
-    if (current_mA > 0xFFFFFFFFU)
-    {
-        return 0xFFFFFFFFU;
-    }
+	/* Legacy K/B units are unchanged. Limit the intercept to the measured
+	 * magnitude: one CADC count must not turn into an ampere at zero.
+	 * For magnitude >= |B| in mA, the original full K/B applies. */
+	offset_mA_x4_q10 = (int64_t)offset_a_q10 * CURRENT_MA_PER_A * CURRENT_FIXED_SCALE;
+	offset_limit_q10 = (int64_t)current_mA_x4 * CURRENT_CALIBRATION_Q10_SCALE;
+	if (offset_mA_x4_q10 > offset_limit_q10)
+		offset_mA_x4_q10 = offset_limit_q10;
+	else if (offset_mA_x4_q10 < -offset_limit_q10)
+		offset_mA_x4_q10 = -offset_limit_q10;
+	calibrated_mA_x4_q10 = (int64_t)current_mA_x4 * gain_q10 + offset_mA_x4_q10;
+	if (calibrated_mA_x4_q10 <= 0)
+		return 0u;
 
-    return (UINT32)current_mA;
+	calibrated_mA_x4 = (calibrated_mA_x4_q10 + (CURRENT_CALIBRATION_Q10_SCALE / 2u))
+		/ CURRENT_CALIBRATION_Q10_SCALE;
+	if (calibrated_mA_x4 > (int64_t)CURRENT_MAX_MA_X4)
+		return CURRENT_MAX_MA_X4;
+
+	return (UINT32)calibrated_mA_x4;
+#else
+	/* D009 keeps its existing K/B-disabled policy. */
+	(void)channel;
+	return (current_mA_x4 > CURRENT_MAX_MA_X4) ? CURRENT_MAX_MA_X4 : (UINT32)current_mA_x4;
+#endif
 }
 
-static INT32 DataLoad_CurrentClampZeroOffset(INT32 offset_raw)
+static UINT32 BmsCurrent_mAX4To_mA(UINT32 current_mA_x4)
 {
-    INT32 limit_raw = (INT32)DataLoad_CurrentMilliAmpToRaw(AFE_CURRENT_AUTO_ZERO_LIMIT_MA);
-
-    if (limit_raw <= 0)
-    {
-        return 0;
-    }
-
-    if (offset_raw > limit_raw)
-    {
-        return limit_raw;
-    }
-
-    if (offset_raw < -limit_raw)
-    {
-        return -limit_raw;
-    }
-
-    return offset_raw;
+	return (current_mA_x4 + (CURRENT_FIXED_SCALE / 2u)) / CURRENT_FIXED_SCALE;
 }
 
-static UINT8 DataLoad_CurrentReadCadcRaw(UINT16 *raw_code)
+static UINT32 BmsCurrent_Deadband_mA(void)
 {
-    UINT16 raw_be;
-
-    if (raw_code == 0)
-    {
-        return 0U;
-    }
-
-    raw_be = 0U;
-    if (MTPRead(MTP_ADC2, 2, (UINT8 *)&raw_be))
-    {
-        *raw_code = U16_SwapEndian(raw_be);
-        SH367309_Read_AFE1.u16Current = *raw_code;
-        return 1U;
-    }
-
-    return 0U;
+	return (g_u8BootCurrentZeroStatus == BOOT_CURRENT_ZERO_VALID)
+			   ? CURRENT_DEADBAND_CALIBRATED_MA
+			   : CURRENT_DEADBAND_FALLBACK_MA;
 }
 
-static void DataLoad_CurrentSetZeroOffset(INT32 offset_raw, UINT8 zero_state)
+static UINT16 BmsCurrent_mAX4ToReport(UINT32 current_mA_x4, UINT16 report_divisor_mA)
 {
-    offset_raw = DataLoad_CurrentClampZeroOffset(offset_raw);
+	UINT32 divisor = CURRENT_FIXED_SCALE * (UINT32)report_divisor_mA;
+	UINT32 report_value = (current_mA_x4 + (divisor / 2u)) / divisor;
 
-    s_data.cur.zeroOffsetRawQ4 = offset_raw * AFE_CURRENT_AUTO_ZERO_FILTER_DIV;
-    s_data.cur.lastRawSigned = offset_raw;
-    s_data.cur.zeroStableCnt = AFE_CURRENT_AUTO_ZERO_CONFIRM_CNT;
-    s_data.cur.zeroReady = 1U;
-    s_data.cur.zeroState = zero_state;
+	if (report_value > 0xFFFFu)
+		return 0xFFFFu;
+
+	return (UINT16)report_value;
 }
 
-static void DataLoad_CurrentMarkZeroPending(UINT8 zero_state)
+static INT32 BmsCurrent_ApplyBootZeroX4(INT32 raw_signed)
 {
-    s_data.cur.zeroOffsetRawQ4 = 0;
-    s_data.cur.lastRawSigned = 0;
-    s_data.cur.zeroStableCnt = 0U;
-    s_data.cur.zeroReady = 0U;
-    s_data.cur.zeroState = zero_state;
-}
-void AfeCurrent_SetStartupColdBoot(UINT8 cold_boot)
-{
-    s_data.cur.startupColdBoot = (cold_boot != 0U) ? 1U : 0U;
+	INT32 corrected_raw_x4 = raw_signed * (INT32)CURRENT_FIXED_SCALE;
+
+	if (g_u8BootCurrentZeroStatus == BOOT_CURRENT_ZERO_VALID)
+		corrected_raw_x4 -= g_i32BootCurrentZeroRawX4;
+
+	return corrected_raw_x4;
 }
 
-static const AFE_CURRENT_STARTUP_ZERO_PARAM *AfeCurrent_GetStartupZeroParam(void)
+static void BmsCurrent_BootZeroFail(UINT8 status)
 {
-    if (s_data.cur.startupColdBoot != 0U)
-    {
-        return &s_stAfeCurrentColdStartupZeroParam;
-    }
-
-    return &s_stAfeCurrentWarmStartupZeroParam;
-}
-void AfeCurrent_PrepareStartupZero(void)
-{
-    s_data.cur.zeroOffsetRawQ4 = 0;
-    s_data.cur.lastRawSigned = 0;
-    s_data.cur.zeroStableCnt = 0U;
-    s_data.cur.zeroReady = 0U;
-
-    s_data.cur.zeroState = (UINT8)AFE_CURRENT_ZERO_STARTUP;
-    close_ctlc();
+	g_i32BootCurrentZeroRawX4 = 0;
+	g_u8BootCurrentZeroStatus = status;
 }
 
-UINT8 AfeCurrent_IsStartupZeroDone(void)
+static void SH309_CurrentWaitFreshSample(void)
 {
-    if ((s_data.cur.zeroState == (UINT8)AFE_CURRENT_ZERO_READY) ||
-        (s_data.cur.zeroState == (UINT8)AFE_CURRENT_ZERO_TIMEOUT) ||
-        (s_data.cur.zeroState == (UINT8)AFE_CURRENT_ZERO_IIC_FAIL) ||
-        (s_data.cur.zeroState == (UINT8)AFE_CURRENT_ZERO_RANGE_FAIL))
-    {
-        return 1U;
-    }
+	UINT16 remain_ms = BOOT_CURRENT_ZERO_SAMPLE_INTERVAL_MS;
 
-    return 0U;
+	while (remain_ms > 0u)
+	{
+		UINT16 slice_ms = (remain_ms > 100u) ? 100u : remain_ms;
+		__delay_ms(slice_ms);
+		remain_ms -= slice_ms;
+	}
+}
+
+static UINT8 SH309_CurrentPrepareBootZero(void)
+{
+	/* Keep the external CTLC path disabled for the whole learning window. */
+	MCUO_AFE_CTLC = 0;
+
+	SH367309_Reg_Store.REG_MTP_CONF.bits.CADCON = 1u;
+	SH367309_Reg_Store.REG_MTP_CONF.bits.CHGMOS = 0u;
+	SH367309_Reg_Store.REG_MTP_CONF.bits.DSGMOS = 0u;
+	SH367309_Reg_Store.REG_MTP_CONF.bits.PCHMOS = 0u;
+
+	if (!MTPWrite(MTP_CONF, 1u, &SH367309_Reg_Store.REG_MTP_CONF.all))
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_CONFIG_WRITE_ERROR);
+		return 0u;
+	}
+
+	return 1u;
+}
+
+static UINT8 SH309_CurrentCheckBootZeroSafe(void)
+{
+	MTP_REG_CONF confirmed_conf;
+	UINT8 bstatus3 = 0u;
+
+	confirmed_conf.all = 0u;
+	if (!MTPRead(MTP_CONF, 1u, &confirmed_conf.all))
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_CONFIG_READBACK_ERROR);
+		return 0u;
+	}
+
+	if (!confirmed_conf.bits.CADCON
+		|| confirmed_conf.bits.CHGMOS
+		|| confirmed_conf.bits.DSGMOS
+		|| confirmed_conf.bits.PCHMOS)
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_FET_ACTIVE);
+		return 0u;
+	}
+
+	if (!MTPRead(MTP_BSTATUS3, 1u, &bstatus3))
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_SAMPLE_READ_ERROR);
+		return 0u;
+	}
+
+	if ((bstatus3 & BOOT_CURRENT_FET_STATUS_MASK) != 0u)
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_FET_ACTIVE);
+		return 0u;
+	}
+
+	return 1u;
+}
+
+static UINT8 SH309_CurrentReadRaw(INT32 *raw_signed)
+{
+	UINT8 cadc_data[BOOT_CURRENT_CADC_DATA_LENGTH];
+	UINT16 raw_current;
+
+	if (raw_signed == 0)
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_SAMPLE_READ_ERROR);
+		return 0u;
+	}
+
+	if (!MTPRead(MTP_ADC2, BOOT_CURRENT_CADC_DATA_LENGTH, cadc_data))
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_SAMPLE_READ_ERROR);
+		return 0u;
+	}
+
+	raw_current = ((UINT16)cadc_data[0] << 8) | (UINT16)cadc_data[1];
+	*raw_signed = BmsCurrent_RawToSigned(raw_current);
+	return 1u;
+}
+
+UINT8 BmsCurrent_BootZeroCalibrate(void)
+{
+	INT32 raw1;
+	INT32 raw2;
+	INT32 delta;
+
+	if (g_u8BootCurrentZeroStatus != BOOT_CURRENT_ZERO_NOT_RUN)
+		return (g_u8BootCurrentZeroStatus == BOOT_CURRENT_ZERO_VALID) ? 1u : 0u;
+
+	g_i32BootCurrentZeroRawX4 = 0;
+
+	if (!SH309_CurrentPrepareBootZero())
+		return 0u;
+
+	SH309_CurrentWaitFreshSample();
+	if (!SH309_CurrentCheckBootZeroSafe()
+		|| !SH309_CurrentReadRaw(&raw1)
+		|| !SH309_CurrentCheckBootZeroSafe())
+		return 0u;
+
+	SH309_CurrentWaitFreshSample();
+	if (!SH309_CurrentCheckBootZeroSafe()
+		|| !SH309_CurrentReadRaw(&raw2)
+		|| !SH309_CurrentCheckBootZeroSafe())
+		return 0u;
+
+	if ((BmsCurrent_AbsI32(raw1) > (UINT32)BOOT_CURRENT_ZERO_MAX_ABS_COUNTS)
+		|| (BmsCurrent_AbsI32(raw2) > (UINT32)BOOT_CURRENT_ZERO_MAX_ABS_COUNTS))
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_OUT_OF_RANGE);
+		return 0u;
+	}
+
+	delta = raw2 - raw1;
+	if (BmsCurrent_AbsI32(delta) > (UINT32)BOOT_CURRENT_ZERO_MAX_DELTA_COUNTS)
+	{
+		BmsCurrent_BootZeroFail(BOOT_CURRENT_ZERO_UNSTABLE);
+		return 0u;
+	}
+
+	g_i32BootCurrentZeroRawX4 = (raw1 + raw2) * 2;
+	g_u8BootCurrentZeroStatus = BOOT_CURRENT_ZERO_VALID;
+	return 1u;
+}
+
+UINT8 BmsCurrent_IsBootZeroValid(void)
+{
+	return (g_u8BootCurrentZeroStatus == BOOT_CURRENT_ZERO_VALID) ? 1u : 0u;
+}
+
+UINT8 BmsCurrent_GetBootZeroStatus(void)
+{
+	return g_u8BootCurrentZeroStatus;
+}
+
+INT32 BmsCurrent_GetBootZeroRawX4(void)
+{
+	return BmsCurrent_IsBootZeroValid() ? g_i32BootCurrentZeroRawX4 : 0;
+}
+
+INT32 BmsCurrent_GetCurrent_mA(void)
+{
+	return g_i32Current_mA;
+}
+
+void BmsCurrent_Update(void)
+{
+	INT32 raw_signed = BmsCurrent_RawToSigned(U16_SwapEndian(Registers_AFE1.Cadc));
+	INT32 corrected_raw_x4 = BmsCurrent_ApplyBootZeroX4(raw_signed);
+	uint64_t measured_mA_x4 = SH309_CurrentRawX4To_mAX4(BmsCurrent_AbsI32(corrected_raw_x4));
+	UINT32 deadband_mA = BmsCurrent_Deadband_mA();
+	UINT32 current_mA_x4;
+	UINT32 current_mA;
+
+	if (measured_mA_x4 < (deadband_mA * CURRENT_FIXED_SCALE))
+		measured_mA_x4 = 0u;
+
+	current_mA_x4 = BmsCurrent_ApplyCalibration_mAX4(measured_mA_x4,
+		(corrected_raw_x4 > 0) ? MDL_ICHG : MDL_IDSG);
+	current_mA = BmsCurrent_mAX4To_mA(current_mA_x4);
+	if (current_mA_x4 == 0u)
+		g_i32Current_mA = 0;
+	else if (corrected_raw_x4 > 0)
+		g_i32Current_mA = (INT32)current_mA;
+	else
+		g_i32Current_mA = -(INT32)current_mA;
+
+	g_stCellInfoReport.u16Ichg = BmsCurrent_mAX4ToReport(
+		(g_i32Current_mA > 0) ? current_mA_x4 : 0u,
+		CURRENT_REPORT_MA_PER_LSB);
+	g_stCellInfoReport.u16IDischg = BmsCurrent_mAX4ToReport(
+		(g_i32Current_mA < 0) ? current_mA_x4 : 0u,
+		CURRENT_REPORT_MA_PER_LSB);
+
+#ifdef __VIRTURE_CURRENT__
+	if (sys_time.isdebugenable == 1)
+	{
+		g_stCellInfoReport.u16Ichg = sys_time.CHG;
+		g_stCellInfoReport.u16IDischg = sys_time.DSG;
+	}
+#endif
 }
 
 UINT32 AfeCurrent_GetSeq(void)
@@ -533,281 +666,6 @@ static void AfeCurrent_NextSeq(void)
     {
         ++s_data.afeSeq;
     }
-}
-
-void AfeCurrent_StartupZeroCal(void)
-{
-    UINT8 i;
-    UINT8 valid_cnt;
-    UINT8 stable_cnt;
-    UINT8 fail_cnt;
-    UINT8 discard_cnt;
-    UINT8 range_fail_cnt;
-    UINT8 zero_done;
-    UINT16 raw_code;
-    UINT16 limit_raw;
-    INT32 raw_signed;
-    INT32 last_raw_signed;
-    INT32 sum_raw_signed;
-    UINT32 raw_abs;
-    UINT32 delta_abs;
-    const AFE_CURRENT_STARTUP_ZERO_PARAM *param;
-
-    valid_cnt = 0U;
-    stable_cnt = 0U;
-    fail_cnt = 0U;
-    discard_cnt = 0U;
-    range_fail_cnt = 0U;
-    zero_done = 0U;
-    raw_code = 0U;
-    raw_signed = 0;
-    last_raw_signed = 0;
-    sum_raw_signed = 0;
-    param = AfeCurrent_GetStartupZeroParam();
-    limit_raw = DataLoad_CurrentMilliAmpToRaw(AFE_CURRENT_AUTO_ZERO_LIMIT_MA);
-
-    close_ctlc();
-    s_data.cur.zeroState = (UINT8)AFE_CURRENT_ZERO_STARTUP;
-
-    if (param->u16SettleMs > 0U)
-    {
-        __delay_ms(param->u16SettleMs);
-    }
-
-    for (i = 0U; i < param->u8MaxCnt; ++i)
-    {
-        Feed_IWatchDog;
-
-        if (DataLoad_CurrentReadCadcRaw(&raw_code) != 0U)
-        {
-            raw_signed = DataLoad_CurrentRawToSigned(raw_code);
-            raw_abs = DataLoad_CurrentAbsI32(raw_signed);
-
-            if (discard_cnt < param->u8DiscardCnt)
-            {
-                ++discard_cnt;
-                last_raw_signed = raw_signed;
-                valid_cnt = 0U;
-                stable_cnt = 0U;
-                sum_raw_signed = 0;
-            }
-            else if ((limit_raw > 0U) && (raw_abs <= (UINT32)limit_raw))
-            {
-                if (valid_cnt == 0U)
-                {
-                    sum_raw_signed = raw_signed;
-                    stable_cnt = 1U;
-                    valid_cnt = 1U;
-                }
-                else
-                {
-                    delta_abs = DataLoad_CurrentAbsI32(raw_signed - last_raw_signed);
-                    if (delta_abs <= (UINT32)AFE_CURRENT_AUTO_ZERO_STABLE_RAW)
-                    {
-                        if (valid_cnt < 0xFFU)
-                        {
-                            ++valid_cnt;
-                        }
-                        if (stable_cnt < 0xFFU)
-                        {
-                            ++stable_cnt;
-                        }
-                        sum_raw_signed += raw_signed;
-                    }
-                    else
-                    {
-                        sum_raw_signed = raw_signed;
-                        stable_cnt = 1U;
-                        valid_cnt = 1U;
-                    }
-                }
-
-                last_raw_signed = raw_signed;
-
-                if (stable_cnt >= param->u8ConfirmCnt)
-                {
-                    DataLoad_CurrentSetZeroOffset(sum_raw_signed / (INT32)valid_cnt, (UINT8)AFE_CURRENT_ZERO_READY);
-                    zero_done = 1U;
-                    break;
-                }
-            }
-            else
-            {
-                if (range_fail_cnt < 0xFFU)
-                {
-                    ++range_fail_cnt;
-                }
-                last_raw_signed = raw_signed;
-                valid_cnt = 0U;
-                stable_cnt = 0U;
-                sum_raw_signed = 0;
-            }
-        }
-        else
-        {
-            if (fail_cnt < 0xFFU)
-            {
-                ++fail_cnt;
-            }
-        }
-
-        if ((i + 1U) < param->u8MaxCnt)
-        {
-            __delay_ms(param->u16IntervalMs);
-        }
-    }
-
-    if (zero_done == 0U)
-    {
-        if (valid_cnt > 0U)
-        {
-            DataLoad_CurrentSetZeroOffset(sum_raw_signed / (INT32)valid_cnt, (UINT8)AFE_CURRENT_ZERO_TIMEOUT);
-        }
-        else if (fail_cnt >= param->u8MaxCnt)
-        {
-            DataLoad_CurrentMarkZeroPending((UINT8)AFE_CURRENT_ZERO_IIC_FAIL);
-        }
-        else
-        {
-            DataLoad_CurrentMarkZeroPending((UINT8)AFE_CURRENT_ZERO_RANGE_FAIL);
-        }
-    }
-
-    open_ctlc();
-}
-static INT32 DataLoad_CurrentApplyAutoZero(INT32 raw_signed)
-{
-    INT32 current_offset_raw;
-    INT32 target_q4;
-    INT32 corrected_raw;
-    UINT16 limit_raw;
-    UINT16 deadband_raw;
-    UINT32 learn_abs;
-    UINT32 delta_abs;
-    UINT8 can_learn;
-
-    current_offset_raw = s_data.cur.zeroOffsetRawQ4 / AFE_CURRENT_AUTO_ZERO_FILTER_DIV;
-    limit_raw = DataLoad_CurrentMilliAmpToRaw(AFE_CURRENT_AUTO_ZERO_LIMIT_MA);
-    deadband_raw = DataLoad_CurrentMilliAmpToRaw(AFE_CURRENT_OUTPUT_DEADBAND_MA);
-    delta_abs = DataLoad_CurrentAbsI32(raw_signed - s_data.cur.lastRawSigned);
-    can_learn = 0U;
-
-    if (s_data.cur.zeroReady == 0U)
-    {
-        learn_abs = DataLoad_CurrentAbsI32(raw_signed);
-        if ((limit_raw > 0U) && (learn_abs <= (UINT32)limit_raw))
-        {
-            can_learn = 1U;
-        }
-    }
-    else
-    {
-        learn_abs = DataLoad_CurrentAbsI32(raw_signed - current_offset_raw);
-        if ((deadband_raw > 0U) && (learn_abs <= (UINT32)deadband_raw))
-        {
-            can_learn = 1U;
-        }
-    }
-
-    if ((can_learn != 0U) && (delta_abs <= (UINT32)AFE_CURRENT_AUTO_ZERO_STABLE_RAW))
-    {
-        if (s_data.cur.zeroStableCnt < AFE_CURRENT_AUTO_ZERO_CONFIRM_CNT)
-        {
-            ++s_data.cur.zeroStableCnt;
-        }
-
-        if (s_data.cur.zeroStableCnt >= AFE_CURRENT_AUTO_ZERO_CONFIRM_CNT)
-        {
-            target_q4 = DataLoad_CurrentClampZeroOffset(raw_signed) * AFE_CURRENT_AUTO_ZERO_FILTER_DIV;
-            if (s_data.cur.zeroReady == 0U)
-            {
-                s_data.cur.zeroOffsetRawQ4 = target_q4;
-                s_data.cur.zeroReady = 1U;
-                s_data.cur.zeroState = (UINT8)AFE_CURRENT_ZERO_READY;
-            }
-            else
-            {
-                s_data.cur.zeroOffsetRawQ4 += (target_q4 - s_data.cur.zeroOffsetRawQ4) / AFE_CURRENT_AUTO_ZERO_FILTER_DIV;
-            }
-        }
-    }
-    else
-    {
-        s_data.cur.zeroStableCnt = 0U;
-    }
-
-    s_data.cur.lastRawSigned = raw_signed;
-    current_offset_raw = s_data.cur.zeroOffsetRawQ4 / AFE_CURRENT_AUTO_ZERO_FILTER_DIV;
-    corrected_raw = raw_signed - current_offset_raw;
-
-    if ((s_data.cur.zeroReady != 0U) &&
-        ((s_data.cur.zeroState == (UINT8)AFE_CURRENT_ZERO_IDLE) ||
-         (s_data.cur.zeroState == (UINT8)AFE_CURRENT_ZERO_STARTUP)))
-    {
-        s_data.cur.zeroState = (UINT8)AFE_CURRENT_ZERO_READY;
-    }
-
-    return corrected_raw;
-}
-
-static UINT32 DataLoad_CurrentApplyCalib(UINT32 current_mA, UINT8 calib_index)
-{
-#if AFE_CURRENT_KB_CALIB_ENABLE
-    UINT16 calib_k;
-    INT16 calib_b;
-    int64_t current_q10;
-
-    if (current_mA <= AFE_CURRENT_CALIB_MIN_MA)
-    {
-        return current_mA;
-    }
-
-    calib_k = g_u16CalibCoefK[calib_index];
-    calib_b = g_i16CalibCoefB[calib_index];
-    if ((calib_k < SYSKMIN) || (calib_k > SYSKMAX))
-    {
-        calib_k = SYSKDEFAULT;
-    }
-    if ((calib_b < SYSBMIN) || (calib_b > SYSBMAX))
-    {
-        calib_b = SYSBDEFAULT;
-    }
-
-    current_q10 = ((int64_t)current_mA * (int64_t)calib_k) + ((int64_t)calib_b * 1000LL);
-    if (current_q10 <= 0)
-    {
-        return 0U;
-    }
-
-    current_q10 >>= 10;
-    if (current_q10 > 0xFFFFFFFFU)
-    {
-        return 0xFFFFFFFFU;
-    }
-
-    return (UINT32)current_q10;
-#else
-    (void)calib_index;
-    return current_mA;
-#endif
-}
-
-static UINT16 DataLoad_CurrentMilliAmpToA10(UINT32 current_mA)
-{
-    UINT32 current_a10;
-
-    if (current_mA >= ((UINT32)0xFFFFU * 100U))
-    {
-        return 0xFFFFU;
-    }
-
-    current_a10 = (current_mA + 50U) / 100U;
-    if (current_mA < AFE_CURRENT_OUTPUT_DEADBAND_MA)
-    {
-        return 0;
-    }
-
-    return (UINT16)current_a10;
 }
 
 void DataLoad_soc_test(void)
@@ -842,39 +700,7 @@ void DataLoad_soc_test(void)
 }
 void DataLoad_Current(void)
 {
-    INT32 raw_signed;
-    INT32 corrected_raw;
-    UINT32 current_mA;
-    UINT32 report_current_mA;
-
-    raw_signed = DataLoad_CurrentRawToSigned(SH367309_Read_AFE1.u16Current);
-    corrected_raw = DataLoad_CurrentApplyAutoZero(raw_signed);
-    current_mA = DataLoad_CurrentRawToMilliAmp(DataLoad_CurrentAbsI32(corrected_raw));
-
-    g_stCellInfoReport.u16Ichg = 0;
-    g_stCellInfoReport.u16IDischg = 0;
-
-    if (corrected_raw > 0)
-    {
-        report_current_mA = DataLoad_CurrentApplyCalib(current_mA, (UINT8)MDL_ICHG);
-        g_stCellInfoReport.u16Ichg = DataLoad_CurrentMilliAmpToA10(report_current_mA);
-    }
-    else if (corrected_raw < 0)
-    {
-        report_current_mA = DataLoad_CurrentApplyCalib(current_mA, (UINT8)MDL_IDSG);
-        g_stCellInfoReport.u16IDischg = DataLoad_CurrentMilliAmpToA10(report_current_mA);
-    }
-    else
-    {
-    }
-
-#ifdef __VIRTURE_CURRENT__
-    if (sys_time.isdebugenable == 1)
-    {
-        g_stCellInfoReport.u16Ichg = sys_time.CHG;
-        g_stCellInfoReport.u16IDischg = sys_time.DSG;
-    }
-#endif
+    BmsCurrent_Update();
 }
 
 static void MonitorAFE_SetStatus(UINT8 num, UINT8 is_ok)
@@ -1043,6 +869,10 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 
 void open_ctlc(void)
 {
+    if (BmsCurrent_GetBootZeroStatus() == BOOT_CURRENT_ZERO_NOT_RUN)
+    {
+        return;
+    }
     MCUO_AFE_CTLC = 1;
 }
 void close_ctlc(void)

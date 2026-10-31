@@ -25,6 +25,8 @@ void Runtime_Boot(void)
 	InitUSART_CommonUpper();
 	InitE2PROM();
 	InitAFE1();
+	/* Hold every MOS enable path until calibration ends (valid or fallback). */
+	(void)BmsCurrent_BootZeroCalibrate();
 	InitCan();
 	InitADC();
 
@@ -38,6 +40,8 @@ void Runtime_Boot(void)
 	InitSystemMonitorData_EEPROM();
 	g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000) / OtherElement.u16Sys_CS_Res;
 
+	/* Normal startup may release CTLC only after the remaining runtime init. */
+	MosStartup_ApplyInitialState();
 	SystemRuntime_MarkBootReady();
 	SystemRuntime_SetProjectVersion(1U);
 	LedBar_Init();
