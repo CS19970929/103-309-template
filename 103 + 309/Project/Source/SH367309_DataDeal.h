@@ -52,17 +52,17 @@
 #define AFE_OCC2       		(200) 
 #define AFE_OCC2_filter  	(10)
 
-#if 1
+#if 0
 #define AFE_ODC1       		(500) 
 #define AFE_ODC1_filter  	(100)
 #define AFE_ODC2       		(700) 
-#define AFE_ODC2_filter  	(50)
+#define AFE_ODC2_filter  	(60)
 #else
 
 #define AFE_ODC1       		(450) 
 #define AFE_ODC1_filter  	(100)
 #define AFE_ODC2       		(600) 
-#define AFE_ODC2_filter  	(50)
+#define AFE_ODC2_filter  	(60)
 #endif
 
 

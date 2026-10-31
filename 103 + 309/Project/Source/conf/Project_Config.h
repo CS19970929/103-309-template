@@ -191,10 +191,10 @@
 // <h>Upgrade Parameter Policy
 
 // <o> Policy version <0x0000-0xFFFE>
-#define PROJECT_CFG_UPGRADE_PARAM_POLICY_VERSION 0x0720
+#define PROJECT_CFG_UPGRADE_PARAM_POLICY_VERSION 0x1031
 
 // <q> Reset AFE params on upgrade
-#define PROJECT_CFG_UPGRADE_PARAM_RESET_AFE 0
+#define PROJECT_CFG_UPGRADE_PARAM_RESET_AFE 1
 
 // <q> Reset protection params on upgrade
 #define PROJECT_CFG_UPGRADE_PARAM_RESET_PROTECT 0
@@ -216,7 +216,7 @@
 
 // <q> Update all OtherElement words from Project_Config on upgrade
 // <i> Raise policy version when enabling this action for a release package.
-#define PROJECT_CFG_UPGRADE_PARAM_UPDATE_OTHER_ELEMENT 1
+#define PROJECT_CFG_UPGRADE_PARAM_UPDATE_OTHER_ELEMENT 0
 
 // <h>Upgrade OtherElement Values
 // <i> Used only when PROJECT_CFG_UPGRADE_PARAM_UPDATE_OTHER_ELEMENT is 1.
