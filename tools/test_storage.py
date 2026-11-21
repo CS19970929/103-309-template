@@ -1,4 +1,5 @@
 """Run the real Flash storage code with half-word power-cut injection (no board writes)."""
+import argparse
 import os
 import re
 from pathlib import Path
@@ -10,7 +11,10 @@ SOURCE = ROOT / '103 + 309/Project/Source'
 
 
 def main():
-    temp_root = Path(os.environ['LOCALAPPDATA']) / 'CodexTemp/103-309-copy'
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--flash-backup', type=Path, help='Use a 128 KiB board readback as the legacy fixture')
+    args = parser.parse_args()
+    temp_root = Path(tempfile.gettempdir()) / 'CodexTemp/103-309-copy'
     temp_root.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='storage-host-', dir=temp_root))
     vs = Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community')
@@ -54,17 +58,17 @@ def main():
     soc = '\n'.join(line for line in (SOURCE / 'SOC.c').read_text(encoding='utf-8').splitlines()
                     if not line.startswith('#include'))
     sci = (SOURCE / 'Sci_Upper.c').read_text(encoding='utf-8')
-    def function(signature):
-        start = sci.index(signature)
-        brace = sci.index('{', start)
-        while ';' in sci[start:brace]:
-            start = sci.index(signature, start + len(signature))
-            brace = sci.index('{', start)
+    def function(signature, source=sci):
+        start = source.index(signature)
+        brace = source.index('{', start)
+        while ';' in source[start:brace]:
+            start = source.index(signature, start + len(signature))
+            brace = source.index('{', start)
         depth = 0
-        for position in range(brace, len(sci)):
-            depth += (sci[position] == '{') - (sci[position] == '}')
+        for position in range(brace, len(source)):
+            depth += (source[position] == '{') - (source[position] == '}')
             if depth == 0:
-                return sci[start:position+1] + '\n'
+                return source[start:position+1] + '\n'
         raise ValueError(signature)
     for signature in ('static void Sci_SetWrError(', 'static UINT16 Sci_GetWrRegNum(',
                       'static UINT16 Sci_GetWrValue(', 'static UINT8 Sci_WrRegsByteCountValid(',
@@ -75,6 +79,13 @@ def main():
         soc += function(signature)
     cases = (ROOT / 'tools/soc_persistence_cases.c').read_text(encoding='utf-8')
     code = code.replace('/* SOC_PERSISTENCE_TESTS */', cases.replace('/* SOC_AND_PARAMETER_SOURCE */', soc))
+    runtime_cases = (ROOT / 'tools/storage_runtime_cases.c').read_text(encoding='utf-8')
+    runtime = (SOURCE / 'Runtime.c').read_text(encoding='utf-8')
+    monitor = (SOURCE / 'System_Monitor.c').read_text(encoding='utf-8')
+    runtime_source = '\n'.join(line for line in runtime.splitlines() if not line.startswith('#include'))
+    runtime_source += '\n' + function('void SystemRuntime_ObservePersistentFailures(', monitor)
+    code = code.replace('/* STORAGE_RUNTIME_TESTS */',
+                        runtime_cases.replace('/* RUNTIME_AND_DELAY_SOURCE */', runtime_source))
     path = output / 'storage.c'
     path.write_text(code, encoding='utf-8')
     exe = output / 'storage.exe'
@@ -84,7 +95,10 @@ def main():
                             capture_output=True, text=True, errors='replace')
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)
-    subprocess.run([str(exe)], cwd=output, check=True)
+    command = [str(exe)]
+    if args.flash_backup is not None:
+        command.append(str(args.flash_backup.resolve(strict=True)))
+    subprocess.run(command, cwd=output, check=True)
     # Check the actual build guard with each bad value, using only disposable
     # header copies. The worktree configuration is never changed by tests.
     guards = output / 'guards'
@@ -105,10 +119,13 @@ def main():
 
     gen = 'PROJECT_CFG_STORAGE_UPDATE_GENERATION'
     mask = 'PROJECT_CFG_STORAGE_UPDATE_MASK'
+    reset = 'PROJECT_CFG_STORAGE_RESET_GENERATION'
     check_guard({}, True)
     check_guard({gen: 65534, mask: 255}, True)
+    check_guard({reset: 65534}, True)
     for values in ({gen: -1}, {gen: 65535}, {mask: -1}, {mask: 512},
-                   {gen: 1, mask: 0}, {gen: 0, mask: 1}):
+                   {gen: 1, mask: 0}, {gen: 0, mask: 1},
+                   {reset: -1}, {reset: 65535}, {reset: 1, gen: 1, mask: 255}):
         check_guard(values, False)
     print('PASS storage update generation/mask build guards')
 

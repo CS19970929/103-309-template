@@ -65,6 +65,11 @@
 // </h>
 
 // <h>Explicit Flash parameter update
+// <o> Full parameter reset generation <0-65534>
+// <i> 0 = disabled. Use a new, increasing generation for each intentional full reset.
+#ifndef PROJECT_CFG_STORAGE_RESET_GENERATION
+#define PROJECT_CFG_STORAGE_RESET_GENERATION 0
+#endif
 // <o> Parameter update generation <0-65534>
 // <i> 0 = preserve stored parameters. Increment only for an intentional update.
 #define PROJECT_CFG_STORAGE_UPDATE_GENERATION 0

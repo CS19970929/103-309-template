@@ -60,14 +60,17 @@ static GPIO_TypeDef gpio_a, gpio_b;
 #define ERROR_TEMP_BREAK 4
 #define ERROR_STATUS_TEMP_BREAK 5
 #define ERROR_RESERVED_21 6
+#define ERROR_EEPROM_STORE 7
+#define ERROR_STATUS_EEPROM_STORE 8
 static UINT8 test_error_state[8];
 static void SystemError_SetActive(int code, UINT8 active) {
-    if(code==ERROR_AFE1 || code==ERROR_TEMP_BREAK || code==ERROR_RESERVED_21)
+    if(code==ERROR_AFE1 || code==ERROR_TEMP_BREAK || code==ERROR_RESERVED_21 || code==ERROR_EEPROM_STORE)
         test_error_state[code]=active ? 1U : 0U;
 }
 static UINT8 SystemError_IsActive(int code) {
     if(code==ERROR_STATUS_AFE1) return test_error_state[ERROR_AFE1];
     if(code==ERROR_STATUS_TEMP_BREAK) return test_error_state[ERROR_TEMP_BREAK];
+    if(code==ERROR_STATUS_EEPROM_STORE) return test_error_state[ERROR_EEPROM_STORE];
     return 0U;
 }
 static UINT32 tick;
@@ -425,6 +428,14 @@ int main(void) {
     assert(Fault_CanOpenCtl());
     g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp=1U;
     assert(!Fault_CanOpenCtl());
+    reset_case();
+    g_stCellInfoReport.u16Ichg=20U;
+    Fault_UpdateCurrentProtection(1U);
+    SystemError_SetActive(ERROR_EEPROM_STORE,1U);
+    assert(!Fault_CanOpenCtl());
+    assert(Fault_ApplyMosPermits(1U,1U) && !(hardware_conf&0x30) && forced_ctl_close);
+    forced_ctl_close=0; hardware_conf|=0x30; fail_write=1;
+    assert(!Fault_ApplyMosPermits(1U,1U) && forced_ctl_close && test_error_state[ERROR_RESERVED_21]);
     test_parameter_transaction();
     puts("PASS protection: 524288 permit combinations, host reverse flow/zero/freshness/STOP, independent latches, CONF retry");
     puts("PASS MOS: trigger/recovery hysteresis, invalid/old samples, STOP, wrap, parameter fallback, real NTC path");
@@ -656,7 +667,7 @@ def main():
     parser.add_argument('--committed-measurement', action='store_true',
                         help='Use committed DataDeal.c while the worktree has a manual temperature injection')
     args = parser.parse_args()
-    temp_root = Path(os.environ['LOCALAPPDATA']) / 'CodexTemp/103-309-copy'
+    temp_root = Path(tempfile.gettempdir()) / 'CodexTemp/103-309-copy'
     temp_root.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='protection-host-', dir=temp_root))
     vs = Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community')

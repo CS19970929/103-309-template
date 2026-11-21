@@ -13,6 +13,12 @@
 #if (PROJECT_CFG_HOST_WRITE_ENABLE != 0) && (PROJECT_CFG_HOST_WRITE_ENABLE != 1)
 #error "Invalid PROJECT_CFG_HOST_WRITE_ENABLE"
 #endif
+#if (PROJECT_CFG_STORAGE_RESET_GENERATION < 0) || (PROJECT_CFG_STORAGE_RESET_GENERATION > 65534)
+#error "Invalid Flash full reset generation"
+#endif
+#if PROJECT_CFG_STORAGE_RESET_GENERATION && (PROJECT_CFG_STORAGE_UPDATE_GENERATION || PROJECT_CFG_STORAGE_UPDATE_MASK)
+#error "Full reset and per-group update cannot be enabled together"
+#endif
 #if (PROJECT_CFG_STORAGE_UPDATE_GENERATION < 0) || (PROJECT_CFG_STORAGE_UPDATE_GENERATION > 65534)
 #error "Invalid Flash update generation"
 #endif

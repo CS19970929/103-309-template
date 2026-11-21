@@ -33,6 +33,7 @@ void SystemError_SetActive(enum SYSTEM_ERROR_COMMAND error, UINT8 active) {
     if(error==ERROR_EEPROM_STORE && active) ++errors;
 }
 UINT8 SystemError_IsActive(enum SYSTEM_ERROR_COMMAND error) {
+    if(error==ERROR_STATUS_EEPROM_STORE) error=ERROR_EEPROM_STORE;
     return (error>=ERROR_AFE1 && error<=ERROR_NUM) ? host_active_errors[error] : 0U;
 }
 static void FLASH_Unlock(void) {}
@@ -72,6 +73,7 @@ UINT8 SeriesNum;
 UINT32 g_u32CS_Res_AFE;
 AFE_Parameters_RS485_Typedef AFE_Parameters_RS485_Struction=AFE_PARAMETERS_RS485_STRUCTION_DEFAULT;
 static UINT16 update_generation,update_mask;
+static UINT16 test_reset_generation;
 static char firmware_version[32]="storage-test-v1";
 #undef BMS_SOFTWARE_VERDION_DEFAULT
 #define BMS_SOFTWARE_VERDION_DEFAULT firmware_version
@@ -79,6 +81,8 @@ static char firmware_version[32]="storage-test-v1";
 #define PROJECT_CFG_STORAGE_UPDATE_GENERATION update_generation
 #undef PROJECT_CFG_STORAGE_UPDATE_MASK
 #define PROJECT_CFG_STORAGE_UPDATE_MASK update_mask
+#undef PROJECT_CFG_STORAGE_RESET_GENERATION
+#define PROJECT_CFG_STORAGE_RESET_GENERATION test_reset_generation
 
 /* PRODUCTION_SOURCE */
 
@@ -530,13 +534,98 @@ static void test_serial_storage(void)
 }
 
 /* SOC_PERSISTENCE_TESTS */
+/* STORAGE_RUNTIME_TESTS */
 
-int main(void) {
+static void test_full_reset(const char *backup)
+{
+    STORAGE_FLASH_CONFIG_DATA expected, loaded, invalid;
+    static UINT8 flash_backup[0x20000];
+    const UINT16 first_generation=1U;
+    int cut, writes;
+
+    if (backup) {
+        FILE *file=fopen(backup,"rb");
+        assert(file && fread(flash_backup,1,sizeof(flash_backup),file)==sizeof(flash_backup));
+        assert(fgetc(file)==EOF && fclose(file)==0);
+        memcpy((void *)0x08000000,flash_backup,sizeof(flash_backup));
+        assert(memcmp((const void *)FLASH_CONFIG_A,"1COS",4)==0);
+        assert(*(const UINT16 *)FLASH_LOG_A==0x0904U);
+    } else {
+        *(UINT32 *)FLASH_CONFIG_A=0x534F4331U;
+        *(UINT16 *)FLASH_LOG_A=0x0904U;
+        memset((void *)FLASH_STATS_A,0x5A,2048);
+        memcpy(flash_backup,(const void *)0x08000000,sizeof(flash_backup));
+    }
+
+    mutations=0;
+    assert(!StorageFlash_InitParameters() && mutations==0);
+    test_storage_runtime(flash_backup);
+    save_flash();
+    test_reset_generation=first_generation;
+    Storage_BuildDefaultConfig(&expected);
+    expected.rw.reserved[STORAGE_RESET_GENERATION_INDEX]=first_generation;
+    expected.rw.reserved[STORAGE_RESET_TAG_INDEX]=STORAGE_RESET_TAG;
+    assert(StorageFlash_InitParameters());
+    writes=mutations;
+    for (cut=0;cut<=writes;++cut) {
+        restore_flash();
+        cut_after=cut;
+        (void)StorageFlash_InitParameters();
+        cut_after=-1;
+        /* A later ordinary build must still complete a committed reset. */
+        if (Storage_LoadConfig(&loaded) && loaded.initializing) test_reset_generation=0U;
+        assert(StorageFlash_InitParameters() && Storage_LoadConfig(&loaded));
+        assert(memcmp(&expected,&loaded,sizeof(loaded))==0);
+        assert(StorageFlash_IsAreaBlank(FLASH_PARAMETER_RESET_BEGIN,FLASH_CONFIG_A-FLASH_PARAMETER_RESET_BEGIN));
+        assert(StorageFlash_IsAreaBlank(FLASH_STATE_A,FLASH_STATS_A-FLASH_STATE_A));
+        assert(memcmp((const void *)FLASH_STATS_A,flash_backup+(FLASH_STATS_A-0x08000000U),2048)==0);
+        assert(memcmp((const void *)0x08000000,flash_backup,FLASH_PARAMETER_RESET_BEGIN-0x08000000U)==0);
+        test_reset_generation=first_generation;
+        mutations=0;
+        assert(StorageFlash_InitParameters() && mutations==0);
+    }
+    assert(StorageFlash_AppendLog(1U,0U));
+    assert(Storage_Erase(Storage_SelectConfig()));
+    mutations=0;
+    assert(StorageFlash_InitParameters() && mutations==0 && Storage_LogLatestPage());
+    assert(StorageFlash_SetBaudMode(3U));
+    mutations=0;
+    assert(StorageFlash_InitParameters() && mutations==0 && StorageFlash_GetBaudMode()==3U);
+    test_reset_generation=2U;
+    assert(StorageFlash_InitParameters() && StorageFlash_GetBaudMode()==1U);
+    assert(StorageFlash_SetBaudMode(3U));
+    test_reset_generation=1U;
+    mutations=0;
+    assert(StorageFlash_InitParameters() && mutations==0 && StorageFlash_GetBaudMode()==3U);
+
+    /* A newer CRC-valid record with invalid data and pending intent must not
+     * eclipse the forced defaults after the opposite slot is committed. */
+    assert(Storage_LoadConfig(&invalid));
+    invalid.initializing=STORAGE_PARAM_RESET_ALL;
+    invalid.rw.other[offsetof(struct OTHER_ELEMENT,u16Sys_SeriesNum)/sizeof(UINT16)]=0U;
+    assert(Storage_Erase(FLASH_CONFIG_B));
+    assert(Storage_WriteRecord(FLASH_CONFIG_B,STORAGE_CONFIG_MAGIC,1000U,&invalid,sizeof(invalid)));
+    assert(!Storage_LoadConfig(&loaded));
+    test_reset_generation=3U;
+    assert(StorageFlash_InitParameters() && Storage_LoadConfig(&loaded));
+    assert(loaded.rw.reserved[STORAGE_RESET_GENERATION_INDEX]==3U && !loaded.initializing);
+    assert(StorageFlash_GetBaudMode()==1U);
+    assert(memcmp((const void *)FLASH_STATS_A,flash_backup+(FLASH_STATS_A-0x08000000U),2048)==0);
+    printf("PASS full reset: %s, %d power-cut points, pending resume, same/older generation no-op, statistics preserved\n",
+           backup ? "board Flash backup" : "synthetic legacy Flash", writes+1);
+
+    test_reset_generation=0U;
+    memset((void *)FLASH_PARAMETER_RESET_BEGIN,0xFF,16384);
+}
+
+int main(int argc, char **argv) {
     STORAGE_FLASH_CONFIG_DATA old_value,new_value,loaded;
     STORAGE_FLASH_SOC_DATA soc,loaded_soc;
     int writes,cut,i;
     UINT16 previous_soc;
     host_storage_init();
+    assert(argc<=2);
+    test_full_reset(argc==2 ? argv[1] : NULL);
     /* The first install may be interrupted at any erase or half-word write. */
     update_generation=update_mask=0;
     mutations=0;assert(StorageFlash_InitParameters());writes=mutations;

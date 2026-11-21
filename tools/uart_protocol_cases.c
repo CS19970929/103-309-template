@@ -182,6 +182,8 @@ static void test_communication_settings(void)
     request(&s_port1,mb,21); quiet(&s_port1);
     assert(transmit(&s_port1,b)==5 && b[1]==0x90); cut_after=-1;
     assert(StorageFlash_ReadBatteryNumber(number) && !memcmp(number,"BAT12345678",11));
+    assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    Storage_RecordResult(STORAGE_ERROR_CONFIG,1U); /* Reboot validated the old copy. */
     mb[7]=0x80; i=Sci_CRC16RTU(mb,19); mb[19]=(UINT8)i; mb[20]=(UINT8)(i>>8);
     request(&s_port1,mb,21); quiet(&s_port1);
     assert(transmit(&s_port1,b)==5 && b[2]==RS485_ERROR_DATA_INVALID);
@@ -198,6 +200,8 @@ static void test_communication_settings(void)
     request(&s_port1,mb,8); quiet(&s_port1);
     assert(transmit(&s_port1,b)==5 && !s_baud_change_pending && s_port1.baud==9600);
     cut_after=-1;
+    assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    Storage_RecordResult(STORAGE_ERROR_CONFIG,1U);
     for(mode=2;mode<=4;++mode) {
         UINT16 target=(mode==4) ? 1 : mode;
         UINT32 old=s_port1.baud;
@@ -283,6 +287,8 @@ static void test_serial_number(void)
         request(port,mb,sizeof(mb)); quiet(port);
         assert(transmit(port,b)==5 && b[1]==0x90 && b[2]==RS485_ERROR_CMD_INVALID); cut_after=-1;
         assert(!memcmp(ProductionInfor.BMS_SerialNumber,previous,32U));
+        assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+        Storage_RecordResult(STORAGE_ERROR_CONFIG,1U);
         InitProID(); check_customer_serial(port,previous);
         before=mutations; mb[40]^=1U;
         request(port,mb,sizeof(mb)); quiet(port); assert(!port->tx_length && mutations==before);
@@ -340,6 +346,57 @@ static void test_report_cleanup(void) {
     Sci_WrReg_0x06_BMS_FunctionON(&message);
     assert(g_stLowPowerRtcStatus.mode==DEEP_MODE);g_stLowPowerRtcStatus.mode=NO_SLEEP;
     puts("PASS report cleanup: real 61001 slots, unchanged D200 fault/padding offsets and length; C100/function7 retired, DEEP10 retained");
+}
+
+static void test_storage_fault_service(void)
+{
+    enum { STORAGE_STATUS_REG=0xD04E };
+    UINT8 rtu[11]={1U,0x10U,0xFFU,0xFDU,0U,1U,2U,0U,0U,0U,0U};
+    UINT8 can[8]={0xA5U,0x5AU,COMM_TOOL_CAN_CMD_READ_REG,0xD0U,0x4EU,0U,0U,0U};
+    UINT8 reply[251];
+    UINT16 crc;
+    int before;
+
+    assert(StorageFlash_SetBaudMode(3U));
+    SystemError_SetActive(ERROR_EEPROM_STORE,1U);
+    System_ErrFlag.u8ErrFlag_Store_EEPROM=1U;
+    InitUSART_CommonUpper();
+    assert(s_port1.baud==9600U && s_port2.baud==9600U);
+
+    modbus_request(rtu,1U,3U,STORAGE_STATUS_REG,1U);
+    request(&s_port1,rtu,8U); quiet(&s_port1);
+    assert(transmit(&s_port1,reply)==7U && reply[3]==1U && reply[4]==0U);
+    comm_tool_fill_crc(can);
+    comm_tool_handle_cmd_data(can);
+    assert(can_reply[1]==COMM_TOOL_CAN_ACK_OK && can_reply[2]==1U && can_reply[3]==0U);
+
+    before=mutations;
+    modbus_request(rtu,1U,6U,RS485_CMD_ADDR_SET_BAUD_MODE,1U);
+    request(&s_port1,rtu,8U); quiet(&s_port1);
+    assert(transmit(&s_port1,reply)==5U && reply[2]==RS485_ERROR_NO_PERMISSION && mutations==before);
+    can[2]=COMM_TOOL_CAN_CMD_WRITE_PREP; can[3]=0x11U; can[4]=2U; can[5]=0U;
+    comm_tool_fill_crc(can); comm_tool_handle_cmd_data(can);
+    can[2]=COMM_TOOL_CAN_CMD_WRITE_COMMIT; can[5]=1U;
+    comm_tool_fill_crc(can); comm_tool_handle_cmd_data(can);
+    assert(can_reply[1]==COMM_TOOL_CAN_ACK_NO_PERMISSION);
+
+    rtu[1]=0x10U;rtu[2]=0xFFU;rtu[3]=0xFDU;rtu[4]=0U;rtu[5]=1U;rtu[6]=2U;
+    rtu[7]=rtu[8]=0U;
+    crc=Sci_CRC16RTU(rtu,9U);rtu[9]=(UINT8)crc;rtu[10]=(UINT8)(crc>>8);
+    request(&s_port2,rtu,sizeof(rtu)); quiet(&s_port2);
+    assert(iap_requests==1U && !u8FlashUpdateFlag);
+    assert(transmit(&s_port2,reply)==8U && reply[1]==0x10U && u8FlashUpdateFlag);
+
+    u8FlashUpdateFlag=0U;
+    can[2]=COMM_TOOL_CAN_CMD_ENTER_IAP;can[3]=0xC3U;can[4]=0x3CU;can[5]=CAN_ADRESS_STD_ID;
+    comm_tool_fill_crc(can); comm_tool_handle_cmd_data(can);
+    assert(iap_requests==2U && can_reply[1]==COMM_TOOL_CAN_ACK_OK && can_reply[3]==0x48U);
+    g_st_SysTimeFlag.bits.b1Sys10msFlag=1U;
+    for (before=1;before<COMM_TOOL_CAN_ENTER_IAP_DELAY_TICKS;++before) comm_tool_service_enter_iap_delay();
+    assert(!u8FlashUpdateFlag);
+    comm_tool_service_enter_iap_delay();
+    assert(u8FlashUpdateFlag);
+    puts("PASS storage fault service: UART/CAN diagnostics, blocked writes, both IAP ACK and reset schedules");
 }
 
 int main(void)
@@ -457,6 +514,7 @@ int main(void)
     test_remaining_time();
     test_communication_settings();
     test_serial_number();
+    test_storage_fault_service();
     puts("PASS both UARTs: protocol switching/interleaving, all six customer commands, units, checksums, bounds");
     puts("PASS RTU: t1.5/t3.5, invalid gaps, wrap, TX timeout, per-port IAP ACK, STOP retry");
     return 0;

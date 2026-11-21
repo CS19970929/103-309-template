@@ -41,6 +41,7 @@
 | `PROJECT_CFG_SCI1_ROLE` | `0` 停用；`1` 上位机 | 选择 `_COMMOM_UPPER_SCI1`，影响 USART1 业务初始化与处理。USART2 由 `conf.h` 当前独立定义的 `_COMMOM_UPPER_SCI2` 控制；本开关不同时停用它。无需 MASK |
 | `PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC` | `0`～`86400` 秒 | 同类事件最短重复保存间隔；`0` 取消这层间隔限制，但事件边沿逻辑仍在。启动、休眠事件不受该限频约束。不清旧日志，也不清寿命统计。无需 MASK |
 | `PROJECT_CFG_STORAGE_UPDATE_GENERATION` | `0`～`65534` | 本次持久化更新的全局代次；见第 3 节 |
+| `PROJECT_CFG_STORAGE_RESET_GENERATION` | `0`～`65534` | 0 为关闭。非零代次将整套参数重建为新版默认值并保留寿命统计，见 [强制初始化](flash-storage.md#强制按新版默认值初始化) |
 | `PROJECT_CFG_STORAGE_UPDATE_MASK` | `0`～`255` | 本次更新哪些参数组、清哪些状态；见第 4 节 |
 
 `PROJECT_SWITCH_MAINTAINED=0` 和 `PROJECT_SWITCH_PUSHBUTTON=1` 是上述模式的枚举常量，不是另外两个独立开关。

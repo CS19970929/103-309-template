@@ -16,6 +16,9 @@
 #define STORAGE_SERIAL_TAG_INDEX 8U
 #define STORAGE_SERIAL_TAG_INV_INDEX 9U
 #define STORAGE_SERIAL_TAG 0x534EU
+#define STORAGE_RESET_GENERATION_INDEX 10U
+#define STORAGE_RESET_TAG_INDEX 11U
+#define STORAGE_RESET_TAG 0x5253U
 /* Private fields fit the existing 24-word reserved area; record size is unchanged. */
 #define STORAGE_BAUD_MODE_INDEX 15U
 #define STORAGE_BATTERY_NUMBER_INDEX 16U
@@ -315,6 +318,12 @@ static UINT8 Storage_LoadConfig(STORAGE_FLASH_CONFIG_DATA *data)
     return 1U;
 }
 
+static UINT8 Storage_WriteConfigPage(UINT32 address, UINT32 sequence, const STORAGE_FLASH_CONFIG_DATA *data)
+{
+    return (UINT8)(Storage_Erase(address) &&
+        Storage_WriteRecord(address,STORAGE_CONFIG_MAGIC,sequence,data,sizeof(*data)));
+}
+
 static UINT8 Storage_SaveConfig(const STORAGE_FLASH_CONFIG_DATA *data)
 {
     UINT32 address, target, sequence=1U;
@@ -333,8 +342,7 @@ static UINT8 Storage_SaveConfig(const STORAGE_FLASH_CONFIG_DATA *data)
     }
     target=address==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
 
-    result=(UINT8)(Storage_Erase(target) &&
-        Storage_WriteRecord(target,STORAGE_CONFIG_MAGIC,sequence,data,sizeof(*data)));
+    result=Storage_WriteConfigPage(target,sequence,data);
 
     Storage_RecordResult(STORAGE_ERROR_CONFIG, result);
     return result;
@@ -655,12 +663,14 @@ static UINT8 Storage_CommitParameterUpdate(STORAGE_FLASH_CONFIG_DATA *config)
     if (!Storage_SaveConfig(config)) return 0U;
     if (!config->initializing) return 1U;
     if (config->initializing & STORAGE_PARAM_RESET_ALL) {
-
         for (address=FLASH_PARAMETER_RESET_BEGIN; address<FLASH_STATS_A; address+=FLASH_STORAGE_PAGE_SIZE) {
             if (address==FLASH_CONFIG_A || address==FLASH_CONFIG_B) continue;
-            if (!Storage_Erase(address)) { return 0U; }
+            if (!StorageFlash_IsAreaBlank(address,FLASH_STORAGE_PAGE_SIZE) &&
+                !Storage_Erase(address)) {
+                Storage_RecordResult(STORAGE_ERROR_CONFIG, 0U);
+                return 0U;
+            }
         }
-
     } else {
         if (config->initializing & STORAGE_PARAM_RESET_SOC) {
             Storage_LoadState(&state);
@@ -1140,15 +1150,62 @@ static UINT8 Storage_FirstConfigWriteInterrupted(const STORAGE_FLASH_CONFIG_DATA
     return 1U;
 }
 
+static UINT8 Storage_StartFullReset(STORAGE_FLASH_CONFIG_DATA *config, UINT16 generation)
+{
+    /* A CRC-valid old record may contain illegal parameters and still have
+     * the highest sequence. Commit the reset intent in the opposite page. */
+    UINT32 latest=Storage_SelectPair(FLASH_CONFIG_A,FLASH_CONFIG_B,STORAGE_CONFIG_MAGIC,sizeof(*config));
+    UINT32 keep=Storage_SelectConfig();
+    UINT32 target;
+    UINT32 sequence=latest ? ((const STORAGE_RECORD *)latest)->sequence+1U : 1U;
+
+    if (!keep) keep=latest;
+    target=keep==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
+    Storage_BuildDefaultConfig(config);
+    config->rw.reserved[STORAGE_RESET_TAG_INDEX]=STORAGE_RESET_TAG;
+    config->rw.reserved[STORAGE_RESET_GENERATION_INDEX]=generation;
+    config->initializing=STORAGE_PARAM_RESET_ALL;
+    return Storage_WriteConfigPage(target,sequence,config);
+}
+
+static UINT8 Storage_RetireFullResetIntent(const STORAGE_FLASH_CONFIG_DATA *config)
+{
+    UINT32 current, previous;
+    const STORAGE_FLASH_CONFIG_DATA *pending;
+    if (config->rw.reserved[STORAGE_RESET_TAG_INDEX]!=STORAGE_RESET_TAG) return 1U;
+    current=Storage_SelectConfig();
+    if (!current) return 0U;
+    previous=current==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
+    if (!Storage_RecordValid(previous,STORAGE_CONFIG_MAGIC,sizeof(*config))) return 1U;
+    pending=(const void *)(previous+sizeof(STORAGE_RECORD));
+    if (!(pending->initializing & STORAGE_PARAM_RESET_ALL) ||
+        pending->rw.reserved[STORAGE_RESET_TAG_INDEX]!=STORAGE_RESET_TAG ||
+        pending->rw.reserved[STORAGE_RESET_GENERATION_INDEX]!=config->rw.reserved[STORAGE_RESET_GENERATION_INDEX])
+        return 1U;
+
+    /* The completed copy already protects against power loss. Replace the old
+     * intent so a later fallback to this page cannot repeat the clear. */
+    return Storage_WriteConfigPage(previous,((const STORAGE_RECORD *)current)->sequence-1U,config);
+}
+
 UINT8 StorageFlash_InitParameters(void)
 {
     STORAGE_FLASH_CONFIG_DATA config;
+    const UINT16 reset_generation=PROJECT_CFG_STORAGE_RESET_GENERATION;
     UINT8 valid;
     System_ERROR_UserCallback(ERROR_REMOVE_EEPROM_COM);
+    if (*((volatile UINT16 *)FLASH_SIZE_REG_ADDR)<128U) goto failed;
     Storage_BuildDefaultConfig(&config);
     if (!Storage_ConfigValid(&config)) goto failed;
     valid=Storage_LoadConfig(&config);
+    if (reset_generation &&
+        (!valid || config.rw.reserved[STORAGE_RESET_TAG_INDEX]!=STORAGE_RESET_TAG ||
+         config.rw.reserved[STORAGE_RESET_GENERATION_INDEX]<reset_generation)) {
+        if (!Storage_StartFullReset(&config,reset_generation)) goto failed;
+        valid=1U;
+    }
     if (valid && config.initializing && !Storage_CommitParameterUpdate(&config)) goto failed;
+    if (valid && !Storage_RetireFullResetIntent(&config)) goto failed;
     if (valid && !Storage_ResumeSocCycleWrite(&config)) goto failed;
     if (!valid) {
         Storage_BuildDefaultConfig(&config);
@@ -1222,8 +1279,10 @@ void App_FlashUpdate(void)
 	{
 		/* Hardware CTL remains low through the IAP transition. */
 		close_ctlc();
-		(void)SH367309_DriverMos_Ctrl(GPIO_CHG, 0);
-		(void)SH367309_DriverMos_Ctrl(GPIO_DSG, 0);
+		if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
+			(void)SH367309_DriverMos_Ctrl(GPIO_CHG, 0);
+			(void)SH367309_DriverMos_Ctrl(GPIO_DSG, 0);
+		}
 		__delay_ms(10);
 		u8FlashUpdateFlag = 0;
 		__disable_fault_irq();

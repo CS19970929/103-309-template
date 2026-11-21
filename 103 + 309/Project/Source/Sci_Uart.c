@@ -226,7 +226,7 @@ static void Sci_InitPort(struct SCI_PORT *port, const BoardUartConfig *config)
 
 void InitUSART_CommonUpper(void)
 {
-    UINT16 mode=StorageFlash_GetBaudMode();
+    UINT16 mode=SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ? 1U : StorageFlash_GetBaudMode();
     UINT32 baud=(mode==3U) ? 115200U : (mode==2U ? 19200U : 9600U);
     s_port1.baud=baud;
 #ifdef _COMMOM_UPPER_SCI2

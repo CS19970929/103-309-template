@@ -5,7 +5,7 @@ sys.stdout.reconfigure(errors="replace")
 import tempfile
 ROOT=Path(__file__).resolve().parents[1]
 src=ROOT/'103 + 309/Project/Source'
-parent=Path(os.environ['LOCALAPPDATA'])/'CodexTemp/103-309-copy/uart-tests'
+parent=Path(tempfile.gettempdir())/'CodexTemp/103-309-copy/uart-tests'
 parent.mkdir(parents=True,exist_ok=True)
 out=Path(tempfile.mkdtemp(prefix='run-',dir=parent))
 sci=(src/'Sci_Upper.c').read_text(encoding='utf-8'); hdr=(src/'Sci_Upper.h').read_text(encoding='utf-8',errors='replace')
@@ -240,8 +240,9 @@ for signature in ('void Sci_Deal_WrReg_0x06(', 'void Sci_Deal_WrRegs_0x10('):
                         'struct RS485MSG *s) { ++writes; Real_'+name+'(s); }')
 known={'Sci_SetWrError','Sci_RequestBaudMode','Sci_GetWrRegNum','Sci_IsCalibPairStart',
        'Sci_Deal_WrReg_0x06','Sci_Deal_WrRegs_0x10'}
+combo+='static UINT8 iap_requests;\nstatic UINT8 AppUpgrade_RequestIap(void) { ++iap_requests; return 1U; }\n'
 for name in sorted(set(re.findall(r'\b(Sci_\w+)\(',dispatch))-known):
-    if name=='Sci_WrReg_0x06_BMS_FunctionON':
+    if name in ('Sci_WrReg_0x06_BMS_FunctionON','Sci_WrRegs_0x10_FlashConnect'):
         combo+=func(sci,'void '+name+'(')
     elif name=='Sci_WrRegs_0x10_AFE_Parameters':
         combo+='static UINT8 '+name+'(UINT16 a,struct RS485MSG *s) { return 0; }\n'
@@ -257,6 +258,27 @@ combo+=dispatch
 for name in ('Sci_Customer.c','Sci_Uart.c'):
     combo+='\n'.join(line for line in (src/name).read_text(encoding='utf-8').splitlines()
                       if not line.startswith('#include'))+'\n'
+can=(src/'Can_HDX.c').read_text(encoding='utf-8')
+combo+=func(sci,'UINT8 Sci_HostWriteWords(')
+combo+=decl(can,'enum\n{\n\tCOMM_TOOL_CAN_CMD_GET_STATUS')
+struct_end=can.index('} CommToolCanRuntime;')+len('} CommToolCanRuntime;')
+combo+='\n#define COMM_TOOL_CAN_CMD_QUEUE_SIZE 4U\n'+can[can.rfind('typedef struct',0,struct_end):struct_end]
+combo+=r'''
+#define CAN_ADRESS_STD_ID 1U
+static CommToolCanRuntime s_comm_tool;
+static struct { struct { UINT8 b1Sys10msFlag; } bits; } g_st_SysTimeFlag;
+static UINT8 can_reply[4];
+static void comm_tool_send_frame(UINT8 cmd, UINT8 status, UINT8 value0, UINT8 value1)
+{
+    can_reply[0]=cmd; can_reply[1]=status; can_reply[2]=value0; can_reply[3]=value1;
+}
+static void comm_tool_start_read_block_stream(UINT8 count) { s_comm_tool.read_block_count=count; }
+static void comm_tool_stop_read_block_stream(void) { s_comm_tool.read_block_count=0U; }
+'''
+for signature in ('static UINT8 comm_tool_crc_ok(', 'static void comm_tool_fill_crc(',
+                  'static UINT8 comm_tool_status_from_host_error(', 'static void comm_tool_handle_cmd_data(',
+                  'static void comm_tool_service_enter_iap_delay('):
+    combo+=func(can,signature)
 cases=(ROOT/'tools/uart_protocol_cases.c').read_text(encoding='utf-8')
 # Forward declarations let the wake fixture reuse the transport test helpers.
 a=cases.index('int main(void)')
@@ -336,7 +358,6 @@ readonly=readonly.replace('void Sci_Deal_ReadRegs_0x03(struct RS485MSG *s);',
 for signature in ('void Sci_Deal_WrReg_0x06(', 'void Sci_Deal_WrRegs_0x10('):
     stub=func(readonly,'static '+signature)
     readonly=readonly.replace(stub,func(sci,signature))
-readonly+=func(sci,'UINT8 Sci_HostWriteWords(')
 readonly+=r'''
 int main(void) {
     struct RS485MSG m; UINT16 value=7;

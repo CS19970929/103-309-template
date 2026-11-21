@@ -168,7 +168,8 @@ void Sci_CustomerProcessFrame(struct RS485MSG *message)
         else
         {
 #if PROJECT_CFG_HOST_WRITE_ENABLE
-            if (b[1] == 0x5AU && command == 1U && b[3] == 2U && b[4] == 0x28U && b[5] == 0x28U)
+            if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) status=0x80U;
+            else if (b[1] == 0x5AU && command == 1U && b[3] == 2U && b[4] == 0x28U && b[5] == 0x28U)
             {
                 status=StorageFlash_ClearFaultStatistics() ? 0U : 0x80U;
             }

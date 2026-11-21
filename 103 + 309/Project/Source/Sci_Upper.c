@@ -102,6 +102,10 @@ void Sci_Deal_WrReg_0x06(struct RS485MSG *s)
 {
 #if PROJECT_CFG_HOST_WRITE_ENABLE
 	UINT16 u16SciRegAddr;
+	if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
+		Sci_SetWrError(s, RS485_ERROR_NO_PERMISSION);
+		return;
+	}
 	u16SciRegAddr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
 	switch (u16SciRegAddr)
 	{
@@ -354,8 +358,14 @@ static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count)
 void Sci_Deal_WrRegs_0x10(struct RS485MSG *s)
 {
 #if PROJECT_CFG_HOST_WRITE_ENABLE
-	UINT16 u16SciRegStartAddr;
-	u16SciRegStartAddr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
+	UINT16 u16SciRegStartAddr = (UINT16)(s->u16Buffer[3] + (s->u16Buffer[2] << 8));
+	if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
+		if (u16SciRegStartAddr == RS485_CMD_ADDR_FLASH_CONNECT)
+			Sci_WrRegs_0x10_FlashConnect(s);
+		else
+			Sci_SetWrError(s, RS485_ERROR_NO_PERMISSION);
+		return;
+	}
 
 	if (Sci_WrRegs_0x10_AFE_Parameters(u16SciRegStartAddr, s))
 	{
