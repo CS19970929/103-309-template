@@ -38,7 +38,7 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
         .gpio = GPIOA, .pin_source = 15U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
         .initial_level = BOARD_HIGH_BEFORE_MODE,
-        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_NONE
+        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_RTC
     },
     [BOARD_IO_AD_EN] = {
         .gpio = GPIOB, .pin_source = 3U,
@@ -55,8 +55,8 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
     [BOARD_IO_CMNT_EN] = {
         .gpio = GPIOA, .pin_source = 4U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
-        .initial_level = BOARD_HIGH_BEFORE_MODE,
-        .init_group = BOARD_INIT_CAN_POWER_OFF, .stop_keep = BOARD_KEEP_RTC | BOARD_KEEP_DEEP
+        .initial_level = BOARD_LOW_BEFORE_MODE,
+        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_RTC | BOARD_KEEP_DEEP
     },
     [BOARD_IO_SW_EN] = {
         .gpio = GPIOB, .pin_source = 5U,

@@ -201,7 +201,6 @@ void InitIO_rtc(void)
 void InitIO(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_IO_CLOCKS, ENABLE);
-    Board_InitIoGroup(BOARD_INIT_CAN_POWER_OFF);
     Board_InitIoGroup(BOARD_INIT_AFE_PRO);
     Board_InitIoGroup(BOARD_INIT_AFE_CONTROL);
     Board_InitIoGroup(BOARD_INIT_RUN_SHARED);
@@ -240,15 +239,22 @@ void IOstatus_Base(void)
 void IOstatus_RTCMode(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
+    Conf_PrepareStopEntry();
     Conf_SetPortsAnalog(g_stLowPowerRtcStatus.mode == NORMAL_MODE ?
         BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);
+    /* Release the USART pins before cutting both RS485 supply controls. */
+    GPIO_ResetBits(GPIO_M_STB, PIN_M_STB);
+    GPIO_SetBits(GPIO_CMNT_EN, PIN_CMNT_EN);
     GPIO_SetBits(BOARD_IO_GPIO(BOARD_IO_PWSV_CTR), BOARD_IO_PIN(BOARD_IO_PWSV_CTR));
-    Conf_PrepareStopEntry();
 }
 
 void IOstatus_DeepMode(void)
 {
-    Board_InitIoGroup(BOARD_INIT_CAN_POWER_OFF);
+    const BoardIoConfig *cmnt = &g_board_io[BOARD_IO_CMNT_EN];
+
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
+    GPIO_SetBits(cmnt->gpio, PIN_CMNT_EN);
+    Conf_InitGpioMode(cmnt->gpio, PIN_CMNT_EN, cmnt->mode, cmnt->speed);
     IOstatus_Base();
 }
 

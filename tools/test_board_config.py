@@ -31,7 +31,8 @@ def main():
     conf = (SOURCE / 'conf/conf.c').read_text(encoding='utf-8')
     code = code.replace('/* BOARD_DECLARATIONS */',
                         without_includes((SOURCE / 'ADC.h').read_text()) + '\n' +
-                        without_includes((SOURCE / 'conf/Board_Config.h').read_text()))
+                        without_includes((SOURCE / 'conf/Board_Config.h').read_text()) + '\n' +
+                        without_includes((SOURCE / 'conf/conf_gpio.h').read_text()))
     code = code.replace('/* BOARD_TABLES */',
                         without_includes((SOURCE / 'conf/Board_Config.c').read_text(encoding='utf-8')))
     code = code.replace('/* BOARD_INITIALIZATION */',

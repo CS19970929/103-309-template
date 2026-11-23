@@ -202,7 +202,8 @@ static void test_boot_and_resume(void)
     InitIO();
     assert(modes[1][0]==GPIO_Mode_Out_PP && (GPIOB->ODR&1U));
     assert(modes[1][14]==GPIO_Mode_Out_PP && !(GPIOB->ODR&(1U<<14)));
-    assert((GPIOA->ODR&(1U<<15)) && (GPIOA->ODR&(1U<<4)));
+    assert((GPIOA->ODR&(1U<<15)) && !(GPIOA->ODR&(1U<<4)));
+    assert(modes[0][4]==GPIO_Mode_Out_PP && modes[0][15]==GPIO_Mode_Out_PP);
     assert(!(GPIOB->ODR&((1U<<3)|(1U<<4))) && (GPIOB->ODR&(1U<<5)));
     for (i=0; i<event_count; ++i) {
         unsigned id;
@@ -212,15 +213,17 @@ static void test_boot_and_resume(void)
             if (events[i].kind==1) { assert(first_power_mode==256); ++preloads; }
         }
     }
-    assert(preloads==5 && first_power_mode<event_count);
+    assert(preloads==6 && first_power_mode<event_count);
     /* STOP wake restores VPRO without rewriting CTL or the retained LED. */
     GPIOB->ODR=(1U<<14)|(1U<<15); modes[1][0]=GPIO_Mode_AIN;
+    GPIOA->ODR=(1U<<4);
     event_count=0;
     InitIO_rtc();
     assert((GPIOB->ODR&(1U<<14)) && !(GPIOB->ODR&1U));
     assert(GPIOB->ODR&(1U<<15));
     assert(modes[1][0]==GPIO_Mode_Out_PP && modes[1][15]==GPIO_Mode_Out_PP);
-    assert(!(GPIOC->ODR&(1U<<13)) && (GPIOA->ODR&(1U<<4)));
+    assert(!(GPIOC->ODR&(1U<<13)));
+    assert((GPIOA->ODR&(1U<<15)) && !(GPIOA->ODR&(1U<<4)));
     for (i=0; i<event_count; ++i) assert(events[i].port!=1 ||
         !(events[i].pins&((1U<<14)|(1U<<15))));
 }
@@ -230,13 +233,17 @@ static void test_stop_retention(void)
     unsigned port,bit,mode;
     for (mode=0; mode<3; ++mode) {
         reset_case();
+        GPIOA->ODR=(1U<<15);
         GPIOB->ODR=0xA55A;
         g_stLowPowerRtcStatus.mode=mode;
         IOstatus_RTCMode();
         assert(stop_phase==3 && GPIOB->ODR==0xA55A);
+        assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
+        assert(events[0].kind==2 && events[0].port==0);
+        assert((events[0].pins&((1U<<2)|(1U<<3)))==((1U<<2)|(1U<<3)));
         assert(GPIOC->ODR&(1U<<13));
         for (port=0; port<5; ++port) for (bit=0; bit<16; ++bit) {
-            int keep=(port==0 && bit==4) || (port==1 && (bit==14 || bit==15)) ||
+            int keep=(port==0 && (bit==4 || bit==15)) || (port==1 && (bit==14 || bit==15)) ||
                      (port==2 && bit==13);
             assert(modes[port][bit]==(keep ? GPIO_Mode_AF_PP : GPIO_Mode_AIN));
         }
