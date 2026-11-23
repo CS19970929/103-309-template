@@ -213,15 +213,16 @@ static void test_boot_and_resume(void)
         }
     }
     assert(preloads==5 && first_power_mode<event_count);
-    /* STOP wake restores VPRO/LED modes without rewriting CTL or their latches. */
-    GPIOB->ODR=(1U<<14); modes[1][0]=GPIO_Mode_AF_PP; modes[1][15]=GPIO_Mode_IN_FLOATING;
+    /* STOP wake restores VPRO without rewriting CTL or the retained LED. */
+    GPIOB->ODR=(1U<<14)|(1U<<15); modes[1][0]=GPIO_Mode_AIN;
     event_count=0;
     InitIO_rtc();
     assert((GPIOB->ODR&(1U<<14)) && !(GPIOB->ODR&1U));
+    assert(GPIOB->ODR&(1U<<15));
     assert(modes[1][0]==GPIO_Mode_Out_PP && modes[1][15]==GPIO_Mode_Out_PP);
     assert(!(GPIOC->ODR&(1U<<13)) && (GPIOA->ODR&(1U<<4)));
     for (i=0; i<event_count; ++i) assert(events[i].port!=1 ||
-        !(events[i].pins&(1U<<14)));
+        !(events[i].pins&((1U<<14)|(1U<<15))));
 }
 
 static void test_stop_retention(void)
@@ -235,7 +236,8 @@ static void test_stop_retention(void)
         assert(stop_phase==3 && GPIOB->ODR==0xA55A);
         assert(GPIOC->ODR&(1U<<13));
         for (port=0; port<5; ++port) for (bit=0; bit<16; ++bit) {
-            int keep=(port==0 && bit==4) || (port==1 && bit==14) || (port==2 && bit==13);
+            int keep=(port==0 && bit==4) || (port==1 && (bit==14 || bit==15)) ||
+                     (port==2 && bit==13);
             assert(modes[port][bit]==(keep ? GPIO_Mode_AF_PP : GPIO_Mode_AIN));
         }
     }

@@ -68,7 +68,7 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
         .gpio = GPIOB, .pin_source = 15U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
         .initial_level = BOARD_LEVEL_KEEP,
-        .init_group = BOARD_INIT_DEBUG_LED, .stop_keep = BOARD_KEEP_NONE
+        .init_group = BOARD_INIT_DEBUG_LED, .stop_keep = BOARD_KEEP_RTC
     },
     [BOARD_IO_UART1_TX] = {
         .gpio = GPIOB, .pin_source = 6U,

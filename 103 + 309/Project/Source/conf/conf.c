@@ -196,7 +196,6 @@ void InitIO_rtc(void)
     Board_InitIoGroup(BOARD_INIT_RUN_SHARED);
     Board_InitIoGroup(BOARD_INIT_POWER);
     Board_InitIoGroup(BOARD_INIT_AFE_PRO);
-    Board_InitIoGroup(BOARD_INIT_DEBUG_LED);
 }
 
 void InitIO(void)

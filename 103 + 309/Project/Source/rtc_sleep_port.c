@@ -67,7 +67,10 @@ void RtcSleep_PortEnterStop(void)
     bus.GPIO_Speed = GPIO_Speed_2MHz;
     GPIO_Init(BOARD_AFE_I2C_GPIO, &bus);
     Feed_IWatchDog;
+    /* The LED is active low. Keep the pulse within the existing wake work. */
+    MCUO_DEBUG_LED1 = 1;
     Sys_StopMode();
+    MCUO_DEBUG_LED1 = 0;
     Feed_IWatchDog;
 }
 

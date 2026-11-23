@@ -32,6 +32,8 @@ static UINT8 sleep_save_ok=1U;
 static UINT8 afe_sleep_ok=1U;
 static unsigned afe_errors;
 static int afe_bus_analog;
+static int led_level;
+#define MCUO_DEBUG_LED1 led_level
 static unsigned sleep_save_calls, storage_errors, sleep_log_calls, afe_sleep_calls;
 static UINT32 runtime_seconds, sleep_log_seconds;
 static UINT16 expected_sleep_flag;
@@ -109,6 +111,7 @@ static void fake_reset(void) { ++deep_calls; }
 static void IOstatus_DeepMode(void) { adc_on=0; }
 static void InitWakeUp_DeepMode(void) {}
 static void Sys_StopMode(void) {
+    if (afe_bus_analog) assert(led_level==1);
     if(expected_sleep_flag) assert(BootFlag_Read()==expected_sleep_flag);
     if(reset_during_stop) longjmp(reset_point,1);
     ++stop_calls;
@@ -178,7 +181,7 @@ static void GPIO_Init(int gpio, const GPIO_InitTypeDef *config) {
     afe_bus_analog=1;
 }
 /* RTC_STOP_SOURCE */
-static void initAFE1_IIC(void) { assert(afe_bus_analog); afe_bus_analog=0; }
+static void initAFE1_IIC(void) { assert(afe_bus_analog && led_level==0); afe_bus_analog=0; }
 static UINT32 RtcSleep_PortGetLastWakeupSeconds(void) { return 1; }
 static void RtcSleep_PortDisableStopWakeup(void) {}
 static void RtcSleep_PortRestoreAfterStop(void) { ++restore_calls; InitTimer(); adc_on=1; }
@@ -191,7 +194,7 @@ static void reset_case(void) {
     memset(bkp,0,sizeof(bkp));sleep_save_ok=1U;sleep_save_calls=storage_errors=0;
     sleep_log_calls=afe_sleep_calls=afe_errors=0;
     afe_sleep_ok=1U;
-    afe_bus_analog=0;
+    afe_bus_analog=led_level=0;
     runtime_seconds=sleep_log_seconds=0;
     memset((void *)&g_stLowPowerRtcStatus,0,sizeof(g_stLowPowerRtcStatus));
     g_stLowPowerRtcStatus.mode=NO_SLEEP;
