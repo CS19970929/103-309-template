@@ -22,7 +22,7 @@
 //   <1=> HSE external crystal
 // <i> Used at APP startup and when restoring clocks after STOP.
 #ifndef PROJECT_CFG_SYSCLK_USE_HSE
-#define PROJECT_CFG_SYSCLK_USE_HSE 1
+#define PROJECT_CFG_SYSCLK_USE_HSE 0
 #endif
 
 // <h>Feature Switches
