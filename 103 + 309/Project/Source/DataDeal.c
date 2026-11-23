@@ -724,7 +724,8 @@ void AFE_RequestParameterApply(void)
 UINT16 AFE_GetParameterApplyStatus(void)
 {
     if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) return 0U;
-    if (!AFE_PARAM_WRITE_Flag) return 2U;
+    if (!AFE_PARAM_WRITE_Flag)
+        return SystemError_IsActive(ERROR_STATUS_EEPROM_COM) ? 3U : 2U;
     return s_data.mon.config_attempts >= AFE_CONFIG_MAX_ATTEMPTS ? 3U : 1U;
 }
 

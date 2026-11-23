@@ -13,7 +13,7 @@ typedef struct {
     UINT16 chg_cold_offset_dc, chg_cold_release_offset_dc;
     UINT16 dsg_hot_offset_dc, dsg_hot_release_offset_dc;
     UINT16 dsg_cold_offset_dc, dsg_cold_release_offset_dc;
-    UINT16 short_dsg_deci_a, short_delay_input;
+    UINT16 short_dsg_input, short_delay_input;
 } AFE_STORAGE_TARGET;
 
 #define CONFIG_SERIAL_PRESENT 1U

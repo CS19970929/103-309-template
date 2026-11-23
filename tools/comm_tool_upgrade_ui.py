@@ -87,7 +87,6 @@ BMS_DIRECT_DEFAULT_BAUD = BMS_UART_DEFAULT_BAUD
 BMS_DIRECT_DEFAULT_SLAVE = 1
 BMS_DIRECT_IAP_SLAVE = 1
 BMS_DIRECT_IAP_BLOCK_SIZE = 1024
-BMS_DIRECT_IAP_APP_LIMIT = 0x0801F800
 BMS_DIRECT_IAP_ACK_TIMEOUT = 3.0
 BMS_DIRECT_IAP_RESET_WAIT = 1.0
 BMS_DIRECT_IAP_READY_RETRIES = 5
@@ -131,6 +130,15 @@ BMS_READ_RETRY_COUNT = 3
 BMS_READ_RETRY_DELAY_SECONDS = 0.3
 SH309_AFE_PARAM_ADDR = 0x2400
 SH309_AFE_PARAM_WORDS = 24
+C073_STORAGE_STATUS_ADDR = 0x2420
+C073_CONFIG_RESET_ADDR = 0x1004
+C073_AFE_APPLY_TIMEOUT = 22.0
+C073_AFE_STATUS_TEXT = {
+    0: "AFE 未验证",
+    1: "AFE 待应用",
+    2: "AFE 已验证",
+    3: "AFE 应用失败",
+}
 SH309_TMOS_PARAM_ADDR = 0x2132
 SH309_TMOS_PARAM_WORDS = 5
 SH309_RESET_PROTECT_ADDR = 0x1002
@@ -413,6 +421,18 @@ def _format_number(value: float) -> str:
     if math.isfinite(value) and abs(value - round(value)) < 0.0001:
         return str(int(round(value)))
     return f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+def _c073_param_writable(addr: int) -> bool:
+    if 0x2100 <= addr <= 0x2140:
+        return 0x2134 <= addr <= 0x2136
+    if 0x2300 <= addr <= 0x231F:
+        return 0x2311 <= addr <= 0x2313 or 0x2318 <= addr <= 0x231E
+    return addr not in (0x2407, 0x240B)
+
+
+def _c073_afe_related(addr: int) -> bool:
+    return 0x2400 <= addr < 0x2418 or 0x231C <= addr <= 0x231E
 
 
 def _param_display_value(param: BmsParamDef, raw: int) -> str:
@@ -1005,6 +1025,8 @@ class UpgradeUi(tk.Tk):
         self.param_selected_var = tk.StringVar(value="未选择")
         self.param_edit_var = tk.StringVar(value="")
         self.param_dirty_var = tk.StringVar(value="未修改")
+        self.afe_apply_var = tk.StringVar(value="AFE 状态待读取")
+        self.c073_storage_v2 = False
         self.comm_state_var = tk.StringVar(value="通信: 未连接")
         self.live_interval_var = tk.StringVar(value="2.0")
         self.live_button_var = tk.StringVar(value="开始监控")
@@ -1350,6 +1372,11 @@ class UpgradeUi(tk.Tk):
         ttk.Button(actions, text="写入修改", command=self._write_dirty_params).grid(row=0, column=4, padx=(0, 8))
         ttk.Button(actions, text="清除修改标记", command=self._clear_param_dirty).grid(row=0, column=5, padx=(0, 8))
         ttk.Label(actions, textvariable=self.param_dirty_var, foreground="#b35c00").grid(row=0, column=6, sticky="w")
+        self.config_reset_button = ttk.Button(actions, text="恢复配置", command=self._reset_c073_config, state="disabled")
+        self.config_reset_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
+        ttk.Label(actions, textvariable=self.afe_apply_var).grid(
+            row=1, column=2, columnspan=5, sticky="w", pady=(5, 0)
+        )
 
         param_tabs = ttk.Notebook(tab)
         param_tabs.grid(row=1, column=0, sticky="nsew")
@@ -1511,7 +1538,9 @@ class UpgradeUi(tk.Tk):
                     var = tk.StringVar(value="")
                     var.trace_add("write", lambda *_args, key=param.key: self._mark_param_dirty(key))
                     self.param_entry_vars[param.key] = var
-                ttk.Entry(frame, textvariable=var, width=12).grid(row=row, column=1, sticky="ew", pady=3)
+                widget = ttk.Entry(frame, textvariable=var, width=12)
+                self.param_widgets[param.key] = widget
+                widget.grid(row=row, column=1, sticky="ew", pady=3)
                 ttk.Label(frame, text=param.unit, width=5).grid(row=row, column=2, sticky="w", padx=(4, 8), pady=3)
 
     def _build_sh309_protect_page(self, parent: ttk.Frame) -> None:
@@ -1745,12 +1774,21 @@ class UpgradeUi(tk.Tk):
         values: dict[str, int] = {}
         for key, display in SH309_TMOS_DEFAULT_DISPLAY.items():
             param = BMS_PARAM_BY_KEY[key]
+            if self.c073_storage_v2 and not _c073_param_writable(param.addr):
+                continue
             values[key] = _param_parse_display_value(param, display)
             var = self.param_entry_vars.get(key)
             if var is not None:
                 var.set(display)
         self.active_param_values = values
         self._run_worker("MOS过温重置", self._worker_write_dirty_params)
+
+    def _reset_c073_config(self) -> None:
+        if messagebox.askyesno(
+            "恢复配置",
+            "设备将恢复配置并重启。序列号、电池编号、波特率和电流校准将保留。继续吗？",
+        ):
+            self._run_worker("恢复 C073 配置", self._worker_reset_c073_config)
 
     def _reset_sh309_protect_params(self) -> None:
         if not messagebox.askyesno(
@@ -2884,13 +2922,61 @@ class UpgradeUi(tk.Tk):
         self._emit("log", f"参数读取完成: {param.group}/{param.name}=0x{value:04X} ({value})")
         self._emit("progress", 100)
 
+    def _probe_c073_storage(self, client) -> bool:
+        try:
+            status, diagnostics = self._read_bms_words(client, C073_STORAGE_STATUS_ADDR, 2)
+        except Exception:
+            self._emit("storage_schema", False)
+            self._emit("afe_apply", "当前连接未确认 AFE 应用状态")
+            return False
+        supported = status in C073_AFE_STATUS_TEXT and not diagnostics & ~0x010F
+        self._emit("storage_schema", supported)
+        if supported:
+            self._emit("afe_apply", f"{C073_AFE_STATUS_TEXT[status]}  |  存储 0x{diagnostics:04X}")
+        else:
+            self._emit("afe_apply", "当前连接未确认 AFE 应用状态")
+        return supported
+
+    def _wait_c073_afe_status(self, client) -> None:
+        deadline = time.monotonic() + C073_AFE_APPLY_TIMEOUT
+        self._emit("afe_apply", "AFE 目标已保存，等待应用")
+        while time.monotonic() < deadline:
+            try:
+                status = self._read_bms_words(client, C073_STORAGE_STATUS_ADDR, 1)[0]
+            except Exception:
+                status = 0
+            if status in (2, 3):
+                text = ("AFE 目标已保存，应用已验证" if status == 2 else
+                        "AFE 目标已保存，硬件应用失败")
+                self._emit("afe_apply", text)
+                self._emit("log", text)
+                return
+            time.sleep(0.5)
+        self._emit("afe_apply", "AFE 目标已保存，应用状态确认超时")
+        self._emit("log", "AFE 目标已保存，应用状态确认超时，请重新读取保护参数")
+
+    def _worker_reset_c073_config(self) -> None:
+        with self._open_client() as client:
+            self._set_can_target(client)
+            if not self._probe_c073_storage(client):
+                raise RuntimeError("未确认目标支持 C073 配置恢复命令")
+            self._write_bms_words(client, C073_CONFIG_RESET_ADDR, [1])
+        self._emit("config_restored", None)
+        self._emit("log", "配置恢复已提交，设备重启后请重新读取参数")
+        self._emit("progress", 100)
+
     def _worker_write_selected_param(self) -> None:
         key = self.active_param_key
         param = BMS_PARAM_BY_KEY[key]
         value = self.active_param_raw
         with self._open_client() as client:
             self._set_can_target(client)
+            storage_v2 = self._probe_c073_storage(client)
+            if storage_v2 and not _c073_param_writable(param.addr):
+                raise RuntimeError("该参数在当前固件中只读")
             self._write_bms_words(client, param.addr, [value])
+            if storage_v2 and _c073_afe_related(param.addr):
+                self._wait_c073_afe_status(client)
             words = self._read_bms_words(client, param.addr, 1)
         self._emit("param_value", (key, words[0]))
         self._emit("log", f"参数写入完成: {param.group}/{param.name}=0x{words[0]:04X} ({words[0]})")
@@ -2902,6 +2988,7 @@ class UpgradeUi(tk.Tk):
         pending: dict[str, int],
         base_addr: int,
         word_count: int,
+        wait_for_afe: bool = False,
     ) -> dict[str, int]:
         block_keys = [
             key
@@ -2917,6 +3004,8 @@ class UpgradeUi(tk.Tk):
             words[param.addr - base_addr] = pending[key]
 
         self._write_bms_words(client, base_addr, words)
+        if wait_for_afe:
+            self._wait_c073_afe_status(client)
         readback = self._read_bms_words(client, base_addr, word_count)
         verified: dict[str, int] = {}
         for key in block_keys:
@@ -2935,8 +3024,18 @@ class UpgradeUi(tk.Tk):
         verified: dict[str, int] = {}
         with self._open_client() as client:
             self._set_can_target(client)
-            verified.update(self._write_param_block(client, pending, SH309_AFE_PARAM_ADDR, SH309_AFE_PARAM_WORDS))
+            storage_v2 = self._probe_c073_storage(client)
+            if storage_v2:
+                invalid = [BMS_PARAM_BY_KEY[key].name for key in pending
+                           if not _c073_param_writable(BMS_PARAM_BY_KEY[key].addr)]
+                if invalid:
+                    raise RuntimeError("当前固件的只读参数：" + "、".join(invalid))
+            verified.update(self._write_param_block(
+                client, pending, SH309_AFE_PARAM_ADDR, SH309_AFE_PARAM_WORDS, wait_for_afe=storage_v2
+            ))
             verified.update(self._write_param_block(client, pending, SH309_TMOS_PARAM_ADDR, SH309_TMOS_PARAM_WORDS))
+            if storage_v2:
+                verified.update(self._write_param_block(client, pending, 0x231C, 3, wait_for_afe=True))
             for key, value in sorted(pending.items(), key=lambda item: BMS_PARAM_BY_KEY[item[0]].addr):
                 param = BMS_PARAM_BY_KEY[key]
                 self._write_bms_words(client, param.addr, [value])
@@ -2963,7 +3062,10 @@ class UpgradeUi(tk.Tk):
     def _worker_reset_sh309_protect_params(self) -> None:
         with self._open_client() as client:
             self._set_can_target(client)
+            storage_v2 = self._probe_c073_storage(client)
             self._write_bms_words(client, SH309_RESET_AFE_ADDR, [1])
+            if storage_v2:
+                self._wait_c073_afe_status(client)
             self._write_bms_words(client, SH309_RESET_PROTECT_ADDR, [1])
             values = self._read_sh309_param_values(client)
         self._emit("param_values", values)
@@ -2985,6 +3087,7 @@ class UpgradeUi(tk.Tk):
         values: dict[str, int] = {}
         with self._open_client() as client:
             self._set_can_target(client)
+            self._probe_c073_storage(client)
             for addr, count in ranges:
                 words = self._read_bms_words(client, addr, count)
                 for index, raw in enumerate(words):
@@ -3279,10 +3382,10 @@ class UpgradeUi(tk.Tk):
 
     def _upgrade_bms_direct_serial(self, client: DirectBmsModbusClient, image: bytes) -> None:
         image_end = APP_BASE_ADDR + len(image)
-        if image_end > BMS_DIRECT_IAP_APP_LIMIT:
+        if not image or image_end > APP_FLASH_LIMIT:
             raise RuntimeError(
                 f"直连串口 IAP 镜像超出 App 区: end=0x{image_end:08X}, "
-                f"limit=0x{BMS_DIRECT_IAP_APP_LIMIT:08X}"
+                f"limit=0x{APP_FLASH_LIMIT:08X}"
             )
 
         app_slave = self.active_modbus_slave
@@ -3809,6 +3912,18 @@ class UpgradeUi(tk.Tk):
             self._update_param_dirty_label()
             self.param_current_var.set(f"已读取 {len(event.payload)} 项")
             self._on_param_select()
+        elif event.kind == "afe_apply":
+            self.afe_apply_var.set(str(event.payload))
+        elif event.kind == "storage_schema":
+            self.c073_storage_v2 = bool(event.payload)
+            self.config_reset_button.configure(state="normal" if self.c073_storage_v2 else "disabled")
+            for key, widget in self.param_widgets.items():
+                readonly = self.c073_storage_v2 and not _c073_param_writable(BMS_PARAM_BY_KEY[key].addr)
+                widget.configure(state="readonly" if readonly or isinstance(widget, ttk.Combobox) else "normal")
+        elif event.kind == "config_restored":
+            self.param_values.clear()
+            self._clear_param_dirty()
+            self.afe_apply_var.set("配置已保存，请在设备重启后重新读取")
         elif event.kind == "bms_log":
             self._update_log_tree(event.payload)
         elif event.kind == "live_snapshot":
@@ -3851,6 +3966,10 @@ def main() -> int:
     args = parse_args()
     if args.self_test:
         require_pyserial()
+        if any(_c073_param_writable(addr) for addr in (0x2100, 0x2132, 0x230B, 0x2407, 0x240B)):
+            raise RuntimeError("C073 只读参数映射错误")
+        if not all(_c073_param_writable(addr) for addr in (0x2134, 0x2319, 0x231E, 0x2417)):
+            raise RuntimeError("C073 可写参数映射错误")
         if len(SH309_PARAM_DEFS) != (SH309_AFE_PARAM_WORDS + SH309_TMOS_PARAM_WORDS):
             raise RuntimeError("SH309 参数定义数量不正确")
         for key in SH309_TMOS_DEFAULT_DISPLAY:
@@ -3902,7 +4021,7 @@ def main() -> int:
                 raise RuntimeError("串口 IAP NACK 错误码解析错误") from exc
         else:
             raise RuntimeError("串口 IAP NACK 未被识别")
-        if BMS_DIRECT_IAP_APP_LIMIT - APP_BASE_ADDR != 0x1B000:
+        if APP_FLASH_LIMIT - APP_BASE_ADDR != 0x17800:
             raise RuntimeError("串口 IAP App 区边界错误")
         probe = object.__new__(UpgradeUi)
         probe.log_count = 0

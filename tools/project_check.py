@@ -397,7 +397,7 @@ def check_bms(reporter):
             reporter.fail("Removed BMS instrumentation remains: " + token)
     required = ("Time_T sys_time", "extern Time_T  sys_time", "__VIRTURE_CURRENT__",
                 "sys_time.CHG", "sys_time.DSG", "MCUO_DEBUG_LED1 = !MCUO_DEBUG_LED1",
-                "Monitor_TempBreak", "FlashProgramHalfWordVerified", "StorageFlash_StatisticsTask")
+                "Monitor_TempBreak", "FlashProgramHalfWordVerified", "StorageFlash_FlushStatistics")
     for token in required:
         if token not in code:
             reporter.fail("Required retained behavior missing: " + token)
