@@ -37,7 +37,7 @@
 | --- | --- | --- | --- |
 | PA0 | `CHG_IN` | 浮空输入 | 模拟输入；Base/Deep 准备随后配置上升沿唤醒 |
 | PA1 | MOS NTC | ADC1_IN1 | 模拟输入，ADC 停止 |
-| PA2/PA3 | USART2 TX/RX | 10 MHz 复用推挽 / 浮空输入 | HICCUP 默认启用 PA3 下降沿唤醒 |
+| PA2/PA3 | USART2 TX/RX | 10 MHz 复用推挽 / 浮空输入 | 模拟输入，屏蔽 PA3/EXTI3 |
 | PA4 | `CMNT_EN`（通信供电） | 输出低，开启 | 输出高，关闭 |
 | PA7 | `RF_EN` | 推挽输出，保留输出锁存值 | 模拟输入 |
 | PA9 | 按键/开关 | 浮空输入 | 随后配置双沿唤醒 |
@@ -45,7 +45,7 @@
 | PA15 | `M_STB`（通信供电） | 输出高，开启 | RTC 输出低，关闭；DEEP 模拟输入 |
 | PB0/PB14 | AFE PRO/CTL | 推挽输出；启动仅将 CTL 拉低 | RTC 路径释放 PB0，保留 PB14 原电平 |
 | PB3/PB4/PB5 | `AD_EN/BLE_EN/SW_EN` | 输出低 / 低 / 高 | 模拟输入 |
-| PB6/PB7 | USART1 TX/RX | 重映射，10 MHz 复用推挽 / 浮空输入 | HICCUP 按配置启用 PB7 下降沿唤醒 |
+| PB6/PB7 | USART1 TX/RX | 重映射，10 MHz 复用推挽 / 浮空输入 | 模拟输入，屏蔽 PB7/EXTI7 |
 | PB8/PB9 | AFE 软件 I2C SCL/SDA | 初始化为 2 MHz 推挽并共同拉高 | 模拟输入；周期读取或 RUN 恢复时重新初始化 |
 | PB12 | `CMNT_WAKE` | 仅唤醒配置使用 | HICCUP 上升沿唤醒 |
 | PB15 | DEBUG LED | 推挽输出，低电平点亮 | RTC 进 STOP 时输出高，唤醒后输出低；DEEP 模拟输入 |
@@ -57,11 +57,10 @@
 
 - `BOARD_LEVEL_KEEP` 不写输出锁存值。其他值明确区分切换 GPIO 模式之前或之后写电平；供电分组先预置全部电平，再启用输出。AFE CTL 保持启动时先配置模式、再拉低。
 - RUN 恢复重新配置 PB0 的输出模式，保留其输出锁存。PB14 由既有 MOS 策略管理，恢复时不重放启动电平。
-- RTC 入睡时先停止 UART，释放 TX/RX，再关闭 PA15、PA4 两路供电。HICCUP 配置 PB12 和 PA3 通信唤醒。定时检查 AFE 时两路继续关闭，恢复 RUN 时先上电，再初始化 UART。
-- 两路供电关闭时，通信唤醒依赖板上能在掉电状态下送到 PB12 或 PA3 的边沿。PB12 是专用通信唤醒输入，PA3 只有在收到实际 RX 边沿时才触发。
+- RTC 入睡时先屏蔽串口 RX 唤醒，停止 UART，释放 TX/RX，再关闭 PA15、PA4 两路供电。HICCUP 的通信唤醒只使用 PB12 上升沿，板上须在两路供电关闭时仍能向 PB12 送出信号。定时检查 AFE 时两路继续关闭，恢复 RUN 时先上电，再初始化 UART。
 - RTC 路径保留 PB14、PB15 和 PC13。每轮 STOP 前将 AFE 的 PB8/PB9 切成模拟输入，唤醒后恢复 I²C。DEEP 驱动 PA4 关断，再将其余端口设为模拟输入并配置唤醒输入。
 - 两个主 App 目标均已移除 CAN 驱动工程成员。串口诊断和进入 IAP 仍可用。独立通信工具和 IAP 工程的行为由各自的工程配置决定。
-- 唤醒功能开关和串口角色仍由 `Project_Config.h` / `conf.h` 决定。UART 波特率继续由持久化参数决定，两路仍为 8N1。RTC、低功耗状态机、时钟树和外设停启时序继续由原模块维护。
+- 串口角色由 `Project_Config.h` / `conf.h` 决定。UART 波特率由持久化参数决定，两路均为 8N1。RTC、低功耗状态机、时钟树和外设停启时序由各模块维护。
 - PB8/PB9 的软件 I2C 还需编译期常量才能保留直接寄存器操作的时序，因此其端口和脚号统一放在 `Board_Config.h` 的三个 `BOARD_AFE_I2C_*` 定义中。配置表和快速读写共用这些定义；当前实现只支持同一端口的两个不同 CRH 引脚（8～15），仍为 PB8/PB9。
 - 修改硬件映射仍须核对 MCU 复用限制、AFIO remap、IRQ handler 和实际板线，不能仅根据功能名任意换脚。TIM3 的配置与调度/微秒换算绑定，不能单独修改频率或周期。
 
@@ -69,7 +68,7 @@
 
 ## 验证
 
-运行 `tools/test_board_config.py` 检查 22 个引脚、供电电平预置、唤醒后的 GPIO 恢复、各模式 STOP 引脚状态、6 组唤醒与角色开关、I2C CRH 位操作。ADC/保护、UART/协议、休眠策略分别使用 `test_protection_refactor.py`、`test_uart_protocols.py`、`test_sleep_policy.py`。
+运行 `tools/test_board_config.py` 检查 22 个引脚、供电电平预置、唤醒后的 GPIO 恢复、各模式 STOP 引脚状态、PB12 唤醒与两路 RX 屏蔽、I2C CRH 位操作。ADC/保护、UART/协议、休眠策略分别使用 `test_protection_refactor.py`、`test_uart_protocols.py`、`test_sleep_policy.py`。
 
 使用 `tools/check_bms_no_bin.py --target FD_Release` / `FD_Debug` 验证编译与链接边界，所有验证文件保存在用户临时区，不生成 BIN/HEX。host 与编译结果不能替代实板上电、MOS 状态、波形、STOP 唤醒和功耗验证。
 

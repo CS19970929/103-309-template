@@ -313,40 +313,6 @@ r=subprocess.run([str(compiler),'/nologo','/W3','/utf-8','/TC','/std:c11',
 if r.returncode: print(r.stdout,r.stderr);raise SystemExit(r.returncode)
 subprocess.run([str(out/'uart_clock.exe')],cwd=out,check=True)
 
-# Compile the actual wake-source selection with each persisted runtime rate.
-wake_config=r'''
-#include <stdint.h>
-#include <assert.h>
-#include <stdio.h>
-#define UART1_WAKEUP_ENABLE
-#define RS485_WAKEUP_ENABLE
-#define _COMMOM_UPPER_SCI1
-#define _COMMOM_UPPER_SCI2
-enum { BOARD_WAKE_UART1, BOARD_WAKE_UART2 };
-typedef struct { unsigned mask; } BoardWakeupConfig;
-static const BoardWakeupConfig g_board_wakeup[]={{1U},{2U}};
-static uint32_t baud;
-static unsigned wake_mask;
-static uint32_t Sci_GetBaudRate(void) { return baud; }
-static void Conf_InitWakeupInputExti(const BoardWakeupConfig *config) { wake_mask|=config->mask; }
-'''
-wake_config+=func((src/'conf/conf.c').read_text(encoding='utf-8'),'static void Conf_InitUartWakeup(')
-wake_config+='''
-int main(void) {
-    baud=9600; wake_mask=0; Conf_InitUartWakeup(); assert(wake_mask==3);
-    baud=19200; wake_mask=0; Conf_InitUartWakeup(); assert(wake_mask==3);
-    baud=115200; wake_mask=0; Conf_InitUartWakeup(); assert(wake_mask==3);
-    puts("PASS runtime baud STOP wake: both UARTs enabled at 9600/19200/115200");
-    return 0;
-}
-'''
-(out/'wake_baud.c').write_text(wake_config,encoding='utf-8')
-r=subprocess.run([str(compiler),'/nologo','/W3','/utf-8','/TC','/std:c11',
-                  str(out/'wake_baud.c'),'/Fe:'+str(out/'wake_baud.exe'),
-                  '/Fo:'+str(out/'wake_baud.obj')],cwd=out,env=env,capture_output=True,text=True,errors='replace')
-if r.returncode: print(r.stdout,r.stderr);raise SystemExit(r.returncode)
-subprocess.run([str(out/'wake_baud.exe')],cwd=out,check=True)
-
 # Compile the read-only product policy against the real write dispatchers too.
 readonly=combo[:combo.index('static const UINT8 data1_request')]
 readonly=readonly.replace('static void LowPower_Request(enum _SLEEP_MODE mode);',

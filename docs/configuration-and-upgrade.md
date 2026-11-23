@@ -37,8 +37,6 @@
 | `PROJECT_CFG_WDOG_ENABLE` | `0` / `1` | 控制 `System_Init.c` 的 IWDG 初始化和软件喂狗入口。无需 MASK |
 | `PROJECT_CFG_RTC_ENABLE` | `0` / `1` | **当前不是 RTC 总开关**：它在 `conf.h` 定义 `__FUNC_RTC__`，当前消费点是 `Board_Config.c` 的 IWDG 预分频/重装值选择。`Runtime_Boot` 和 RTC 休眠准备仍调用 `Init_RTC()`，不能用 `0` 代表彻底禁用 RTC/STOP。无需 MASK |
 | `PROJECT_CFG_SWITCH_MODE` | `0` 保持型；`1` 按键型 | 选择 PA9 开关语义。保持型采用 50 ms 确认；按键型采用 RUN 长按 3 s 请求 NORMAL、NORMAL/DEEP 按住 1 s 唤醒及松手规则，HICCUP 使用既有边沿唤醒策略。完整规则见休眠文档。无需 MASK |
-| `PROJECT_CFG_UART1_WAKEUP_ENABLE` | `0` / `1` | 控制相应低功耗准备路径中的 USART1 RX 唤醒配置；不负责启用串口协议或更改波特率。无需 MASK |
-| `PROJECT_CFG_RS485_WAKEUP_ENABLE` | `0` / `1` | 控制相应低功耗准备路径中的 USART2/RS485 RX 唤醒配置；不代表所有休眠模式都允许通信唤醒。无需 MASK |
 | `PROJECT_CFG_SCI1_ROLE` | `0` 停用；`1` 上位机 | 选择 `_COMMOM_UPPER_SCI1`，影响 USART1 业务初始化与处理。USART2 由 `conf.h` 当前独立定义的 `_COMMOM_UPPER_SCI2` 控制；本开关不同时停用它。无需 MASK |
 | `PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC` | `0`～`86400` 秒 | 同类事件最短重复保存间隔；`0` 取消这层间隔限制，但事件边沿逻辑仍在。启动、休眠事件不受该限频约束。不清旧日志，也不清寿命统计。无需 MASK |
 | `PROJECT_CFG_STORAGE_UPDATE_GENERATION` | `0`～`65534` | 本次持久化更新的全局代次；见第 3 节 |

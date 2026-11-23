@@ -142,8 +142,6 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
 const BoardWakeupConfig g_board_wakeup[BOARD_WAKE_COUNT] = {
     [BOARD_WAKE_CHARGER] = { BOARD_IO_CHG_IN,    EXTI_Trigger_Rising,         { EXTI0_IRQn,     1U, 1U } },
     [BOARD_WAKE_SWITCH]  = { BOARD_IO_SWITCH,    EXTI_Trigger_Rising_Falling, { EXTI9_5_IRQn,   1U, 1U } },
-    [BOARD_WAKE_UART1]   = { BOARD_IO_UART1_RX,  EXTI_Trigger_Falling,        { EXTI9_5_IRQn,   1U, 1U } },
-    [BOARD_WAKE_UART2]   = { BOARD_IO_UART2_RX,  EXTI_Trigger_Falling,        { EXTI3_IRQn,     1U, 1U } },
     [BOARD_WAKE_CMNT]    = { BOARD_IO_CMNT_WAKE, EXTI_Trigger_Rising,         { EXTI15_10_IRQn, 1U, 1U } }
 };
 

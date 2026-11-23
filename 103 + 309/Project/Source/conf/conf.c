@@ -147,47 +147,32 @@ static void Conf_PrepareStopEntry(void)
 
 void LowPower_ClearWakeupPending(void)
 {
-    EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_UART2));
     EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_CHARGER));
     EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_SWITCH));
     EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_CMNT));
     EXTI_ClearITPendingBit(EXTI_Line13);
-#if defined(UART1_WAKEUP_ENABLE)
-    EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_UART1));
-#endif
     NVIC_ClearPendingIRQ(EXTI0_IRQn);
     NVIC_ClearPendingIRQ(EXTI3_IRQn);
     NVIC_ClearPendingIRQ(EXTI9_5_IRQn);
     NVIC_ClearPendingIRQ(EXTI15_10_IRQn);
 }
 
+static void Conf_MaskUartWakeup(void)
+{
+    uint32_t lines = BOARD_IO_PIN(BOARD_IO_UART1_RX) | BOARD_IO_PIN(BOARD_IO_UART2_RX);
+    LowPower_ConfigWakeupExti(lines, EXTI_Trigger_Falling, DISABLE);
+    EXTI_ClearITPendingBit(lines);
+}
+
 void LowPower_DisableWakeupExti(void)
 {
-    LowPower_DisableUartWakeup();
+    Conf_MaskUartWakeup();
     LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_CHARGER), EXTI_Trigger_Falling, DISABLE);
     LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_SWITCH), EXTI_Trigger_Falling, DISABLE);
     LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_CMNT), EXTI_Trigger_Rising, DISABLE);
     LowPower_ConfigWakeupExti(EXTI_Line13, EXTI_Trigger_Rising, DISABLE);
     LowPower_ConfigWakeupExti(EXTI_Line17, EXTI_Trigger_Rising, DISABLE);
     LowPower_ClearWakeupPending();
-}
-
-void LowPower_DisableUartWakeup(void)
-{
-    LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_UART1), EXTI_Trigger_Falling, DISABLE);
-    LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_UART2), EXTI_Trigger_Falling, DISABLE);
-    EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_UART1));
-    EXTI_ClearITPendingBit(Conf_WakeupLine(BOARD_WAKE_UART2));
-}
-
-static void Conf_InitUartWakeup(void)
-{
-#if defined(UART1_WAKEUP_ENABLE) && defined(_COMMOM_UPPER_SCI1)
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_UART1]);
-#endif
-#if defined(RS485_WAKEUP_ENABLE) && defined(_COMMOM_UPPER_SCI2)
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_UART2]);
-#endif
 }
 
 void InitIO_rtc(void)
@@ -220,7 +205,6 @@ void InitWakeUp_RTCMode(void)
 {
     InitWakeUp_Base();
     LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_SWITCH), EXTI_Trigger_Falling, ENABLE);
-    Conf_InitUartWakeup();
     Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CMNT]);
 }
 
@@ -239,6 +223,8 @@ void IOstatus_Base(void)
 void IOstatus_RTCMode(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
+    /* RX can fall while the unpowered transceiver discharges. */
+    Conf_MaskUartWakeup();
     Conf_PrepareStopEntry();
     Conf_SetPortsAnalog(g_stLowPowerRtcStatus.mode == NORMAL_MODE ?
         BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);

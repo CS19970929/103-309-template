@@ -25,15 +25,6 @@
 #define __FUNC_RTC__
 #endif
 
-#if PROJECT_CFG_UART1_WAKEUP_ENABLE
-#define UART1_WAKEUP_ENABLE
-#endif
-
-#if PROJECT_CFG_RS485_WAKEUP_ENABLE
-#define RS485_WAKEUP_ENABLE
-#endif
-
-
 #if (PROJECT_CFG_SCI1_ROLE == 1)
 #define _COMMOM_UPPER_SCI1
 #elif (PROJECT_CFG_SCI1_ROLE != 0)
@@ -152,7 +143,6 @@ void IOstatus_Base(void);
 void IOstatus_RTCMode(void);
 void IOstatus_DeepMode(void);
 void LowPower_ClearWakeupPending(void);
-void LowPower_DisableUartWakeup(void);
 void LowPower_DisableWakeupExti(void);
 void Sys_StopMode(void);
 void InitRunAfterStopWakeup(void);

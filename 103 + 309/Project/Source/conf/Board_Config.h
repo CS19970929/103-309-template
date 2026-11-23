@@ -85,8 +85,6 @@ typedef struct {
 typedef enum {
     BOARD_WAKE_CHARGER,
     BOARD_WAKE_SWITCH,
-    BOARD_WAKE_UART1,
-    BOARD_WAKE_UART2,
     BOARD_WAKE_CMNT,
     BOARD_WAKE_COUNT
 } BoardWakeupId;

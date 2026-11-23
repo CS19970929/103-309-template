@@ -60,18 +60,6 @@ typedef struct { uint16_t CAN_Prescaler; uint8_t CAN_Mode, CAN_SJW, CAN_BS1, CAN
 enum { EXTI0_IRQn, EXTI3_IRQn, EXTI9_5_IRQn, EXTI15_10_IRQn,
        USART1_IRQn, USART2_IRQn, USB_LP_CAN1_RX0_IRQn, TIM3_IRQn };
 enum { NORMAL_MODE, HICCUP_MODE, DEEP_MODE };
-#if TEST_UART1_WAKE
-#define UART1_WAKEUP_ENABLE
-#endif
-#if TEST_UART1_ROLE
-#define _COMMOM_UPPER_SCI1
-#endif
-#if TEST_UART2_WAKE
-#define RS485_WAKEUP_ENABLE
-#endif
-#if TEST_UART2_ROLE
-#define _COMMOM_UPPER_SCI2
-#endif
 #if TEST_RTC
 #define __FUNC_RTC__
 #endif
@@ -129,10 +117,12 @@ static void NVIC_Init(NVIC_InitTypeDef *config) { assert(config->NVIC_IRQChannel
 static void EXTI_ClearITPendingBit(uint32_t lines) { cleared_pending |= lines; }
 static void NVIC_ClearPendingIRQ(int irq) { (void)irq; }
 static void jtag_disableAndConfIO(void) {}
-static void Sci_StopForLowPower(void) { assert(stop_phase++==0); }
+static void Sci_StopForLowPower(void)
+{
+    assert(stop_phase++==0 && !(exti_enabled&((1U<<3)|(1U<<7))));
+}
 static void Fault_PauseMeasurements(void) { assert(stop_phase++==1); }
 static void ADC_StopForLowPower(void) { assert(stop_phase++==2); }
-void LowPower_DisableUartWakeup(void);
 
 /* BOARD_INITIALIZATION */
 
@@ -261,17 +251,16 @@ static void test_wakeup(void)
     assert(exti_enabled==((1U<<0)|(1U<<9)) && irq_count==2);
     assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Rising_Falling);
-    reset_case(); InitWakeUp_RTCMode();
+    reset_case();
+    g_stLowPowerRtcStatus.mode=HICCUP_MODE;
+    exti_enabled=(1U<<3)|(1U<<7);
+    GPIOA->ODR=(1U<<15);
+    IOstatus_RTCMode();
+    assert(exti_enabled==0 && (cleared_pending&((1U<<3)|(1U<<7)))==((1U<<3)|(1U<<7)));
+    assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
+    InitWakeUp_RTCMode();
     assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Falling);
-#if TEST_UART1_WAKE && TEST_UART1_ROLE
-    expected |= 1U<<7;
-    assert(exti_port[7]==1 && exti_trigger[7]==EXTI_Trigger_Falling);
-#endif
-#if TEST_UART2_WAKE && TEST_UART2_ROLE
-    expected |= 1U<<3;
-    assert(exti_port[3]==0 && exti_trigger[3]==EXTI_Trigger_Falling);
-#endif
     assert(exti_enabled==expected);
     assert(exti_port[12]==1 && exti_trigger[12]==EXTI_Trigger_Rising);
     LowPower_DisableWakeupExti(); assert(exti_enabled==0);

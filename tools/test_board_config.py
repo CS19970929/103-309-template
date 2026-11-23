@@ -41,16 +41,11 @@ def main():
                         without_includes((SOURCE / 'I2C_AFE1.h').read_text(encoding='utf-8')))
     path = output / 'board.c'
     path.write_text(code, encoding='utf-8')
-    # Wake flag AND serial role are required, independently for each UART.
-    variants = [(1, 1, 1, 1, 1), (0, 1, 1, 1, 1), (1, 0, 1, 1, 1),
-                (1, 1, 0, 1, 1), (1, 1, 1, 0, 1), (0, 0, 0, 0, 0)]
-    for index, values in enumerate(variants):
-        exe = output / f'board-{index}.exe'
-        defines = [f'/D{name}={value}' for name, value in zip(
-            ('TEST_UART1_WAKE', 'TEST_UART1_ROLE', 'TEST_UART2_WAKE', 'TEST_UART2_ROLE', 'TEST_RTC'), values)]
+    for rtc in (0, 1):
+        exe = output / f'board-{rtc}.exe'
         result = subprocess.run([str(compiler), '/nologo', '/W3', '/wd4311', '/utf-8', '/TC', '/std:c11',
-                                 *defines, str(path), '/Fe:' + str(exe),
-                                 '/Fo:' + str(output / f'board-{index}.obj')],
+                                 f'/DTEST_RTC={rtc}', str(path), '/Fe:' + str(exe),
+                                 '/Fo:' + str(output / f'board-{rtc}.obj')],
                                 cwd=output, env=env, capture_output=True, text=True, errors='replace')
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)

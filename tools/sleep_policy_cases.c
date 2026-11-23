@@ -124,7 +124,7 @@ static void Sys_StopMode(void) {
         g_irq_t=(scripted_key==2 && stop_calls>1) ? soc_key : stop_source;
     }
     if(g_stLowPowerRtcStatus.mode==HICCUP_MODE &&
-       (g_irq_t==uart1_irq || g_irq_t==uart2_irq || g_irq_t==rs485_irq))
+       g_irq_t==rs485_irq)
         g_stLowPowerRtcStatus.comm_wakeup=1U;
     ++rtc_counter;
     if(g_irq_t==NO_IRQ) rtc_wake=1;
@@ -159,7 +159,6 @@ static UINT8 Init_RTC(void) { return (UINT8)rtc_init_ok; }
 static void IOstatus_RTCMode(void) { adc_on=0; }
 static void InitWakeUp_RTCMode(void) {}
 static void InitWakeUp_Base(void) {}
-static void LowPower_DisableUartWakeup(void) {}
 static void LowPower_DisableWakeupExti(void) {}
 static void LowPower_ClearWakeupPending(void) {}
 static void InitTimer(void) { tick=0; }
@@ -218,7 +217,7 @@ static void reset_case(void) {
     BootFlag_Clear();
 }
 static void test_stop_run_ctl_retention(void) {
-    const enum irqWakeup sources[]={soc_key,uart1_irq,uart2_irq,rs485_irq,NO_IRQ};
+    const enum irqWakeup sources[]={soc_key,rs485_irq,NO_IRQ};
     unsigned i,level;
     /* HICCUP retains either CTL level; waking does not request a MOS change. */
     for(i=0;i<sizeof(sources)/sizeof(sources[0]);++i) {
@@ -357,9 +356,9 @@ int main(void) {
     /* An old key level cannot wake RTC, but a communication edge wakes directly. */
     reset_case(); g_stLowPowerRtcStatus.mode=HICCUP_MODE; key=0; stop_source=NO_IRQ;
     for(i=0;i<3;++i) assert(rtc_sleep_run_hiccup_cycle() && now_ms==0 && !adc_on);
-    stop_source=uart1_irq;
+    stop_source=rs485_irq;
     assert(!rtc_sleep_run_hiccup_cycle() && now_ms==0 && !adc_on);
-    reset_case(); key=1; stop_source=uart1_irq; g_stLowPowerRtcStatus.mode=HICCUP_MODE;
+    reset_case(); key=1; stop_source=rs485_irq; g_stLowPowerRtcStatus.mode=HICCUP_MODE;
     rtc_sleep();
     assert(stop_calls==1 && restore_calls==1 && g_stLowPowerRtcStatus.mode==NO_SLEEP && adc_on);
     assert(!g_stLowPowerRtcStatus.comm_wakeup);

@@ -19,7 +19,10 @@ static int GPIO_ReadInputDataBit(int port,int pin) { return 0; }
 #define EXTI_Line9 (1U<<9)
 #define EXTI_Line12 (1U<<12)
 #define EXTI_Line13 (1U<<13)
-static int EXTI_GetITStatus(UINT32 line) { return (exti_pending & line)!=0U; }
+static int EXTI_GetITStatus(UINT32 line)
+{
+    return (exti_pending & line & (EXTI_Line9 | EXTI_Line12))!=0U;
+}
 static void EXTI_ClearITPendingBit(UINT32 line) { exti_pending &= ~line; }
 /* REAL_WAKE_IRQS */
 static UINT8 CheckChargeMa(void) { return 0; }
@@ -64,36 +67,37 @@ static void test_wake_paths(void) {
     clock_step=0U;
     for(mode=1;mode<=3;++mode) {
         assert(StorageFlash_SetBaudMode((UINT16)mode)); InitUSART_CommonUpper();
-        for(i=0;i<3;++i) {
-            stop_source=i==0 ? uart1_irq : (i==1 ? uart2_irq : rs485_irq);
-            before=writes; activity=comm_activity;
-            assert(!rtc_sleep_run_hiccup_cycle());
-            assert(g_stLowPowerRtcStatus.comm_wakeup && !adc_on && writes==before && comm_activity==activity);
-            /* RTC plus a switch-release IRQ must not hide the communication edge. */
-            simultaneous_key=stop_rtc=1;
-            assert(!rtc_sleep_run_hiccup_cycle() && g_irq_t==soc_key && !adc_on);
-            simultaneous_key=stop_rtc=0;
-            InitUSART_CommonUpper(); App_CommonUpper();
-            assert(writes==before && !s_port1.tx_length && !s_port2.tx_length);
-            if(i<2) {
-                struct SCI_PORT *port=i ? &s_port2 : &s_port1;
-                /* RUN accepts a later retry, with no 300 ms wake window. */
-                clock_us+=1000000U;
-                request(port,data1_request,7); App_CommonUpper(); assert(transmit(port,b)==43);
-                modbus_request(bad,1,6,0x1102,7); bad[7]^=1U;
-                request(port,bad,8); clock_us+=Sci_FrameGapUs(port)+SCI_CLOCK_STEP_US;
-                App_CommonUpper(); assert(writes==before && !port->tx_length);
-                quiet(port);
-            }
+        stop_source=rs485_irq;
+        before=writes; activity=comm_activity;
+        assert(!rtc_sleep_run_hiccup_cycle());
+        assert(g_stLowPowerRtcStatus.comm_wakeup && !adc_on && writes==before && comm_activity==activity);
+        /* RTC plus a switch-release IRQ must not hide the PB12 edge. */
+        simultaneous_key=stop_rtc=1;
+        assert(!rtc_sleep_run_hiccup_cycle() && g_irq_t==soc_key && !adc_on);
+        simultaneous_key=stop_rtc=0;
+        InitUSART_CommonUpper(); App_CommonUpper();
+        assert(writes==before && !s_port1.tx_length && !s_port2.tx_length);
+        for(i=0;i<2;++i) {
+            struct SCI_PORT *port=i ? &s_port2 : &s_port1;
+            clock_us+=1000000U;
+            request(port,data1_request,7); App_CommonUpper(); assert(transmit(port,b)==43);
+            modbus_request(bad,1,6,0x1102,7); bad[7]^=1U;
+            request(port,bad,8); clock_us+=Sci_FrameGapUs(port)+SCI_CLOCK_STEP_US;
+            App_CommonUpper(); assert(writes==before && !port->tx_length);
+            quiet(port);
         }
     }
-    stop_source=uart1_irq; wake_external=1;
+    stop_source=rs485_irq; wake_external=1;
     assert(!rtc_sleep_run_hiccup_cycle() && !adc_on); wake_external=0;
     wake_afe=1; assert(!rtc_sleep_run_hiccup_cycle() && !adc_on); wake_afe=0;
     wake_afe=2; assert(!rtc_sleep_run_hiccup_cycle() && deep_requests==1 && !adc_on);
     wake_afe=0; g_stLowPowerRtcStatus.mode=HICCUP_MODE;
-    stop_source=NO_IRQ; stop_rtc=1;
-    assert(rtc_sleep_run_hiccup_cycle() && !adc_on);
+    stop_rtc=1;
+    for (i=0;i<2;++i) {
+        stop_source=i ? uart2_irq : uart1_irq;
+        assert(rtc_sleep_run_hiccup_cycle() && g_irq_t==NO_IRQ && !adc_on);
+        assert(!g_stLowPowerRtcStatus.comm_wakeup);
+    }
     stop_rtc=0;
-    puts("PASS STOP edges: USART1/USART2/PB12, all baud modes, no frame/timer required, RTC+key concurrency, late RUN retry, bad CRC rejected, ADC/deep priority");
+    puts("PASS STOP edges: PB12 wakes, PA3/PB7 masked, all baud modes, RTC+key concurrency, late RUN retry, ADC/deep priority");
 }
