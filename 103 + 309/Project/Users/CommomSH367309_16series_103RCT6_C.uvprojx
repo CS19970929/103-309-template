@@ -479,11 +479,6 @@
               <FilePath>..\Source\Runtime.c</FilePath>
             </File>
             <File>
-              <FileName>Can_HDX.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\Can_HDX.c</FilePath>
-            </File>
-            <File>
               <FileName>LogRecord.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\LogRecord.c</FilePath>
@@ -697,11 +692,6 @@
               <FileName>stm32f10x_bkp.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\STM32F10x_StdPeriph_Lib_V3.5.0\src\stm32f10x_bkp.c</FilePath>
-            </File>
-            <File>
-              <FileName>stm32f10x_can.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\STM32F10x_StdPeriph_Lib_V3.5.0\src\stm32f10x_can.c</FilePath>
             </File>
             <File>
               <FileName>stm32f10x_exti.c</FileName>
@@ -1268,11 +1258,6 @@
               <FilePath>..\Source\Runtime.c</FilePath>
             </File>
             <File>
-              <FileName>Can_HDX.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\Can_HDX.c</FilePath>
-            </File>
-            <File>
               <FileName>LogRecord.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\LogRecord.c</FilePath>
@@ -1486,11 +1471,6 @@
               <FileName>stm32f10x_bkp.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\STM32F10x_StdPeriph_Lib_V3.5.0\src\stm32f10x_bkp.c</FilePath>
-            </File>
-            <File>
-              <FileName>stm32f10x_can.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\STM32F10x_StdPeriph_Lib_V3.5.0\src\stm32f10x_can.c</FilePath>
             </File>
             <File>
               <FileName>stm32f10x_exti.c</FileName>

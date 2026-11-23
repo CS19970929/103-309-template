@@ -121,7 +121,7 @@ def main():
     mask = 'PROJECT_CFG_STORAGE_UPDATE_MASK'
     reset = 'PROJECT_CFG_STORAGE_RESET_GENERATION'
     check_guard({}, True)
-    check_guard({gen: 65534, mask: 255}, True)
+    check_guard({reset: 0, gen: 65534, mask: 255}, True)
     check_guard({reset: 65534}, True)
     for values in ({gen: -1}, {gen: 65535}, {mask: -1}, {mask: 512},
                    {gen: 1, mask: 0}, {gen: 0, mask: 1},

@@ -23,12 +23,15 @@ typedef int FLASH_Status;
 #define BKP_DR4 4
 #define BKP_DR5 5
 #define ENABLE 1
-static int key=1,charger,adc_on,led,ctlc,one_second;
-static int stop_calls,restore_calls,deep_calls,rtc_wake,comm_busy,can_busy;
+static int key=1,charger,adc_on,ctlc,one_second;
+static int stop_calls,restore_calls,deep_calls,rtc_wake,comm_busy;
 static unsigned ctl_close_calls,afe_resume_calls;
 static UINT32 tick,now_ms,release_at_ms,charge_at_ms,rtc_counter;
 static UINT16 bkp[6];
 static UINT8 sleep_save_ok=1U;
+static UINT8 afe_sleep_ok=1U;
+static unsigned afe_errors;
+static int afe_bus_analog;
 static unsigned sleep_save_calls, storage_errors, sleep_log_calls, afe_sleep_calls;
 static UINT32 runtime_seconds, sleep_log_seconds;
 static UINT16 expected_sleep_flag;
@@ -47,6 +50,11 @@ static unsigned soc_empty_targets;
 #define ERROR_STATUS_EEPROM_STORE 3
 #define ERROR_STATUS_EEPROM_COM 4
 #define ERROR_STATUS_TEMP_BREAK 5
+#define ERROR_AFE1 6
+static void SystemError_SetActive(int code, UINT8 active) {
+    assert(code==ERROR_AFE1 && active==1U);
+    ++afe_errors;
+}
 static UINT8 SystemError_IsActive(int code) {
     if(code==ERROR_STATUS_EEPROM_STORE) return (UINT8)fake_storage_fault;
     if(code==ERROR_STATUS_TEMP_BREAK) return (UINT8)fake_sensor_fault;
@@ -66,7 +74,6 @@ static void SOC_NotifyOverdischarge(void) { ++soc_empty_targets; soc_now=0; }
 static UINT8 SOC_CellVoltagesValid(void) { return (UINT8)(fake_afe_fresh && fake_uv_cells_valid); }
 static UINT8 SOC_HasPendingFull(void) { return (UINT8)fake_full_pending; }
 #define MCUI_ENI_DI1 key
-#define MCUO_DEBUG_LED1 led
 #define MCUO_AFE_CTLC ctlc
 static void close_ctlc(void) { ++ctl_close_calls; ctlc=0; }
 static struct { UINT16 time_enter_rtc; UINT32 rtc_sec_cnt; } sys_time={5,0};
@@ -96,7 +103,7 @@ static UINT16 BKP_ReadBackupRegister(int reg) { return bkp[reg]; }
 static UINT8 LowPowerSleep_SaveResetState(void) { ++sleep_save_calls; return sleep_save_ok; }
 static UINT8 LowPowerSleep_SaveCoreState(void) { return sleep_save_ok; }
 static void InitAFE1_Sleep(int n) {}
-static void AFE_Sleep(void) { ++afe_sleep_calls; }
+static UINT8 AFE_Sleep(void) { ++afe_sleep_calls; return afe_sleep_ok; }
 static void fake_reset(void) { ++deep_calls; }
 #define MCU_RESET() fake_reset()
 static void IOstatus_DeepMode(void) { adc_on=0; }
@@ -123,7 +130,6 @@ static UINT16 RtcSleep_PortGetChargeCurrentMa(void) { return g_stCellInfoReport.
 static UINT16 RtcSleep_PortGetDischargeCurrentMa(void) { return g_stCellInfoReport.u16IDischg; }
 static UINT8 RtcSleep_PortIsMcuWakeActive(void) { return key==0; }
 static UINT8 Sci_IsAnyPortBusy(void) { return (UINT8)comm_busy; }
-static UINT8 Can_IsBusy(void) { return (UINT8)can_busy; }
 static UINT8 RtcSleep_PortGetExternalCommCounter(void) { return SleepDeal_GetExternalCommCounter(); }
 static UINT8 RTC_IsStopWakeup(void) { return (UINT8)rtc_wake; }
 static UINT16 RtcSleep_PortGetCellMinMv(void) { return g_stCellInfoReport.u16VCellMin; }
@@ -152,14 +158,27 @@ static void InitWakeUp_RTCMode(void) {}
 static void InitWakeUp_Base(void) {}
 static void LowPower_DisableUartWakeup(void) {}
 static void LowPower_DisableWakeupExti(void) {}
+static void LowPower_ClearWakeupPending(void) {}
 static void InitTimer(void) { tick=0; }
 static void InitUSART_CommonUpper(void) {}
 static UINT8 SystemRuntime_IsDischargeMosOpen(void) { return 1; }
 static void RTC_ClearStopWakeup(void) { rtc_wake=0; }
 static UINT8 RTC_WKTimeConfig(void) { return (UINT8)rtc_alarm_ok; }
 static UINT32 RTC_GetCounter(void) { return rtc_counter; }
-static void RtcSleep_PortEnterStop(void) { Sys_StopMode(); }
-static void initAFE1_IIC(void) {}
+#define BOARD_AFE_I2C_GPIO 1
+#define BOARD_IO_AFE_SCL 8
+#define BOARD_IO_AFE_SDA 9
+#define BOARD_IO_PIN(id) (1U<<(id))
+#define GPIO_Mode_AIN 0
+#define GPIO_Speed_2MHz 2
+typedef struct { unsigned GPIO_Pin, GPIO_Mode, GPIO_Speed; } GPIO_InitTypeDef;
+static void GPIO_Init(int gpio, const GPIO_InitTypeDef *config) {
+    assert(gpio==BOARD_AFE_I2C_GPIO && config->GPIO_Mode==GPIO_Mode_AIN);
+    assert(config->GPIO_Pin==((1U<<8)|(1U<<9)) && !afe_bus_analog);
+    afe_bus_analog=1;
+}
+/* RTC_STOP_SOURCE */
+static void initAFE1_IIC(void) { assert(afe_bus_analog); afe_bus_analog=0; }
 static UINT32 RtcSleep_PortGetLastWakeupSeconds(void) { return 1; }
 static void RtcSleep_PortDisableStopWakeup(void) {}
 static void RtcSleep_PortRestoreAfterStop(void) { ++restore_calls; InitTimer(); adc_on=1; }
@@ -170,7 +189,9 @@ static void RtcSleep_PortAddRuntimeSeconds(UINT32 seconds) { runtime_seconds+=se
 static void reset_case(void) {
     memset(&s_sleep,0,sizeof(s_sleep));
     memset(bkp,0,sizeof(bkp));sleep_save_ok=1U;sleep_save_calls=storage_errors=0;
-    sleep_log_calls=afe_sleep_calls=0;
+    sleep_log_calls=afe_sleep_calls=afe_errors=0;
+    afe_sleep_ok=1U;
+    afe_bus_analog=0;
     runtime_seconds=sleep_log_seconds=0;
     memset((void *)&g_stLowPowerRtcStatus,0,sizeof(g_stLowPowerRtcStatus));
     g_stLowPowerRtcStatus.mode=NO_SLEEP;
@@ -180,7 +201,7 @@ static void reset_case(void) {
     AFE_Parameters_RS485_Struction.u16VcellUvp.curValue=2800;
     tick=now_ms=release_at_ms=charge_at_ms=rtc_counter=0;
     key=1; charger=adc_on=stop_calls=restore_calls=deep_calls=scripted_key=one_second=0;
-    rtc_wake=comm_busy=can_busy=0; stop_source=soc_key;
+    rtc_wake=comm_busy=0; stop_source=soc_key;
     afe_uv=zero_calls=0; soc_empty_targets=0; afe_status_ok=1; soc_now=55;
     fake_storage_fault=fake_sensor_fault=fake_full_pending=fake_uv_cells_valid=AFE_PARAM_WRITE_Flag=0;
     fake_afe_healthy=fake_afe_fresh=1;
@@ -241,6 +262,14 @@ static void test_sleep_save_diagnostic(void) {
     sleep_save_ok=1U;SleepDeal_Continue(DEEP_MODE);
     assert(deep_calls==2 && !bkp[BKP_DR4] && bkp[BKP_DR5]==0xFFFFU);
     storage_errors=0;BootFlag_Clear();SleepDeal_HandleBootSleepStartup();assert(!storage_errors);
+    reset_case(); afe_sleep_ok=0; ctlc=1; LowPower_Request(DEEP_MODE);
+    rtc_sleep();
+    assert(afe_sleep_calls==1 && afe_errors==1 && ctlc==0 && !deep_calls && !sleep_log_calls);
+    assert(BootFlag_Read()==BOOT_FLAG_RESET_VALUE && g_stLowPowerRtcStatus.mode==NO_SLEEP);
+    reset_case(); g_stLowPowerRtcStatus.mode=HICCUP_MODE;
+    stop_source=PA0_irq; charger=1;
+    rtc_sleep();
+    assert(stop_calls==1 && restore_calls==1 && g_stLowPowerRtcStatus.mode==NO_SLEEP);
     puts("PASS DEEP save diagnostics: failure retains protective reset/reason, marker survives restart, charger wake, torn marker rejected, success clears");
 }
 int main(void) {
@@ -523,15 +552,14 @@ int main(void) {
     reset_case(); OtherElement.u16Sleep_TimeNormal=1;
     assert(!SleepDeal_NormalIdleExpired(0)); rtc_counter=59; assert(!SleepDeal_NormalIdleExpired(0));
     ++rtc_counter; assert(SleepDeal_NormalIdleExpired(0));
-    for(i=0;i<4;++i) {
+    for(i=0;i<3;++i) {
         reset_case(); sys_time.time_enter_rtc=65535; lp_update_sleep_request();
         rtc_counter=604799;
         if(i==0) g_stCellInfoReport.u16Ichg=10;
         if(i==1) g_stCellInfoReport.u16IDischg=10;
-        if(i==2) can_busy=1;
-        if(i==3) comm_busy=1;
+        if(i==2) comm_busy=1;
         lp_update_sleep_request(); ++rtc_counter;
-        g_stCellInfoReport.u16Ichg=g_stCellInfoReport.u16IDischg=0; can_busy=comm_busy=0;
+        g_stCellInfoReport.u16Ichg=g_stCellInfoReport.u16IDischg=0; comm_busy=0;
         lp_update_sleep_request(); assert(g_stLowPowerRtcStatus.mode==NO_SLEEP);
     }
     reset_case(); sys_time.time_enter_rtc=65535; OtherElement.u16Sleep_VNormal=65535;
@@ -555,9 +583,9 @@ int main(void) {
     assert(g_stLowPowerRtcStatus.mode==DEEP_MODE && deep_calls==1 && !restore_calls && !adc_on);
     assert(sleep_save_calls==1 && sleep_log_calls==1 && afe_sleep_calls==1);
     /* Maintained-switch entry restarts idle timing; credit all STOP cycles. */
-    assert(runtime_seconds==g_stLowPowerRtcStatus.sleep && runtime_seconds>0);
+    assert(g_stLowPowerRtcStatus.sleep==0 && runtime_seconds>0);
     assert(sleep_log_seconds==runtime_seconds);
-    puts("PASS idle: exact 7 days across STOP, minute range, RTC wrap, 256-frame wrap, charge/discharge/UART/CAN reset, ignored VNormal, RUN/HICCUP commit DEEP without ADC or RUN restore");
+    puts("PASS idle: exact 7 days across STOP, minute range, RTC wrap, 256-frame wrap, charge/discharge/UART reset, ignored VNormal, RUN/HICCUP commit DEEP without ADC or RUN restore");
     /* Persistent storage and sensor faults use a real 10-ms clock delta;
        recovery restarts the timeout without any 8-bit wraparound. */
     reset_case();

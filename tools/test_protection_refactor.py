@@ -367,7 +367,7 @@ int main(void) {
     assert(!SH367309_SetMosPermits(1,1) && hardware_conf==0x08);
     AFE_PARAM_WRITE_Flag=0; assert(SH367309_SetMosPermits(1,1) && hardware_conf==0x38);
     reset_case(); hardware_conf=0x08; SH367309_Reg_Store.REG_MTP_CONF.all=0x38;
-    AFE_Sleep(); assert(hardware_conf==0x0a); /* A stale permit shadow cannot reopen either MOS. */
+    assert(AFE_Sleep() && hardware_conf==0x0a); /* Preserve the live MOS permits. */
     reset_case();
     for(i=0;i<1000;++i) Fault_UpdateMosTemperature(1,1350);
     assert(!g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp);
@@ -612,16 +612,14 @@ static int adc_on, adc_starts, order, afe_temperatures;
 static UINT8 rtc_sample_result;
 static struct { int wakeup_rtc; } sys_time;
 static void InitDelay(void) { assert(order==0); order=1; }
-static void RTC_RestoreRunInterrupts(void) { assert(order==1); order=2; }
-static void InitIO_rtc(void) { assert(order==2); order=3; }
+static void InitIO_rtc(void) { assert(order==1); order=2; }
 static void ADC_StopForLowPower(void) { adc_on=0; }
-static void USART_DeInit(int port) { assert(!adc_on && order==3); }
-static void InitTimer(void) { assert(order==3); tick=0; order=4; }
-static void InitUSART_CommonUpper(void) { assert(order==4); order=5; }
-static void InitCan(void) { assert(order==5); order=6; }
-static void InitADC(void) { assert(order==6 && tick==0); adc_on=1; ++adc_starts; order=7; }
+static void USART_DeInit(int port) { assert(!adc_on && order==2); }
+static void InitTimer(void) { assert(order==2); tick=0; order=3; }
+static void InitUSART_CommonUpper(void) { assert(order==3); order=4; }
+static void InitADC(void) { assert(order==4 && tick==0); adc_on=1; ++adc_starts; order=5; }
 static int RTC_IsStopWakeup(void) { return 1; }
-static void initAFE1_IIC(void) { assert(order==7); order=8; }
+static void initAFE1_IIC(void) { assert(order==5); order=6; }
 static UINT8 UpdateVoltageFromBqMaximo(void) { return rtc_sample_result; }
 static void DataLoad_CellVolt(void) {}
 static void DataLoad_CellVoltMaxMinFind(void) {}
@@ -643,7 +641,7 @@ int main(void) {
     assert(!RtcSleep_AfePortUpdateRtcData() && afe_temperatures==102);
     tick=100000;
     InitRunAfterStopWakeup();
-    assert(adc_on && adc_starts==1 && order==8);
+    assert(adc_on && adc_starts==1 && order==6);
     puts("PASS RTC: periodic AFE checks leave ADC off; full RUN restores GPIO/tick before ADC");
     return 0;
 }
@@ -699,7 +697,7 @@ def main():
     driver = (SOURCE / 'SH367309_Func.c').read_text(encoding='utf-8')
     driver = ''.join(function(driver, sig) for sig in (
         'static UINT8 SH367309_WriteConfBits(', 'UINT8 SH367309_SetMosPermits(',
-        'static void AFE_SetLowPowerBit(', 'void AFE_Sleep('))
+        'UINT8 AFE_Sleep('))
     fault = (SOURCE / 'Fault.c').read_text(encoding='utf-8').replace('#include "main.h"', '')
     conversion = function((SOURCE / 'PubFunc.c').read_text(encoding='utf-8'), 'UINT16 GetEndValue(')
     measurement = (SOURCE / 'DataDeal.c').read_text(encoding='utf-8')

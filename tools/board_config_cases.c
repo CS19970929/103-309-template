@@ -166,9 +166,9 @@ static void reset_case(void)
 static void test_board_contract(void)
 {
     unsigned i,j;
-    const unsigned expected_port[]={1,1,0,0,0,0,1,1,0,1,1,1,1,0,0,0,0,1,0,1,1};
-    const unsigned expected_pin[] ={0,14,0,9,7,15,3,4,4,5,15,6,7,2,3,11,12,12,1,8,9};
-    assert(BOARD_IO_COUNT==21);
+    const unsigned expected_port[]={1,1,0,0,0,0,1,1,0,1,1,1,1,0,0,0,0,1,0,1,1,2};
+    const unsigned expected_pin[] ={0,14,0,9,7,15,3,4,4,5,15,6,7,2,3,11,12,12,1,8,9,13};
+    assert(BOARD_IO_COUNT==22);
     for (i=0; i<BOARD_IO_COUNT; ++i) {
         assert(g_board_io[i].gpio==&ports[expected_port[i]]);
         assert(g_board_io[i].pin_source==expected_pin[i]);
@@ -202,7 +202,7 @@ static void test_boot_and_resume(void)
     InitIO();
     assert(modes[1][0]==GPIO_Mode_Out_PP && (GPIOB->ODR&1U));
     assert(modes[1][14]==GPIO_Mode_Out_PP && !(GPIOB->ODR&(1U<<14)));
-    assert((GPIOA->ODR&(1U<<15)) && !(GPIOA->ODR&(1U<<4)));
+    assert((GPIOA->ODR&(1U<<15)) && (GPIOA->ODR&(1U<<4)));
     assert(!(GPIOB->ODR&((1U<<3)|(1U<<4))) && (GPIOB->ODR&(1U<<5)));
     for (i=0; i<event_count; ++i) {
         unsigned id;
@@ -213,14 +213,15 @@ static void test_boot_and_resume(void)
         }
     }
     assert(preloads==5 && first_power_mode<event_count);
-    /* STOP wake must never reapply boot CTL=0, VPRO or LED mode/level. */
+    /* STOP wake restores VPRO/LED modes without rewriting CTL or their latches. */
     GPIOB->ODR=(1U<<14); modes[1][0]=GPIO_Mode_AF_PP; modes[1][15]=GPIO_Mode_IN_FLOATING;
     event_count=0;
     InitIO_rtc();
     assert((GPIOB->ODR&(1U<<14)) && !(GPIOB->ODR&1U));
-    assert(modes[1][0]==GPIO_Mode_AF_PP && modes[1][15]==GPIO_Mode_IN_FLOATING);
+    assert(modes[1][0]==GPIO_Mode_Out_PP && modes[1][15]==GPIO_Mode_Out_PP);
+    assert(!(GPIOC->ODR&(1U<<13)) && (GPIOA->ODR&(1U<<4)));
     for (i=0; i<event_count; ++i) assert(events[i].port!=1 ||
-        !(events[i].pins&((1U<<0)|(1U<<14)|(1U<<15))));
+        !(events[i].pins&(1U<<14)));
 }
 
 static void test_stop_retention(void)
@@ -232,23 +233,28 @@ static void test_stop_retention(void)
         g_stLowPowerRtcStatus.mode=mode;
         IOstatus_RTCMode();
         assert(stop_phase==3 && GPIOB->ODR==0xA55A);
+        assert(GPIOC->ODR&(1U<<13));
         for (port=0; port<5; ++port) for (bit=0; bit<16; ++bit) {
-            int keep=port==1 && (bit==0 || bit==14 || bit==15 || (bit==4 && mode!=NORMAL_MODE));
+            int keep=(port==0 && bit==4) || (port==1 && bit==14) || (port==2 && bit==13);
             assert(modes[port][bit]==(keep ? GPIO_Mode_AF_PP : GPIO_Mode_AIN));
         }
     }
     reset_case(); IOstatus_DeepMode(); assert(stop_phase==3);
-    for (port=0; port<5; ++port) for (bit=0; bit<16; ++bit) assert(modes[port][bit]==GPIO_Mode_AIN);
+    assert(GPIOA->ODR&(1U<<4));
+    for (port=0; port<5; ++port) for (bit=0; bit<16; ++bit)
+        assert(modes[port][bit]==(port==0 && bit==4 ? GPIO_Mode_Out_PP : GPIO_Mode_AIN));
 }
 
 static void test_wakeup(void)
 {
-    uint32_t expected=(1U<<9)|(1U<<12);
+    uint32_t expected=(1U<<0)|(1U<<9)|(1U<<12);
     reset_case(); InitWakeUp_Base();
     assert(exti_enabled==((1U<<0)|(1U<<9)) && irq_count==2);
     assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Rising_Falling);
     reset_case(); InitWakeUp_RTCMode();
+    assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
+    assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Falling);
 #if TEST_UART1_WAKE && TEST_UART1_ROLE
     expected |= 1U<<7;
     assert(exti_port[7]==1 && exti_trigger[7]==EXTI_Trigger_Falling);
@@ -295,6 +301,6 @@ int main(void)
 {
     test_board_contract(); test_boot_and_resume(); test_stop_retention();
     test_wakeup(); test_peripheral_pins();
-    puts("PASS board: 21 pins, power preload, STOP retention/restore, wake gating, peripheral/I2C pins");
+    puts("PASS board: 22 pins, power preload, STOP retention/restore, wake gating, peripheral/I2C pins");
     return 0;
 }

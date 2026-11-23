@@ -10,12 +10,7 @@ typedef struct RTC_RUNTIME_TAG
 static RTC_RUNTIME s_rtc;
 struct RTC_ELEMENT RTC_time;
 
-#define RTC_CLOCK_OK             0U
-#define RTC_CLOCK_USE_LSI        1U
-#define RTC_CLOCK_NEED_REINIT    2U
-#define RTC_CLOCK_INIT_FAILED    3U
 #define RTC_WAIT_TIMEOUT         ((UINT32)0x00FFFFFFU)
-// #define RTC_WAKEUP_DEFAULT_SECONDS ((UINT32)10U)
 #define RTC_WAKEUP_DEFAULT_SECONDS ((UINT32)3U)
 
 static void RTC_EnableBackupAccess(void)
@@ -71,73 +66,6 @@ static UINT8 RTC_EnableLsiOscillator(void)
 	return 1U;
 }
 
-static UINT8 RTC_PrepareExistingClock(void)
-{
-	uint32_t bdcr = RCC->BDCR;
-	uint32_t rtcsel = bdcr & RCC_BDCR_RTCSEL;
-
-	if ((bdcr & RCC_BDCR_RTCEN) == 0U)
-	{
-		return 0U;
-	}
-
-	if (rtcsel == RCC_BDCR_RTCSEL_LSE)
-	{
-		return ((bdcr & RCC_BDCR_LSERDY) != 0U) ? 1U : 0U;
-	}
-
-	if (rtcsel == RCC_BDCR_RTCSEL_LSI)
-	{
-		return RTC_EnableLsiOscillator();
-	}
-
-	return 0U;
-}
-
-static UINT8 RTC_EnableLsiClock(void)
-{
-	if (!RTC_EnableLsiOscillator())
-	{
-		return 0U;
-	}
-
-	RCC_RTCCLKConfig(RCC_RTCCLKSource_LSI);
-	RCC_RTCCLKCmd(ENABLE);
-	if (!RTC_WaitForSynchroSafe())
-	{
-		return 0U;
-	}
-	if (!RTC_WaitForLastTaskSafe())
-	{
-		return 0U;
-	}
-	RTC_ITConfig(RTC_IT_SEC, ENABLE);
-	if (!RTC_WaitForLastTaskSafe())
-	{
-		return 0U;
-	}
-	RTC_SetPrescaler(40000 - 1);
-	if (!RTC_WaitForLastTaskSafe())
-	{
-		return 0U;
-	}
-
-	return 1U;
-}
-
-static UINT8 RTC_ReinitWithLsiClock(void)
-{
-	BKP_DeInit();
-	PWR_BackupAccessCmd(ENABLE);
-
-	if (!RTC_EnableLsiClock())
-	{
-		return RTC_CLOCK_INIT_FAILED;
-	}
-
-	return RTC_CLOCK_USE_LSI;
-}
-
 // 此函数为——Linux源码中的mktime算法修改为——易读懂型
 // 1970年1月1日0时为UNIX TIME的纪元时间
 UINT32 Seccond_Cal(struct RTC_ELEMENT *RTC_t)
@@ -157,79 +85,6 @@ UINT32 Seccond_Cal(struct RTC_ELEMENT *RTC_t)
 	T_sec = ((X_day * 24 + RTC_t->RTC_Time_Hour) * 60 + RTC_t->RTC_Time_Minute) * 60 + RTC_t->RTC_Time_Second;
 
 	return T_sec;
-}
-
-static UINT8 RTC_ClockConfig(UINT8 need_full_init)
-{
-	__IO UINT16 StartUpCounter = 0, HSEStatus = 0;
-	UINT8 result = RTC_CLOCK_OK;
-	PWR_BackupAccessCmd(ENABLE); // 允许访问RTC
-
-	if (!need_full_init)
-	{
-		if (!RTC_PrepareExistingClock())
-		{
-			return RTC_CLOCK_NEED_REINIT;
-		}
-		RCC_RTCCLKCmd(ENABLE);
-		if (!RTC_WaitForSynchroSafe())
-		{
-			return RTC_CLOCK_NEED_REINIT;
-		}
-		if (!RTC_WaitForLastTaskSafe())
-		{
-			return RTC_CLOCK_NEED_REINIT;
-		}
-		RTC_ITConfig(RTC_IT_SEC, ENABLE);
-		if (!RTC_WaitForLastTaskSafe())
-		{
-			return RTC_CLOCK_NEED_REINIT;
-		}
-		return RTC_CLOCK_OK;
-	}
-
-	BKP_DeInit();				 // 仅首次初始化 RTC 时重置备份域
-	RCC_LSEConfig(RCC_LSE_ON);	 // 使能外部LSE晶振，RCC_LSE_Bypass旁路的意思应该是使能这个LSE时钟，但是单片机不用，外围电路用?
-	do
-	{
-		HSEStatus = RCC_GetFlagStatus(RCC_FLAG_LSERDY);
-		StartUpCounter++;
-	} while ((HSEStatus == RESET) && (StartUpCounter < LSE_START_TIMEOUT)); // 等待到 LSE 预备
-
-	if (StartUpCounter < LSE_START_TIMEOUT)
-	{
-		RCC_RTCCLKConfig(RCC_RTCCLKSource_LSE); // 把RTC 时钟源配置为LSE
-		RCC_RTCCLKCmd(ENABLE);					// 使能RTC时钟
-		if (!RTC_WaitForSynchroSafe())			// 等待 RTC APB 寄存器同步
-		{
-			return RTC_ReinitWithLsiClock();
-		}
-		if (!RTC_WaitForLastTaskSafe())			// 确保上一次 RTC 的操作完成
-		{
-			return RTC_ReinitWithLsiClock();
-		}
-		RTC_ITConfig(RTC_IT_SEC, ENABLE);		// 使能 RTC 秒中断
-		if (!RTC_WaitForLastTaskSafe())			// 确保上一次 RTC 的操作完成
-		{
-			return RTC_ReinitWithLsiClock();
-		}
-		RTC_SetPrescaler(LSE_FREQUENT);			// 设置 RTC 分频: 使 RTC 周期为1s
-										// RTC period = RTCCLK/RTC_PR = (32.768 KHz)/(32767+1) = 1HZ
-		if (!RTC_WaitForLastTaskSafe()) // 确保上一次 RTC 的操作完成
-		{
-			return RTC_ReinitWithLsiClock();
-		}
-	}
-	else
-	{
-		if (!RTC_EnableLsiClock())
-		{
-			return RTC_CLOCK_INIT_FAILED;
-		}
-		result = RTC_CLOCK_USE_LSI;
-	}
-
-	return result;
 }
 
 static UINT8 RTC_ClearAlarmPending(void)
@@ -274,14 +129,6 @@ static UINT8 RTC_EnableAlarmAfterSeconds(UINT32 wake_seconds)
     return 1U;
 }
 
-void RTC_TimeConfig(void)
-{
-	struct RTC_ELEMENT Systmtime = {2018, 12, 31, 23, 59, 30, 0, 0, 0, 0, 0, 0};
-
-	RTC_SetCounter(Seccond_Cal(&Systmtime) - TIME_ZOOM); // 由日期计算时间戳并写入到RTC计数寄存器
-	RTC_WaitForLastTaskSafe();
-}
-
 void RTC_AlarmConfig(void)
 {
 	NVIC_InitTypeDef NVIC_InitStructure;
@@ -296,19 +143,6 @@ void RTC_AlarmConfig(void)
 	//------------设置 中断-------------------
 	NVIC_InitStructure.NVIC_IRQChannel = RTCAlarm_IRQn;
 	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 0;
-	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 0;
-	NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
-	NVIC_Init(&NVIC_InitStructure);
-}
-
-void RTC_NVIC_Config(void)
-{
-	NVIC_InitTypeDef NVIC_InitStructure;
-
-	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_1);
-
-	NVIC_InitStructure.NVIC_IRQChannel = RTC_IRQn;
-	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
 	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 0;
 	NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
 	NVIC_Init(&NVIC_InitStructure);
@@ -350,69 +184,51 @@ void RTC_DisableStopWakeup(void)
 	RTC_DisableAlarmInterrupt();
 }
 
-void RTC_RestoreRunInterrupts(void)
-{
-	RTC_EnableBackupAccess();
-	RTC_DisableAlarmInterrupt();
-	RTC_ClearITPendingBit(RTC_IT_SEC);
-	RTC_WaitForLastTaskSafe();
-	NVIC_ClearPendingIRQ(RTC_IRQn);
-	RTC_ITConfig(RTC_IT_SEC, ENABLE);
-	RTC_WaitForLastTaskSafe();
-}
-
 UINT8 Init_RTC(void)
-{ // RTC must be ready before STOP; never hide a failed clock setup.
-	UINT8 need_full_init;
-	UINT8 clock_status;
+{
+    struct RTC_ELEMENT initial_time = {2018, 12, 31, 23, 59, 30};
+    UINT32 bdcr, source, previous_counter=0U;
+    UINT8 valid_time, preserve_counter=0U;
 
-	RTC_EnableBackupAccess();
+    RTC_EnableBackupAccess();
+    if (!RTC_EnableLsiOscillator()) return 0U;
+    bdcr=RCC->BDCR;
+    source=bdcr & RCC_BDCR_RTCSEL;
+    valid_time=(UINT8)((bdcr & RCC_BDCR_RTCEN) != 0U &&
+        BKP_ReadBackupRegister(BKP_DR1)==RTC_BKP_DATA);
 
-	need_full_init = (BKP_ReadBackupRegister(BKP_DR1) != RTC_BKP_DATA) ? 1U : 0U;
-	clock_status = RTC_ClockConfig(need_full_init); // RTC时钟配置
-
-	if ((!need_full_init) && (clock_status == RTC_CLOCK_NEED_REINIT))
-	{
-		need_full_init = 1U;
-		clock_status = RTC_ClockConfig(need_full_init);
-	}
-
-	if (clock_status == RTC_CLOCK_INIT_FAILED || clock_status == RTC_CLOCK_NEED_REINIT)
-    {
-        // SystemError_SetActive(ERROR_LSE, 1U);
-        return 0U;
-    }
-
-	if (need_full_init)
-	{ // 读取备份里面的值是否被写过。
-		RTC_TimeConfig();
-        if (!RTC_WaitForLastTaskSafe()) {
-            // SystemError_SetActive(ERROR_LSE, 1U);
-            return 0U;
+    if (source != 0U && source != RCC_BDCR_RTCSEL_LSI) {
+        UINT16 backup[(BKP_DR10-BKP_DR2)/4U+1U];
+        UINT16 reg;
+        /* Changing RTCSEL resets the backup domain. Keep the App's
+         * sleep reason, SOC-save result and fault snapshot in DR2-DR10. */
+        if (valid_time && source==RCC_BDCR_RTCSEL_LSE &&
+            (bdcr & RCC_BDCR_LSERDY) != 0U && RTC_WaitForSynchroSafe()) {
+            previous_counter=RTC_GetCounter();
+            preserve_counter=1U;
         }
-		BKP_WriteBackupRegister(BKP_DR1, RTC_BKP_DATA);
-	}
-	else
-	{ // 以下这段话需要吗？
-		if (RCC_GetFlagStatus(RCC_FLAG_PORRST) != RESET)
-		{ // 这是啥
-			//("\r\n Power On Reset occurred....\n\r");
-			//++RTC_Faultcnt;
-		}
-		else if (RCC_GetFlagStatus(RCC_FLAG_PINRST) != RESET)
-		{ // 这是啥
-		}
-		RCC_ClearFlag();
-	}
-    if (!RTC_ClearAlarmPending()) {
-        // SystemError_SetActive(ERROR_LSE, 1U);
-        return 0U;
+        for (reg=BKP_DR2; reg<=BKP_DR10; reg+=4U)
+            backup[(reg-BKP_DR2)/4U]=BKP_ReadBackupRegister(reg);
+        BKP_DeInit();
+        for (reg=BKP_DR2; reg<=BKP_DR10; reg+=4U)
+            BKP_WriteBackupRegister(reg, backup[(reg-BKP_DR2)/4U]);
+        valid_time=0U;
     }
-	RTC_AlarmConfig();
-	RTC_NVIC_Config();
-    /* Record LSI fallback without treating a working fallback as STOP failure. */
-    // SystemError_SetActive(ERROR_LSE, (UINT8)
-        // ((RCC->BDCR & RCC_BDCR_RTCSEL) == RCC_BDCR_RTCSEL_LSI));
+
+    RCC_LSEConfig(RCC_LSE_OFF);
+    RCC_RTCCLKConfig(RCC_RTCCLKSource_LSI);
+    RCC_RTCCLKCmd(ENABLE);
+    if (!RTC_WaitForSynchroSafe() || !RTC_WaitForLastTaskSafe()) return 0U;
+    if (!valid_time) {
+        RTC_SetPrescaler(39999U);
+        if (!RTC_WaitForLastTaskSafe()) return 0U;
+        RTC_SetCounter(preserve_counter ?
+            previous_counter : Seccond_Cal(&initial_time)-TIME_ZOOM);
+        if (!RTC_WaitForLastTaskSafe()) return 0U;
+        BKP_WriteBackupRegister(BKP_DR1, RTC_BKP_DATA);
+    }
+    if (!RTC_DisableSecondInterrupt() || !RTC_DisableAlarmInterrupt()) return 0U;
+    RTC_AlarmConfig();
     return 1U;
 }
 
@@ -457,19 +273,4 @@ static void RTC_HandleAlarmWakeup(void)
 void RTCAlarm_IRQHandler(void)
 {
 	RTC_HandleAlarmWakeup();
-}
-
-void RTC_IRQHandler(void)
-{
-	if (RTC_GetITStatus(RTC_IT_SEC) != RESET)
-	{
-		RTC_ClearITPendingBit(RTC_IT_SEC); // Clear the RTC Second interrupt
-		// sys_time.rtc_sec_cnt++;
-		RTC_WaitForLastTaskSafe();		   // Wait until last write operation on RTC registers has finished
-	}
-
-	if (RTC_GetITStatus(RTC_IT_ALR) != RESET)
-	{
-		RTC_HandleAlarmWakeup();
-	}
 }

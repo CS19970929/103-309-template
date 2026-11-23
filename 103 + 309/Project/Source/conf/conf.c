@@ -2,7 +2,7 @@
 #include "main.h"
 
 Time_T sys_time = {
-    .time_enter_rtc = 60,
+    .time_enter_rtc = 30,
     .power_on = false,
 };
 
@@ -195,11 +195,15 @@ void InitIO_rtc(void)
     RCC_APB2PeriphClockCmd(CONF_APB2_IO_CLOCKS, ENABLE);
     Board_InitIoGroup(BOARD_INIT_RUN_SHARED);
     Board_InitIoGroup(BOARD_INIT_POWER);
+    Board_InitIoGroup(BOARD_INIT_AFE_PRO);
+    Board_InitIoGroup(BOARD_INIT_DEBUG_LED);
 }
 
 void InitIO(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_IO_CLOCKS, ENABLE);
+    Board_InitIoGroup(BOARD_INIT_CAN_POWER_OFF);
+    Board_InitIoGroup(BOARD_INIT_AFE_PRO);
     Board_InitIoGroup(BOARD_INIT_AFE_CONTROL);
     Board_InitIoGroup(BOARD_INIT_RUN_SHARED);
     Board_InitIoGroup(BOARD_INIT_POWER);
@@ -216,9 +220,8 @@ void InitWakeUp_Base(void)
 
 void InitWakeUp_RTCMode(void)
 {
-    RCC_APB2PeriphClockCmd(CONF_APB2_WAKEUP_CLOCKS, ENABLE);
-    jtag_disableAndConfIO();
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_SWITCH]);
+    InitWakeUp_Base();
+    LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_SWITCH), EXTI_Trigger_Falling, ENABLE);
     Conf_InitUartWakeup();
     Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CMNT]);
 }
@@ -231,7 +234,7 @@ void InitWakeUp_DeepMode(void)
 void IOstatus_Base(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
-    Conf_SetPortsAnalog(BOARD_KEEP_NONE);
+    Conf_SetPortsAnalog(BOARD_KEEP_DEEP);
     Conf_PrepareStopEntry();
 }
 
@@ -240,11 +243,13 @@ void IOstatus_RTCMode(void)
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
     Conf_SetPortsAnalog(g_stLowPowerRtcStatus.mode == NORMAL_MODE ?
         BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);
+    GPIO_SetBits(BOARD_IO_GPIO(BOARD_IO_PWSV_CTR), BOARD_IO_PIN(BOARD_IO_PWSV_CTR));
     Conf_PrepareStopEntry();
 }
 
 void IOstatus_DeepMode(void)
 {
+    Board_InitIoGroup(BOARD_INIT_CAN_POWER_OFF);
     IOstatus_Base();
 }
 
@@ -256,12 +261,11 @@ void Sys_StopMode(void)
     TIM_Cmd(TIM3, DISABLE);
     TIM_ClearITPendingBit(TIM3, TIM_IT_Update);
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, DISABLE);
-    LowPower_ClearWakeupPending();
+    NVIC_ClearPendingIRQ(TIM3_IRQn);
 
     __disable_irq();
-    /* A communication IRQ handled during STOP preparation must not be lost
-     * when pending bits are cleared. New masked IRQs still wake WFI normally. */
-    if (!g_stLowPowerRtcStatus.comm_wakeup) {
+    /* A serviced wake skips WFI; a pending wake can still release WFI. */
+    if (!g_stLowPowerRtcStatus.comm_wakeup && g_irq_t == NO_IRQ && !RTC_IsStopWakeup()) {
         PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
     }
 
@@ -272,7 +276,6 @@ void Sys_StopMode(void)
 void InitRunAfterStopWakeup(void)
 {
     InitDelay();
-    RTC_RestoreRunInterrupts();
     InitIO_rtc();
 
     ADC_StopForLowPower();
@@ -282,7 +285,6 @@ void InitRunAfterStopWakeup(void)
 
     InitTimer();
     InitUSART_CommonUpper();
-    InitCan();
     InitADC();
 
     /* Wakeup EXTI is configured only when entering STOP. Keeping it armed in

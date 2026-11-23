@@ -1,4 +1,5 @@
 #include "main.h"
+#include "Can_HDX.h"
 #include <string.h>
 
 #define CAN_POWER_ON_LEVEL (g_board_can.power_on_level)

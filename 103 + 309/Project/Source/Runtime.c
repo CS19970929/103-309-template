@@ -24,15 +24,14 @@ void Runtime_Boot(void)
 	UINT32 reset_cause=RCC->CSR;
 	UINT16 sleep_flag=BootFlag_Read();
 	UINT8 attempt, storage_ready=0U;
-    /* Read BKP evidence before RTC fallback can reinitialize the domain. */
+    /* Read BKP evidence before handling the reset sleep request. */
     SystemRuntime_CaptureFaultSnapshot();
 	RCC_ClearFlag();
 	/* Capture reset evidence before RTC setup can clear RCC/backup state. */
 	StorageFlash_InitStatistics(reset_cause,sleep_flag);
-	Init_RTC();
-
 	InitDelay();
 	SleepDeal_HandleBootSleepStartup();
+	Init_RTC();
 
 	jtag_disableAndConfIO();
 
@@ -45,7 +44,6 @@ void Runtime_Boot(void)
 	}
 	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
 	if (storage_ready) InitAFE1();
-	InitCan();
 
 	if (storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) InitData_SOC();
 	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
@@ -98,7 +96,6 @@ void Runtime_RunOnce(void)
 
 	if (Runtime_CanRun()) rtc_sleep();
 
-	App_Can();
 	App_FlashUpdate();
 
 	if (Runtime_CanRun()) {
@@ -107,7 +104,7 @@ void Runtime_RunOnce(void)
 	}
 	(void)Runtime_CanRun();
 	if (s_runtime_mode==RUNTIME_STORAGE_FAULT_IN_RUN &&
-		g_stLowPowerRtcStatus.mode==DEEP_MODE && !Sci_IsAnyPortBusy() && !Can_IsBusy())
+		g_stLowPowerRtcStatus.mode==DEEP_MODE && !Sci_IsAnyPortBusy())
 		rtc_sleep();
 
 	Feed_IWatchDog;

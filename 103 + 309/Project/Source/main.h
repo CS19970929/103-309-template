@@ -15,7 +15,6 @@
 #include "ADC.h"
 #include "RTC.h"
 #include "PubFunc.h"
-#include "Can_HDX.h"
 #include "I2C_AFE1.h"
 #include "SleepDeal.h"
 #include "ProductionID.h"

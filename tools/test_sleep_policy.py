@@ -17,7 +17,7 @@ def function(text,signature):
     raise ValueError(signature)
 
 def main():
-    parent=Path(os.environ['LOCALAPPDATA'])/'CodexTemp/103-309-copy'
+    parent=Path(tempfile.gettempdir())/'CodexTemp/103-309-copy'
     parent.mkdir(parents=True,exist_ok=True)
     output=Path(tempfile.mkdtemp(prefix='sleep-host-',dir=parent))
     vs=Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community')
@@ -38,6 +38,7 @@ def main():
     code=code.replace('/* AFE_WAKE_SOURCE */',afe[afe.index('UINT8 RtcSleep_AfePortHasAfeWake('):])
     port=(SOURCE/'rtc_sleep_port.c').read_text(encoding='utf-8')
     code=code.replace('/* RESET_SLEEP_SOURCE */',function(port,'void RtcSleep_PortCommitResetSleep('))
+    code=code.replace('/* RTC_STOP_SOURCE */',function(port,'void RtcSleep_PortEnterStop('))
     monitor=(SOURCE/'System_Monitor.c').read_text(encoding='utf-8')
     timer='static UINT32 s_persistent_error_tick;\nstatic UINT8 s_persistent_error_tracking;\n'
     timer+=function(monitor,'void SystemRuntime_PausePersistentFailureTimers(')+'\n'
@@ -65,6 +66,15 @@ def main():
     exe=output/'stop-entry.exe'
     result=subprocess.run([str(compiler),'/nologo','/W3','/utf-8','/TC','/std:c11',str(path),
         '/Fe:'+str(exe),'/Fo:'+str(output/'stop-entry.obj')],cwd=output,env=env,capture_output=True,text=True,errors='replace')
+    if result.returncode: raise RuntimeError(result.stdout+result.stderr)
+    subprocess.run([str(exe)],cwd=output,check=True)
+    clock=(ROOT/'tools/rtc_clock_cases.c').read_text(encoding='utf-8')
+    clock=clock.replace('/* RTC_INIT_SOURCE */',function(
+        (SOURCE/'RTC.c').read_text(encoding='utf-8'),'UINT8 Init_RTC('))
+    path=output/'rtc-clock.c'; path.write_text(clock,encoding='utf-8')
+    exe=output/'rtc-clock.exe'
+    result=subprocess.run([str(compiler),'/nologo','/W3','/TC','/std:c11',str(path),
+        '/Fe:'+str(exe),'/Fo:'+str(output/'rtc-clock.obj')],cwd=output,env=env,capture_output=True,text=True,errors='replace')
     if result.returncode: raise RuntimeError(result.stdout+result.stderr)
     subprocess.run([str(exe)],cwd=output,check=True)
     print(f'Host evidence only; files: {output}')

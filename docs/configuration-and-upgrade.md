@@ -33,6 +33,7 @@
 | --- | --- | --- |
 | `PROJECT_CFG_BAT_CHEMISTRY` | `0` 三元；`1` 磷酸铁锂 | 在 `conf.h` 选择 `TERNARYLI` / `LIFEPO`，影响相关编译分支、默认模板等。软件保护默认宏还需单独核对 `Fault.h`，不能假定所有门限都随此开关切换。已保存的 AFE、保护和 SOC/Other 参数仍需相应 MASK 才会替换 |
 | `PROJECT_CFG_HOST_WRITE_ENABLE` | `0` 禁止；`1` 允许 | 控制 Modbus 写入口及客户协议中的写/控制入口；读入口仍保留。允许写入也仍需通过范围、长度和权限检查。无需 MASK |
+| `PROJECT_CFG_SYSCLK_USE_HSE` | `0` 内部 HSI 8 MHz，`1` 外部 HSE 8 MHz | STM32F103CB APP 上电和 STOP 唤醒恢复共用该选择。选 HSE 时板上应有对应的 8 MHz 晶振。无需 MASK |
 | `PROJECT_CFG_WDOG_ENABLE` | `0` / `1` | 控制 `System_Init.c` 的 IWDG 初始化和软件喂狗入口。无需 MASK |
 | `PROJECT_CFG_RTC_ENABLE` | `0` / `1` | **当前不是 RTC 总开关**：它在 `conf.h` 定义 `__FUNC_RTC__`，当前消费点是 `Board_Config.c` 的 IWDG 预分频/重装值选择。`Runtime_Boot` 和 RTC 休眠准备仍调用 `Init_RTC()`，不能用 `0` 代表彻底禁用 RTC/STOP。无需 MASK |
 | `PROJECT_CFG_SWITCH_MODE` | `0` 保持型；`1` 按键型 | 选择 PA9 开关语义。保持型采用 50 ms 确认；按键型采用 RUN 长按 3 s 请求 NORMAL、NORMAL/DEEP 按住 1 s 唤醒及松手规则，HICCUP 使用既有边沿唤醒策略。完整规则见休眠文档。无需 MASK |
@@ -235,7 +236,7 @@ AFE 与软件保护是两个独立参数组。只改 `Fault.h` 不会改 AFE 硬
 | GPIO、UART、CAN、ADC、IWDG 板级映射 | `conf/Board_Config.h` / `.c` | 固件配置，见板级文档；MASK 不负责迁移引脚、协议或 Flash 地址 |
 | 虚拟电流调试 | `conf.h` 的 `__VIRTURE_CURRENT__` 和 RAM 中 `sys_time.isdebugenable`、`CHG`、`DSG` | 编入该宏且运行使能为 1 时以虚拟 A×10 电流替代上报、SOC 和软件电流保护的输入；这是调试入口，不是持久化更新选项 |
 
-`time_enter_rtc=60` 是连续 60 个满足条件的秒检查，不是开机 60 秒。充放电、有效外部通信、忙状态、按键、AFE/保护等阻塞会影响进入条件；完整条件和计时复位位置在 `rtc_sleep.c`。MASK 不会修改这些 RAM 计时逻辑。
+`time_enter_rtc=30` 统计连续 30 个满足条件的秒检查。充放电、有效外部通信、忙状态、按键、AFE/保护都可能重新开始计时，具体条件见 `rtc_sleep.c`。
 
 ## 9. 实际升级操作
 
@@ -254,7 +255,7 @@ AFE 与软件保护是两个独立参数组。只改 `Fault.h` 不会改 AFE 硬
    powershell -ExecutionPolicy Bypass -File .\tools\bms_dev_workflow.ps1 -Mode build -Target FD_Release -GenerateImage
    ```
 
-5. 使用现有升级工具选择本次新生成的 `103 + 309/Project/Users/Objects/FD_Release.bin`。主 App 起点为 `0x08004800`，最大长度 `0x17800`，结束地址不得超过 `0x0801C000`；保留 IAP 和持久化页。ST-Link 写入使用已有安全脚本，保持 dry-run 和地址检查。
+5. 使用串口升级工具选择本次新生成的 `103 + 309/Project/Users/Objects/FD_Release.bin`。主 App 已关闭 CAN，串口仍可发起进入 IAP。主 App 起点为 `0x08004800`，最大长度 `0x17800`，结束地址不得超过 `0x0801C000`。ST-Link 写入使用已有安全脚本，保留 IAP 和持久化页。
 6. 更新提交在新 App 启动时执行，下载完成不等于已经应用参数。程序完成启动后，回读选中组。例如串数读 `0x231C`、容量读 `0x2318`、AFE 读 `0x2400` 参数区；清日志时确认旧历史消失并允许出现新的启动记录。
 7. 再正常重启一次，确认同代次不重复恢复参数/清日志。需要验证掉电恢复时另做实板试验，host 半字中断测试不代替板上电压、MOS 动作和真实断电验证。
 

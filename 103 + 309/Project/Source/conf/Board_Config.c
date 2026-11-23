@@ -8,7 +8,7 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
         .gpio = GPIOB, .pin_source = 0U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
         .initial_level = BOARD_LEVEL_KEEP,
-        .init_group = BOARD_INIT_AFE_CONTROL, .stop_keep = BOARD_KEEP_RTC
+        .init_group = BOARD_INIT_AFE_PRO, .stop_keep = BOARD_KEEP_NONE
     },
     [BOARD_IO_AFE_CTL] = {
         .gpio = GPIOB, .pin_source = 14U,
@@ -50,13 +50,13 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
         .gpio = GPIOB, .pin_source = 4U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
         .initial_level = BOARD_LOW_BEFORE_MODE,
-        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_HICCUP
+        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_NONE
     },
     [BOARD_IO_CMNT_EN] = {
         .gpio = GPIOA, .pin_source = 4U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
-        .initial_level = BOARD_LOW_BEFORE_MODE,
-        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_NONE
+        .initial_level = BOARD_HIGH_BEFORE_MODE,
+        .init_group = BOARD_INIT_CAN_POWER_OFF, .stop_keep = BOARD_KEEP_RTC | BOARD_KEEP_DEEP
     },
     [BOARD_IO_SW_EN] = {
         .gpio = GPIOB, .pin_source = 5U,
@@ -68,7 +68,7 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
         .gpio = GPIOB, .pin_source = 15U,
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
         .initial_level = BOARD_LEVEL_KEEP,
-        .init_group = BOARD_INIT_DEBUG_LED, .stop_keep = BOARD_KEEP_RTC
+        .init_group = BOARD_INIT_DEBUG_LED, .stop_keep = BOARD_KEEP_NONE
     },
     [BOARD_IO_UART1_TX] = {
         .gpio = GPIOB, .pin_source = 6U,
@@ -129,6 +129,12 @@ const BoardIoConfig g_board_io[BOARD_IO_COUNT] = {
         .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
         .initial_level = BOARD_HIGH_AFTER_MODE,
         .init_group = BOARD_INIT_AFE_I2C, .stop_keep = BOARD_KEEP_NONE
+    },
+    [BOARD_IO_PWSV_CTR] = {
+        .gpio = GPIOC, .pin_source = 13U,
+        .mode = GPIO_Mode_Out_PP, .speed = GPIO_Speed_2MHz,
+        .initial_level = BOARD_LOW_BEFORE_MODE,
+        .init_group = BOARD_INIT_POWER, .stop_keep = BOARD_KEEP_RTC
     }
 };
 

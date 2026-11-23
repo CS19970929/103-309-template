@@ -13,7 +13,7 @@ def without_includes(text):
 
 
 def main():
-    parent = Path(os.environ['LOCALAPPDATA']) / 'CodexTemp/103-309-copy'
+    parent = Path(tempfile.gettempdir()) / 'CodexTemp/103-309-copy'
     parent.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='board-host-', dir=parent))
     vs = Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community')

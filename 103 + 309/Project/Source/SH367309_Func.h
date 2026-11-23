@@ -242,7 +242,7 @@ extern SH367309_REG_STORE SH367309_Reg_Store;
 UINT8 AFE_IsReady(void);
 void AFE_Reset(void);
 
-void AFE_Sleep(void);
+UINT8 AFE_Sleep(void);
 UINT32 AFE_CalcuVbat(void);
 
 UINT8 SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF);

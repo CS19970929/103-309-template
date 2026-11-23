@@ -17,6 +17,14 @@
 // <q> Enable host write registers
 #define PROJECT_CFG_HOST_WRITE_ENABLE 1
 
+// <o> APP system clock source (8 MHz)
+//   <0=> HSI internal oscillator
+//   <1=> HSE external crystal
+// <i> Used at APP startup and when restoring clocks after STOP.
+#ifndef PROJECT_CFG_SYSCLK_USE_HSE
+#define PROJECT_CFG_SYSCLK_USE_HSE 1
+#endif
+
 // <h>Feature Switches
 
 // <q> Enable IWDG
@@ -43,10 +51,10 @@
 // <h>Wakeup Sources
 
 // <q> Enable UART1 wakeup
-#define PROJECT_CFG_UART1_WAKEUP_ENABLE 1
+#define PROJECT_CFG_UART1_WAKEUP_ENABLE 0
 
 // <q> Enable RS485 wakeup
-#define PROJECT_CFG_RS485_WAKEUP_ENABLE 1
+#define PROJECT_CFG_RS485_WAKEUP_ENABLE 0
 // </h>
 
 // <h>Serial Port Roles

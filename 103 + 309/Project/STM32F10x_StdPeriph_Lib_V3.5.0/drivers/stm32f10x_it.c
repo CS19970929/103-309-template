@@ -170,7 +170,8 @@ void EXTI0_IRQHandler(void)
 
   if (EXTI_GetITStatus(EXTI_Line0) != RESET)
   {
-
+    if (g_stLowPowerRtcStatus.mode==HICCUP_MODE && g_irq_t!=soc_key)
+      g_irq_t = PA0_irq;
     handled = 1U;
     EXTI_ClearITPendingBit(EXTI_Line0);
   }

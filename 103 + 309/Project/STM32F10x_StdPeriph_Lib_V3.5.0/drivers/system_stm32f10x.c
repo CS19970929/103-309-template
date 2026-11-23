@@ -63,6 +63,9 @@
   */
 
 #include "stm32f10x.h"
+#if defined(STM32F10X_MD)
+#include "Project_BuildGuard.h"
+#endif
 #include "main.h"
 /**
   * @}
@@ -106,6 +109,9 @@
 #if defined (STM32F10X_LD_VL) || (defined STM32F10X_MD_VL) || (defined STM32F10X_HD_VL)
 /* #define SYSCLK_FREQ_HSE    HSE_VALUE */
  #define SYSCLK_FREQ_24MHz  24000000
+#elif defined(STM32F10X_MD) && !PROJECT_CFG_SYSCLK_USE_HSE
+#define SYSCLK_USE_HSI
+#define HSI_SWITCH_POLL_LIMIT  1024U
 #else
 #define SYSCLK_FREQ_HSE    HSE_VALUE 
 /* #define SYSCLK_FREQ_24MHz  24000000 */ 
@@ -214,9 +220,23 @@ static void SetSysClock(void);
   */
 void SystemInit (void)
 {
+#ifdef SYSCLK_USE_HSI
+  uint32_t hsi_switch_polls = HSI_SWITCH_POLL_LIMIT;
+#endif
+
   /* Reset the RCC clock configuration to the default reset state(for debug purpose) */
   /* Set HSION bit */
-  RCC->CR |= (uint32_t)0x00000001;
+  RCC->CR |= RCC_CR_HSION;
+
+#ifdef SYSCLK_USE_HSI
+  /* IAP can hand off at 72 MHz. Keep its bus dividers until HSI is active. */
+  RCC->CFGR &= ~RCC_CFGR_SW;
+  while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI)
+  {
+    if (--hsi_switch_polls == 0U)
+      NVIC_SystemReset();
+  }
+#endif
 
   /* Reset SW, HPRE, PPRE1, PPRE2, ADCPRE and MCO bits */
 #ifndef STM32F10X_CL
@@ -421,7 +441,10 @@ void SystemCoreClockUpdate (void)
   */
 static void SetSysClock(void)
 {
-#ifdef SYSCLK_FREQ_HSE
+#ifdef SYSCLK_USE_HSI
+  /* Restore the APP's 0 wait states after leaving the IAP clock. */
+  FLASH->ACR = (FLASH->ACR & ~((uint32_t)FLASH_ACR_LATENCY)) | FLASH_ACR_PRFTBE;
+#elif defined SYSCLK_FREQ_HSE
   SetSysClockToHSE();
 #elif defined SYSCLK_FREQ_24MHz
   SetSysClockTo24();

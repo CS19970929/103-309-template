@@ -1,12 +1,15 @@
 /* Real STOP cycle and communication EXTI handlers, no physical board I/O. */
 volatile enum irqWakeup g_irq_t;
 volatile struct LOW_POWER_RTC_STATUS g_stLowPowerRtcStatus;
-static int adc_on,gpio_led,stop_rtc,wake_external,wake_afe,deep_requests,gpio_ctlc;
+static int adc_on,stop_rtc,wake_external,wake_afe,deep_requests,gpio_ctlc;
 static int simultaneous_key;
 static enum irqWakeup stop_source;
 static UINT32 exti_pending;
 #define MCUO_AFE_CTLC gpio_ctlc
-#define MCUO_DEBUG_LED1 gpio_led
+#define GPIO_CHG_IN 0
+#define PIN_CHG_IN 1
+#define Bit_SET 1
+static int GPIO_ReadInputDataBit(int port,int pin) { return 0; }
 #define Feed_IWatchDog ((void)0)
 #define RESET 0
 #define EXTI_Line3 (1U<<3)

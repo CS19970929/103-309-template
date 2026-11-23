@@ -51,22 +51,14 @@ void AFE_Reset(void)
 	}
 }
 
-static void AFE_SetLowPowerBit(UINT8 mode_bit)
+UINT8 AFE_Sleep(void)
 {
 	UINT8 conf;
 	/* Read the current permits; a stale shadow must never re-enable a MOS.
-	   SLEEP/IDLE are commands: the AFE may stop answering after the write. */
-	if (MTPRead(MTP_CONF, 1U, &conf))
-	{
-		conf |= mode_bit;
-		MTPWrite(MTP_CONF, 1U, &conf);
-	}
-}
-
-// 进入休眠模式
-void AFE_Sleep(void)
-{
-	AFE_SetLowPowerBit(0x02U);
+	   SLEEP can stop the AFE responding after the command. */
+	if (!MTPRead(MTP_CONF, 1U, &conf)) return 0U;
+	conf |= 0x02U;
+	return MTPWrite(MTP_CONF, 1U, &conf);
 }
 
 // 进入IDLE模式

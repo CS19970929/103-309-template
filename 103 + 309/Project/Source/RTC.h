@@ -5,8 +5,6 @@
 
 
 #define RTC_BKP_DATA        0xA5A5
-#define LSE_START_TIMEOUT   ((uint16_t)0x5000) /*!< Time out for LSE start up */
-#define LSE_FREQUENT		32767
 #define TIME_ZOOM			(8*60*60)			//�����ʱ���ı���ʱ��
 
 #define	Leapyear(year)		((year) % 4 == 0)	//�������ᳬ��2100��û����
@@ -38,7 +36,6 @@ UINT8 RTC_IsStopWakeup(void);
 void RTC_ClearStopWakeup(void);
 UINT8 RTC_WKTimeConfig(void);
 void RTC_DisableStopWakeup(void);
-void RTC_RestoreRunInterrupts(void);
 UINT8 Init_RTC(void);
 
 #endif	/* RTC_H */

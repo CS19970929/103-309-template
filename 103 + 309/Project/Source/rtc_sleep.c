@@ -31,7 +31,7 @@ uint32_t LP_GetBlockReason(void)
 
     if (CheckChargeMa()) block|=LP_BLOCK_CHARGE;
     if (CheckDischargeMa()) block|=LP_BLOCK_DISCHARGE;
-    if (Sci_IsAnyPortBusy() || Can_IsBusy()) block|=LP_BLOCK_COMM;
+    if (Sci_IsAnyPortBusy()) block|=LP_BLOCK_COMM;
     if (CheckKeyActive()) block|=LP_BLOCK_KEY;
     if (u8FlashUpdateFlag) block|=LP_BLOCK_UPGRADE;
     if (g_stCellInfoReport.unMdlFault_Third.all ||
@@ -192,7 +192,9 @@ static bool rtc_sleep_prepare_rtc(void)
     g_stLowPowerRtcStatus.comm_wakeup=0U;
     SleepDeal_ResetKeyState(0U);
     g_stLowPowerRtcStatus.sleep = 0U;
+    g_irq_t = NO_IRQ;
     IOstatus_RTCMode();
+    LowPower_ClearWakeupPending();
     if (g_stLowPowerRtcStatus.mode == HICCUP_MODE)
     {
         InitWakeUp_RTCMode();
@@ -205,22 +207,17 @@ static bool rtc_sleep_prepare_rtc(void)
     /* STOP time must not count as ongoing RUN failure monitoring. */
     SystemRuntime_PausePersistentFailureTimers();
     (void)LowPowerSleep_SaveCoreState();
-    g_irq_t = NO_IRQ;
-    MCUO_DEBUG_LED1 = 1;
     return true;
 }
 
 static bool rtc_sleep_run_hiccup_cycle(void)
 {
-    // todo !!!!
     RTC_ClearStopWakeup();
     if (!RTC_WKTimeConfig()) return false; /* Restore RUN, never enter blind STOP. */
     sys_time.rtc_sec_cnt = RTC_GetCounter();
-    g_irq_t = NO_IRQ;
 
     RtcSleep_PortEnterStop();
 
-    MCUO_DEBUG_LED1 = 0;
     initAFE1_IIC();
 
     if (rtc_sleep_has_wakeup_exception()) {
@@ -235,9 +232,14 @@ static bool rtc_sleep_run_hiccup_cycle(void)
         g_irq_t==uart1_irq || g_irq_t==uart2_irq || g_irq_t==rs485_irq)
         return false;
 
+    if (g_irq_t==PA0_irq) {
+        if (GPIO_ReadInputDataBit(GPIO_CHG_IN, PIN_CHG_IN)==Bit_SET) return false;
+        g_irq_t=NO_IRQ;
+    }
+
     if (g_irq_t==soc_key) {
         if (SleepDeal_IsWakeupValid()) return false;
-        MCUO_DEBUG_LED1=1;
+        g_irq_t=NO_IRQ;
         return true;
     }
 
@@ -251,11 +253,11 @@ static bool rtc_sleep_run_hiccup_cycle(void)
              * ADC and normal business remain paused throughout the handoff. */
             LowPower_Request(DEEP_MODE);
             RtcSleep_PortAddRuntimeSeconds(g_stLowPowerRtcStatus.sleep);
+            g_stLowPowerRtcStatus.sleep=0U;
             low_power_log_and_commit_sleep(DEEP_MODE);
             return false;
         }
 
-        MCUO_DEBUG_LED1 = 1;
         return true;
     }
     else if (g_stLowPowerRtcStatus.mode == NORMAL_MODE && (RTC_IsStopWakeup() == 0U))
@@ -266,7 +268,6 @@ static bool rtc_sleep_run_hiccup_cycle(void)
         }
         else
         {
-            MCUO_DEBUG_LED1 = 1;
             return true;
         }
     }

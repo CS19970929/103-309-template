@@ -13,6 +13,9 @@
 #if (PROJECT_CFG_HOST_WRITE_ENABLE != 0) && (PROJECT_CFG_HOST_WRITE_ENABLE != 1)
 #error "Invalid PROJECT_CFG_HOST_WRITE_ENABLE"
 #endif
+#if (PROJECT_CFG_SYSCLK_USE_HSE != 0) && (PROJECT_CFG_SYSCLK_USE_HSE != 1)
+#error "Invalid APP system clock source"
+#endif
 #if (PROJECT_CFG_STORAGE_RESET_GENERATION < 0) || (PROJECT_CFG_STORAGE_RESET_GENERATION > 65534)
 #error "Invalid Flash full reset generation"
 #endif

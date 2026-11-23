@@ -116,9 +116,19 @@ void SleepDeal_Continue(UINT8 sleep_mode)
 	UINT16 boot_flag = s_sleep.undervoltage_handled ? FLASH_UNDERVOLTAGE_SLEEP_VALUE : FLASH_DEEP_SLEEP_VALUE;
 
 	SleepDeal_RecordSocSaveResult(LowPowerSleep_SaveResetState());
-	BootFlag_Write(boot_flag);
 	InitAFE1_Sleep(0);
-	AFE_Sleep();
+	if (!AFE_Sleep()) {
+		close_ctlc();
+		SystemError_SetActive(ERROR_AFE1, 1U);
+		SystemRuntime_PausePersistentFailureTimers();
+		g_stLowPowerRtcStatus.idle=0U;
+		g_stLowPowerRtcStatus.force=0U;
+		g_stLowPowerRtcStatus.vlow=0U;
+		LowPower_Request(NO_SLEEP);
+		return;
+	}
+	BootFlag_Write(boot_flag);
+	LogRecord_RequestSleep();
 	MCU_RESET();
 }
 
@@ -290,6 +300,7 @@ void SleepDeal_HandleBootSleepStartup(void)
 	case FLASH_DEEP_SLEEP_VALUE:
 	case FLASH_UNDERVOLTAGE_SLEEP_VALUE:
 		IOstatus_DeepMode();
+		LowPower_ClearWakeupPending();
 		InitWakeUp_DeepMode();
 		SleepDeal_ResetKeyState(0U);
 		// Sys_StandbyMode();		//??????IO???

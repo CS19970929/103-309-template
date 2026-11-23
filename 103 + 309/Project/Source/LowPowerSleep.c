@@ -6,7 +6,6 @@
 static UINT8 LowPowerSleep_SaveState(UINT8 save_soc)
 {
     UINT8 attempt, saved=1U;
-    Can_PrepareSleep();
     if (save_soc) {
         saved=0U;
         /* One immediate retry; never wait indefinitely before protective sleep. */

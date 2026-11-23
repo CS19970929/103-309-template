@@ -55,12 +55,17 @@ UINT8 RtcSleep_PortHasAfeWake(enum irqWakeup *source)
 
 void RtcSleep_PortCommitResetSleep(UINT8 sleep_mode)
 {
-    LogRecord_RequestSleep();
     SleepDeal_Continue(sleep_mode);
 }
 
 void RtcSleep_PortEnterStop(void)
 {
+    GPIO_InitTypeDef bus;
+
+    bus.GPIO_Pin = BOARD_IO_PIN(BOARD_IO_AFE_SCL) | BOARD_IO_PIN(BOARD_IO_AFE_SDA);
+    bus.GPIO_Mode = GPIO_Mode_AIN;
+    bus.GPIO_Speed = GPIO_Speed_2MHz;
+    GPIO_Init(BOARD_AFE_I2C_GPIO, &bus);
     Feed_IWatchDog;
     Sys_StopMode();
     Feed_IWatchDog;
@@ -92,7 +97,18 @@ void RtcSleep_PortAddRuntimeSeconds(UINT32 seconds)
 
 void cpu_frequency_conf(void)
 {
-    SystemInit();
+#if PROJECT_CFG_SYSCLK_USE_HSE
+    if (RCC_GetSYSCLKSource() != RCC_CFGR_SWS_HSE) {
+        UINT32 timeout = HSE_STARTUP_TIMEOUT;
+        RCC_HSEConfig(RCC_HSE_ON);
+        if (RCC_WaitForHSEStartUp() == SUCCESS) {
+            RCC_SYSCLKConfig(RCC_SYSCLKSource_HSE);
+            while (RCC_GetSYSCLKSource() != RCC_CFGR_SWS_HSE && timeout != 0U) --timeout;
+            if (RCC_GetSYSCLKSource() != RCC_CFGR_SWS_HSE)
+                RCC_SYSCLKConfig(RCC_SYSCLKSource_HSI);
+        }
+    }
+#endif
     SystemCoreClockUpdate();
     InitDelay();
 }
