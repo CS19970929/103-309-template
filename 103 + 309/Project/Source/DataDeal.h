@@ -201,6 +201,8 @@ UINT8 AFE_HasDataFault(void);
 void AFE_MonitorInvalidate(void);
 void AFE_MonitorResumeAfterStop(void);
 void AFE_RequestParameterApply(void);
+void AFE_ApplyPendingConfiguration(void);
+UINT16 AFE_GetParameterApplyStatus(void);
 void open_ctlc(void);
 void close_ctlc(void);
 

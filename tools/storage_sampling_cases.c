@@ -25,10 +25,8 @@ static UINT8 Fault_CanOpenCtl(void) { return 1U; }
 static UINT8 AFE_IsHealthy(void) { return 0U; }
 static void close_ctlc(void) { ++ctl_closed; }
 static void open_ctlc(void) { assert(!pf); }
-static void AFE_ApplyPendingConfiguration(UINT8 data_ok,UINT8 status_ok) {
-    assert(data_ok==(UINT8)(sample_result==0 && fault_valid && !pf && !comm_error));
-    assert(status_ok==(UINT8)fault_valid);
-}
+static int AFE_PARAM_WRITE_Flag;
+static void AFE_ApplyPendingConfiguration(void) {}
 static void AfeCell_InvalidatePairHistory(void) { ++history_invalidations; }
 static void DataLoad_CellVolt(void) { ++reported; }
 static void DataLoad_CellVoltMaxMinFind(void) {}

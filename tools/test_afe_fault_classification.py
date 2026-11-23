@@ -238,7 +238,7 @@ def main():
         "void AFE_MonitorInvalidate(", "void AFE_MonitorResumeAfterStop(",
         "UINT8 AFE_IsDataFresh(", "UINT8 AFE_IsHealthy(", "UINT8 AFE_HasDataFault(",
         "static void AFE_UpdateFault(", "static void AFE_MonitorUpdate(",
-        "static void AFE_ApplyPendingConfiguration(", "void App_AFEGet("))
+        "void AFE_ApplyPendingConfiguration(", "void App_AFEGet("))
     fault = (SOURCE / "Fault.c").read_text(encoding="utf-8").replace('#include "main.h"', "")
     # The same CTL variable is shared by real arbitration and App_AFEGet.
     app = APP_STUBS.replace("static UINT8 ctl,", "static UINT8")

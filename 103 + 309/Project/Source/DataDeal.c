@@ -718,9 +718,17 @@ void AFE_RequestParameterApply(void)
     AFE_PARAM_WRITE_Flag = 1;
     close_ctlc();
     AFE_MonitorInvalidate();
+    (void)Fault_ApplyMosPermits(0U, 0U);
 }
 
-static void AFE_ApplyPendingConfiguration(UINT8 data_ok, UINT8 status_ok)
+UINT16 AFE_GetParameterApplyStatus(void)
+{
+    if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) return 0U;
+    if (!AFE_PARAM_WRITE_Flag) return 2U;
+    return s_data.mon.config_attempts >= AFE_CONFIG_MAX_ATTEMPTS ? 3U : 1U;
+}
+
+void AFE_ApplyPendingConfiguration(void)
 {
     AFE_MONITOR_RUNTIME *mon = &s_data.mon;
     UINT32 now = SysTime_Get10msTickCount();
@@ -731,8 +739,7 @@ static void AFE_ApplyPendingConfiguration(UINT8 data_ok, UINT8 status_ok)
         mon->config_attempted = 0U;
         return;
     }
-    if (!data_ok || !status_ok ||
-        mon->config_attempts >= AFE_CONFIG_MAX_ATTEMPTS)
+    if (mon->config_attempts >= AFE_CONFIG_MAX_ATTEMPTS)
         return;
     if (mon->config_attempted &&
         (UINT32)(now - mon->config_attempt_tick) < AFE_CONFIG_RETRY_TICKS)
@@ -794,6 +801,8 @@ void App_AFEGet(void)
        They must never qualify SOC, reverse permits or UV recovery. */
     if (SystemError_IsActive(ERROR_STATUS_AFE1))
         data_ok = 0U;
+    if (AFE_PARAM_WRITE_Flag)
+        data_ok = 0U;
     Fault_UpdateCurrentProtection(data_ok);
     /* Apply the newly confirmed/cleared comm fault in the same cycle.
        Failed reads before confirmation retain the preceding report. */
@@ -817,5 +826,5 @@ void App_AFEGet(void)
     if (mos_ok && AFE_IsHealthy() && data_ok && status_ok &&
         !SH367309_Reg_Store.REG_BSTATUS1.bits.PF && Fault_CanOpenCtl())
         open_ctlc();
-    AFE_ApplyPendingConfiguration(data_ok, status_ok);
+    AFE_ApplyPendingConfiguration();
 }

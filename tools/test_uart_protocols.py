@@ -55,6 +55,8 @@ static void Sci_Deal_WrReg_0x06(struct RS485MSG *s) { ++writes; }
 static void Sci_Deal_WrRegs_0x10(struct RS485MSG *s) { ++writes; }
 static void fill(UINT8 *p,UINT8 value) { memset(p,value,SCI_TX_BUF_LEN); }
 static void Sci_ACK_0x03_ReadRegs_Data(struct RS485MSG *s,UINT8 *p) { fill(p,0xd0); }
+static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
+UINT16 StorageFlash_GetDiagnostics(void);
 static void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s,UINT8 *p) { fill(p,0x24); }
 static void Sci_ACK_0x03_RW_Data_OtherCanAdd(struct RS485MSG *s,UINT8 *p) { fill(p,0x23); }
 static void Sci_ACK_0x03_RW_Data_Other(struct RS485MSG *s,UINT8 *p) { fill(p,0x22); }
@@ -72,6 +74,7 @@ for sig in ['static void Sci_SetWrError(', 'static UINT8 Sci_RangeFits(', 'stati
             'UINT8 Sci_ModbusFeed(', 'UINT8 Sci_ModbusFrameValid(',
             'void Sci_ModbusProcessFrame(']:code+=func(sci,sig)
 code+=r'''
+UINT16 StorageFlash_GetDiagnostics(void) { return 0U; }
 UINT8 StorageFlash_ReadBatteryNumber(UINT8 *number) { memset(number,'0',11); return 1; }
 static int frame(struct RS485MSG *s, UINT8 slave,UINT8 function,UINT16 address,UINT16 value,int corrupt) {
  UINT8 p[8]; UINT16 crc; int i,complete=0;
@@ -160,6 +163,7 @@ static void Board_EnableIrq(const BoardIrqConfig *config) {
 '''
 combo=core[:cut]+fixtures+'\n'+core[cut:]
 combo=combo.replace(func(combo,'UINT8 StorageFlash_ReadBatteryNumber('),'')
+combo=combo.replace(func(combo,'UINT16 StorageFlash_GetDiagnostics('),'')
 combo=combo.replace('static void SleepDeal_RecordExternalComm(void) {}',
                     'static void SleepDeal_RecordExternalComm(void) { ++comm_activity; }')
 for name in ('struct SOC_CAL_ELEMENT_UPPER {','struct MDLCHGFAULT_BITS',

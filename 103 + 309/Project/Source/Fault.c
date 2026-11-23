@@ -188,7 +188,7 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
         return 0U;
     }
 
-    if (AFE_HasDataFault() || SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ||
+    if (AFE_PARAM_WRITE_Flag || AFE_HasDataFault() || SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ||
         SystemError_IsActive(ERROR_STATUS_EEPROM_COM))
     {
         close_ctlc();

@@ -13,7 +13,7 @@ volatile UINT8 u8FlashUpdateFlag = 0;
 static void Sci_SetWrError(struct RS485MSG *s, UINT8 error);
 static UINT8 Sci_RangeFits(UINT16 offset, UINT16 count, UINT16 total);
 enum SCI_READ_BLOCK { SCI_READ_REPORT, SCI_READ_LCD, SCI_READ_AFE,
-    SCI_READ_OTHER1, SCI_READ_OTHER, SCI_READ_PROTECT, SCI_READ_CALIB };
+    SCI_READ_OTHER1, SCI_READ_OTHER, SCI_READ_PROTECT, SCI_READ_CALIB, SCI_READ_STORAGE };
 struct SCI_READ_WINDOW {
     UINT16 base, words, buffer_offset;
     UINT8 block, selector;
@@ -30,6 +30,7 @@ static const struct SCI_READ_WINDOW s_read_windows[] = {
     {RS485_ADDR_BATTERY_NUMBER_READ, 11U, 4U, SCI_READ_LCD, 1U},
     {RS485_ADDR_RO_FA_RTC, Record_len*7U, 1U, SCI_READ_LCD, 1U},
     {RS485_ADDR_RO_LCD, 5U, 0U, SCI_READ_LCD, 1U},
+    {0x2420U, 2U, 0U, SCI_READ_STORAGE, 0U},
     {RS485_ADDR_RW_AFE_PARAMETER, AFE_PARAMETES_TOTAL_LENGTH, 0U, SCI_READ_AFE, 0U},
     {RS485_ADDR_RW_OTHER_CANADD, E2P_PARA_NUM_OTHER_ELEMENT1, 0U, SCI_READ_OTHER1, 0U},
     {RS485_ADDR_RW_OTHER, SOC_TABLE_SIZE+32U+E2P_PARA_NUM_RTC, 0U, SCI_READ_OTHER, 0U},
@@ -324,19 +325,8 @@ static void Sci_ApplyProtectSideEffects(UINT16 offset, UINT16 count)
         Fault_ResetMosConfirmation();
 }
 
-static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count)
+static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count, UINT8 afe_changed)
 {
-
-	if (Sci_RangeOverlaps(offset, count, 0, 8))
-	{
-		AFE_PARAM_WRITE_Flag = 1;
-	}
-
-	if (Sci_RangeOverlaps(offset, count, 8, 8) ||
-		Sci_RangeOverlaps(offset, count, 28, 4))
-	{
-		AFE_PARAM_WRITE_Flag = 1;
-	}
 
     if (Sci_RangeOverlaps(offset, count, 24, 2))
         SOC_ApplyParameters(Sci_RangeOverlaps(offset, count, 25, 1));
@@ -345,13 +335,14 @@ static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count)
         SOC_ResetVoltageCalibration();
     }
 
-	if (Sci_RangeOverlaps(offset, count, 28, 4))
+	if (afe_changed)
 	{
 		SeriesNum = (UINT8)OtherElement.u16Sys_SeriesNum;
 		if (OtherElement.u16Sys_CS_Res != 0)
 		{
 			g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000) / OtherElement.u16Sys_CS_Res;
 		}
+        AFE_RequestParameterApply();
 	}
 }
 
@@ -721,6 +712,12 @@ static void Sci_LoadReadData(struct RS485MSG *s)
     case SCI_READ_OTHER: Sci_ACK_0x03_RW_Data_Other(s,g_u8SCITxBuff); break;
     case SCI_READ_PROTECT: Sci_ACK_0x03_RW_Data_Pro(s,g_u8SCITxBuff); break;
     case SCI_READ_CALIB: Sci_ACK_0x03_RW_Data_Cali(s,g_u8SCITxBuff); break;
+    case SCI_READ_STORAGE: {
+        UINT16 index = 0U;
+        Sci_PutWordBE(g_u8SCITxBuff,&index,AFE_GetParameterApplyStatus());
+        Sci_PutWordBE(g_u8SCITxBuff,&index,StorageFlash_GetDiagnostics());
+        break;
+    }
     }
 }
 
@@ -1126,6 +1123,7 @@ void Sci_WrRegs_0x10_Protect(UINT16 u16Channel, struct RS485MSG *s)
 	UINT16 offset;
 	UINT16 u16WrRegNum;
 	UINT16 snapshot[E2P_PARA_NUM_PROTECT];
+    UINT16 i;
 	const struct PRT_E2ROM_PARAS protect_min = E2P_PROTECT_MIN_PRT;
 	const struct PRT_E2ROM_PARAS protect_max = E2P_PROTECT_MAX_PRT;
 	UINT16 *base = &PRT_E2ROMParas.u16VcellOvp_First;
@@ -1149,8 +1147,16 @@ void Sci_WrRegs_0x10_Protect(UINT16 u16Channel, struct RS485MSG *s)
 		return;
 	}
 
-	Sci_CopyWords(snapshot, base, E2P_PARA_NUM_PROTECT);
-	Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
+    for (i=offset; i<offset+u16WrRegNum; ++i) {
+        if ((i<52U || i>54U) && Sci_GetWrValue(s,(UINT16)(i-offset))!=base[i]) {
+            Sci_SetWrError(s,RS485_ERROR_DATA_INVALID);
+            return;
+        }
+    }
+
+    Sci_CopyWords(snapshot, base, E2P_PARA_NUM_PROTECT);
+    Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
+    if (memcmp(snapshot,base,sizeof(snapshot))==0) return;
     if (Sci_RangeOverlaps(offset, u16WrRegNum,
         RS485_CMD_ADDR_TMOS_OTP_FIRST - RS485_CMD_ADDR_VCELL_OVP_FIRST, 5U) &&
         !Fault_MosParametersValid(&PRT_E2ROMParas))
@@ -1163,7 +1169,6 @@ void Sci_WrRegs_0x10_Protect(UINT16 u16Channel, struct RS485MSG *s)
 	if (!StorageFlash_SaveParameters(0U))
 	{
 		Sci_CopyWords(base, snapshot, E2P_PARA_NUM_PROTECT);
-		Sci_ApplyProtectSideEffects(offset, u16WrRegNum);
 		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
 		return;
 	}
@@ -1187,6 +1192,8 @@ void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
 	UINT16 offset;
 	UINT16 u16WrRegNum;
 	UINT16 snapshot[E2P_PARA_NUM_OTHER_ELEMENT1];
+    UINT16 i;
+    UINT8 afe_changed;
 	const struct OTHER_ELEMENT other_min = OtherElement_min;
 	const struct OTHER_ELEMENT other_max = OtherElement_max;
 	UINT16 *base = &OtherElement.u16Balance_OpenVoltage;
@@ -1210,8 +1217,25 @@ void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
 		return;
 	}
 
-	Sci_CopyWords(snapshot, base, E2P_PARA_NUM_OTHER_ELEMENT1);
-	Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
+    for (i=offset; i<offset+u16WrRegNum; ++i) {
+        if ((i<17U || (i>19U && i<24U) || i>30U) &&
+            Sci_GetWrValue(s,(UINT16)(i-offset))!=base[i]) {
+            Sci_SetWrError(s,RS485_ERROR_DATA_INVALID);
+            return;
+        }
+    }
+
+    Sci_CopyWords(snapshot, base, E2P_PARA_NUM_OTHER_ELEMENT1);
+    Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
+    afe_changed = (UINT8)(memcmp(base+28U,snapshot+28U,3U*sizeof(UINT16))!=0);
+    if (afe_changed && (AFE_GetParameterApplyStatus()==1U ||
+        !AFE_PreflightSettings(base[28],base[29],base[30]))) {
+        Sci_CopyWords(base,snapshot,E2P_PARA_NUM_OTHER_ELEMENT1);
+        Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
+        return;
+    }
+    if (!Sci_RangeOverlaps(offset,u16WrRegNum,25U,1U) &&
+        memcmp(snapshot,base,sizeof(snapshot))==0) return;
 
 	if (!StorageFlash_SaveParameters(Sci_RangeOverlaps(offset, u16WrRegNum, 25U, 1U)))
 	{
@@ -1220,7 +1244,7 @@ void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
 		return;
 	}
 
-	Sci_ApplyOtherElementSideEffects(offset, u16WrRegNum);
+	Sci_ApplyOtherElementSideEffects(offset, u16WrRegNum, afe_changed);
 }
 
 void Sci_WrRegs_0x10_FlashConnect(struct RS485MSG *s)
@@ -1383,7 +1407,8 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 			Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
 			return;
 		}
-		Sci_ApplyOtherElementSideEffects(0, E2P_PARA_NUM_OTHER_ELEMENT1);
+		Sci_ApplyOtherElementSideEffects(0, E2P_PARA_NUM_OTHER_ELEMENT1,
+            (UINT8)(memcmp(base+28U,snapshot+28U,3U*sizeof(UINT16))!=0));
 	}
 	else
 	{

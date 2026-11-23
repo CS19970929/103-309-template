@@ -234,6 +234,9 @@ void Sci_WrReg_0x06_Reset_AFE_Parameters(struct RS485MSG *s);
 UINT8 EEPROM_ResetData_AFE_ParametersToDefault(void);
 
 
+UINT8 AFE_ValidateSettings(const UINT16 values[AFE_PARAMETES_TOTAL_LENGTH],
+                           UINT16 series, UINT16 shunt, UINT16 parallel);
+UINT8 AFE_PreflightSettings(UINT16 series, UINT16 shunt, UINT16 parallel);
 extern int AFE_PARAM_WRITE_Flag;
 
 #endif

@@ -182,7 +182,8 @@ static void test_communication_settings(void)
     request(&s_port1,mb,21); quiet(&s_port1);
     assert(transmit(&s_port1,b)==5 && b[1]==0x90); cut_after=-1;
     assert(StorageFlash_ReadBatteryNumber(number) && !memcmp(number,"BAT12345678",11));
-    assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert(!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert(StorageFlash_GetDiagnostics() & STORAGE_ERROR_CONFIG);
     Storage_RecordResult(STORAGE_ERROR_CONFIG,1U); /* Reboot validated the old copy. */
     mb[7]=0x80; i=Sci_CRC16RTU(mb,19); mb[19]=(UINT8)i; mb[20]=(UINT8)(i>>8);
     request(&s_port1,mb,21); quiet(&s_port1);
@@ -200,7 +201,8 @@ static void test_communication_settings(void)
     request(&s_port1,mb,8); quiet(&s_port1);
     assert(transmit(&s_port1,b)==5 && !s_baud_change_pending && s_port1.baud==9600);
     cut_after=-1;
-    assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert(!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert(StorageFlash_GetDiagnostics() & STORAGE_ERROR_CONFIG);
     Storage_RecordResult(STORAGE_ERROR_CONFIG,1U);
     for(mode=2;mode<=4;++mode) {
         UINT16 target=(mode==4) ? 1 : mode;
@@ -287,7 +289,8 @@ static void test_serial_number(void)
         request(port,mb,sizeof(mb)); quiet(port);
         assert(transmit(port,b)==5 && b[1]==0x90 && b[2]==RS485_ERROR_CMD_INVALID); cut_after=-1;
         assert(!memcmp(ProductionInfor.BMS_SerialNumber,previous,32U));
-        assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+        assert(!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+        assert(StorageFlash_GetDiagnostics() & STORAGE_ERROR_CONFIG);
         Storage_RecordResult(STORAGE_ERROR_CONFIG,1U);
         InitProID(); check_customer_serial(port,previous);
         before=mutations; mb[40]^=1U;

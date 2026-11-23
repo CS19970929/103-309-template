@@ -271,7 +271,7 @@ int main(void) {
         else g_stCellInfoReport.u16Ichg=10;
         Fault_UpdateCurrentProtection(1);
         AFE_PARAM_WRITE_Flag=1;
-        assert(!Fault_ApplyMosPermits(1,1) && ((hardware_conf>>4)&3)==(3U^n));
+        assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0U);
         AFE_PARAM_WRITE_Flag=0; fail_write=1;
         assert(!Fault_ApplyMosPermits(1,1) && s_host_mos_off==n);
         fail_write=0;
@@ -563,8 +563,7 @@ int main(void) {
         if(index) assert(s_sh_afe_ocd1t[index-1]<value);
     }
     AFE_Parameters_RS485_Struction.u16IdsgOcp_Filter_Second.curValue=6554;
-    assert(Refresh_Parameters());
-    assert(AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1T==15); /* No 16-bit wrap to 4 ms. */
+    assert(!Refresh_Parameters()); /* Reject a value beyond the last hardware time bin. */
     previous=AFE_ROM_PARAMETERS_Struction; tr_fail=1;
     assert(!Refresh_Parameters() && memcmp(&previous,&AFE_ROM_PARAMETERS_Struction,26)==0);
     tr_fail=0; OtherElement.u16Sys_CS_Res=0; assert(!Refresh_Parameters());
@@ -597,7 +596,7 @@ int main(void) {
     assert(AFE_PARAM_WRITE_Flag && ctl==0 && resets==0);
     rom_read_fail=0; heat_latched=1;
     assert(SH367309_UpdataAfeConfig());
-    assert(!AFE_PARAM_WRITE_Flag && ctl==0 && startup_calls==1 && permits==0);
+    assert(!AFE_PARAM_WRITE_Flag && ctl==0 && startup_calls==0 && permits==0);
     reset_afe(); ready_fail=1; InitAFE1(); assert(ctl==0);
     reset_afe(); permit_fail=1; InitAFE1(); assert(ctl==0);
     reset_afe(); heat_latched=1; InitAFE1(); assert(ctl==0);
@@ -740,6 +739,7 @@ def main():
     ntc = (SOURCE / 'SH367309_Func.c').read_text(encoding='utf-8')
     ntc = ntc[ntc.index('const UINT16 iSheldTemp_10K_NTC'):ntc.index('// 前26个')]
     startup = function((SOURCE / 'I2C_AFE1.c').read_text(encoding='utf-8'), 'void InitAFE1(void)')
+    startup = startup.replace('AFE_ApplyPendingConfiguration()', 'SH367309_UpdataAfeConfig()')
     app = function((SOURCE / 'SH367309_Func.c').read_text(encoding='utf-8'), 'UINT8 App_SH367309(void)')
     permit_stub = '''UINT8 MosStartup_ApplyInitialState(void) {
         ++startup_calls; if(permit_fail || AFE_PARAM_WRITE_Flag) return 0;
@@ -747,6 +747,7 @@ def main():
     }\n'''
     run_c('afe', ADC_STUBS + AFE_STUBS + afe_header +
           'UINT8 MosStartup_ApplyInitialState(void);\n' + ntc + afe_prefix +
+          'static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }\n' +
           'static void AFE_RequestParameterApply(void) { ++parameter_apply_requests; AFE_PARAM_WRITE_Flag=1; ctl=0; }\n' +
           afe_source +
           permit_stub + startup + app + AFE_TESTS, output, env, compiler)
