@@ -62,6 +62,7 @@ static GPIO_TypeDef gpio_a, gpio_b;
 #define ERROR_RESERVED_21 6
 #define ERROR_EEPROM_STORE 7
 #define ERROR_STATUS_EEPROM_STORE 8
+#define ERROR_STATUS_EEPROM_COM 9
 static UINT8 test_error_state[8];
 static void SystemError_SetActive(int code, UINT8 active) {
     if(code==ERROR_AFE1 || code==ERROR_TEMP_BREAK || code==ERROR_RESERVED_21 || code==ERROR_EEPROM_STORE)

@@ -231,7 +231,6 @@ void Fault_ChangeToMCU(void)
 
 static UINT8 App_SH367309_Monitor(void)
 {
-	static UINT8 su8_EEPR_WR_Flag = 0;
 	if (MTPRead(MTP_BALANCEH, 5, &SH367309_Reg_Store.u8_MTP_BALANCEH))
 	{
 		SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
@@ -243,25 +242,8 @@ static UINT8 App_SH367309_Monitor(void)
 		// SH367309_Reg_Store.REG_BSTATUS1.bits.WDT;
 		// SH367309_Reg_Store.REG_BSTATUS3.bits.L0V;
 		// SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR;
-		switch (su8_EEPR_WR_Flag)
-		{
-		case 0:
-			if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
-			{
-				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-				su8_EEPR_WR_Flag = 1;
-			}
-			break;
-		case 1:
-			// 负载断开(DSGD管教电平低于VDSGD)，持续时间超过负载释放延时tD1，现在设置为2s
-			if (!SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
-			{
-				su8_EEPR_WR_Flag = 0;
-			}
-			break;
-		default:
-			break;
-		}
+        SystemError_SetActive(ERROR_EEPROM_COM, SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR);
+        if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR) close_ctlc();
 
 		if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
 		{

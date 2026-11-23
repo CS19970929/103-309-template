@@ -62,6 +62,7 @@ static UINT8 SystemError_IsActive(int code) {
     if(code==ERROR_STATUS_TEMP_BREAK) return (UINT8)fake_sensor_fault;
     return 0U;
 }
+static void StorageFlash_ReportSocFailure(void) { ++storage_errors; }
 static UINT8 AFE_IsHealthy(void) { return (UINT8)fake_afe_healthy; }
 static UINT8 AFE_IsDataFresh(void) { return (UINT8)fake_afe_fresh; }
 static void AFE_MonitorResumeAfterStop(void) { ++afe_resume_calls; }

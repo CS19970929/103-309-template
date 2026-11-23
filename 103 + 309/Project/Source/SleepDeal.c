@@ -209,7 +209,7 @@ static void SleepDeal_RestoreSocSaveFailure(void)
     BootFlag_EnableAccess();
     if (BKP_ReadBackupRegister(SOC_SAVE_BKP_FLAG_REG)==SOC_SAVE_FAILED_VALUE &&
         BKP_ReadBackupRegister(SOC_SAVE_BKP_INV_REG)==(UINT16)(~SOC_SAVE_FAILED_VALUE))
-        System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+        StorageFlash_ReportSocFailure();
 }
 
 void BootFlag_Write(UINT16 flag)

@@ -79,8 +79,16 @@ static void Storage_RecordResult(UINT8 domain, UINT8 success)
 {
     if (success) s_storage_error_domains &= (UINT8)~domain;
     else s_storage_error_domains |= domain;
-    SystemError_SetActive(ERROR_EEPROM_STORE,
-                          (UINT8)(s_storage_error_domains != 0U));
+}
+
+UINT16 StorageFlash_GetDiagnostics(void)
+{
+    return s_storage_error_domains;
+}
+
+void StorageFlash_ReportSocFailure(void)
+{
+    Storage_RecordResult(STORAGE_ERROR_SOC, 0U);
 }
 
 static FLASH_Status FlashErasePageVerified(uint32_t page_addr)
@@ -345,6 +353,8 @@ static UINT8 Storage_SaveConfig(const STORAGE_FLASH_CONFIG_DATA *data)
     result=Storage_WriteConfigPage(target,sequence,data);
 
     Storage_RecordResult(STORAGE_ERROR_CONFIG, result);
+    if (!result && !Storage_SelectConfig())
+        SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
     return result;
 }
 
@@ -1218,10 +1228,12 @@ UINT8 StorageFlash_InitParameters(void)
         if (!Storage_SaveConfig(&config)) goto failed;
     } else if (!Storage_UpdateModules(&config)) goto failed;
     Storage_ApplyConfig(&config);
+    SystemError_SetActive(ERROR_EEPROM_STORE, 0U);
     Storage_RecordResult(STORAGE_ERROR_CONFIG, 1U);
     ReadEEPROM_EventRecord_Parameters();
     return 1U;
 failed:
+    SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
     Storage_RecordResult(STORAGE_ERROR_CONFIG, 0U);
     return 0U;
 }
@@ -1283,7 +1295,10 @@ void App_FlashUpdate(void)
 			(void)SH367309_DriverMos_Ctrl(GPIO_CHG, 0);
 			(void)SH367309_DriverMos_Ctrl(GPIO_DSG, 0);
 		}
-		__delay_ms(10);
+        Feed_IWatchDog;
+        if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) (void)SOC_SaveSnapshot();
+        StorageFlash_FlushStatistics();
+        __delay_ms(10);
 		u8FlashUpdateFlag = 0;
 		__disable_fault_irq();
 		MCU_RESET();

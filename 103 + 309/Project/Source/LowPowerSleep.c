@@ -13,7 +13,7 @@ static UINT8 LowPowerSleep_SaveState(UINT8 save_soc)
             Feed_IWatchDog;
             if (SOC_SaveSnapshot()) { saved=1U; break; }
         }
-        if (!saved) System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+        if (!saved) StorageFlash_ReportSocFailure();
     }
     StorageFlash_FlushStatistics();
     return saved;

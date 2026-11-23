@@ -63,6 +63,8 @@ typedef struct
 #define FLASH_STATS_A                   ((UINT32)0x0801F800U)
 #define FLASH_STATS_B                   ((UINT32)0x0801FC00U)
 
+UINT16 StorageFlash_GetDiagnostics(void);
+void StorageFlash_ReportSocFailure(void);
 UINT8 StorageFlash_InitParameters(void);
 UINT8 StorageFlash_SaveParameters(UINT8 cycle_count_written);
 UINT16 StorageFlash_GetBaudMode(void);

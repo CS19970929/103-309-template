@@ -88,11 +88,21 @@ static void test_storage_runtime(const UINT8 *backup)
 
     cut_after=mutations;
     assert(!StorageFlash_SetBaudMode(3U));
+    assert(!StorageFlash_AppendLog(7U,8U));
+    StorageFlash_UpdateFaultStatistics(1U);
+    StorageFlash_ReportSocFailure();
+    assert(!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert((StorageFlash_GetDiagnostics() & 15U)==15U);
+    Runtime_RunOnce();
+    assert(s_runtime_mode==RUNTIME_RUN && samples==2U && !mos_closes);
     cut_after=-1;
+
+    /* Only losing the trusted core configuration may force this mode. */
+    SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
     tick=UINT32_MAX-100U;
     Runtime_RunOnce();
     assert(s_runtime_mode==RUNTIME_STORAGE_FAULT_IN_RUN && mos_closes==1U);
-    assert(samples==1U && uart_polls==3U && iap_polls==3U);
+    assert(samples==2U && uart_polls==4U && iap_polls==4U);
     tick+=29999U;
     Runtime_RunOnce();
     assert(!deep_entries);
