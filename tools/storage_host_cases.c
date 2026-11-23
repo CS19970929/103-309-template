@@ -10,6 +10,7 @@ typedef uint8_t UINT8; typedef uint16_t UINT16; typedef uint32_t UINT32;
 typedef int8_t INT8; typedef int16_t INT16; typedef int32_t INT32;
 typedef enum { FLASH_COMPLETE, FLASH_ERROR_PG } FLASH_Status;
 #define STM32F10X_MD
+#define Feed_IWatchDog ((void)0)
 #define FLASH_FLAG_EOP 1
 #define FLASH_FLAG_PGERR 2
 #define FLASH_FLAG_WRPRTERR 4
@@ -134,7 +135,23 @@ static void test_log(void) {
     assert(!s_log_record.eventLatch[CHG_OTP] && seconds==100);
     cut_after=-1; LogEvent_Record(1,CHG_OTP,&seconds);
     assert(s_log_record.eventLatch[CHG_OTP] && seconds==0);
-    puts("PASS log: 6-byte appends, 402-event wrap/reboot, all rotation cut points, 200 torn writes, atomic clear, retry, unchanged 200-byte host view");
+    {
+        const UINT32 page=Storage_LogLatestPage();
+        UINT32 offset;
+        UINT16 *crc=0;
+        for (offset=STORAGE_LOG_START; offset+sizeof(STORAGE_LOG_ENTRY)<=FLASH_STORAGE_PAGE_SIZE;
+             offset+=sizeof(STORAGE_LOG_ENTRY)) {
+            STORAGE_LOG_ENTRY *entry=(STORAGE_LOG_ENTRY *)(uintptr_t)(page+offset);
+            if (entry->commit==STORAGE_RECORD_COMMIT) crc=&entry->crc;
+        }
+        assert(crc); *crc^=1U;
+        mutations=0; ReadEEPROM_EventRecord_Parameters();
+        assert(!mutations && !StorageFlash_IsLogReadable());
+        assert(!StorageFlash_AppendLog(CHG_OTP,1U) && !mutations);
+        assert(EEPROM_ResetData_EventRecord_ToDefault() && StorageFlash_IsLogReadable());
+        ReadEEPROM_EventRecord_Parameters(); assert(!s_log_record.point);
+    }
+    puts("PASS log: 6-byte appends, 402-event wrap/reboot, all rotation cut points, 200 torn writes, atomic clear, retry, corrupted append isolated, unchanged 200-byte host view");
 }
 static void test_statistics(void) {
     UINT32 counts[11],old_count,new_count;
@@ -210,9 +227,11 @@ static void test_statistics(void) {
     tick=UINT32_MAX-10; mutations=0; cut_after=0;
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1);
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1);
-    assert(s_statistics.dirty); assert(StorageFlash_ReadStatistics(counts)); new_count=counts[0];
-    cut_after=-1; mutations=0; tick+=99; StorageFlash_StatisticsTask(); assert(!mutations);
-    ++tick; StorageFlash_StatisticsTask(); assert(!s_statistics.dirty);
+    assert(s_statistics.dirty && !StorageFlash_ReadStatistics(counts));
+    new_count=s_statistics.data.count[0];
+    cut_after=-1; mutations=0;
+    StorageFlash_FlushStatistics(); assert(!s_statistics.dirty);
+    assert(StorageFlash_ReadStatistics(counts) && counts[0]==new_count);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==new_count);
     save_flash(); mutations=0; assert(StorageFlash_ClearFaultStatistics()); writes=mutations;
@@ -240,7 +259,7 @@ static void test_statistics(void) {
     *(UINT16 *)(page+sizeof(STORAGE_RECORD)+sizeof(STORAGE_STATS_DATA)+4)^=1;
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
     assert(!StorageFlash_ReadStatistics(counts) && !StorageFlash_ClearFaultStatistics());
-    puts("PASS statistics: 32-bit lifetime, 11 fields, deduplicated edges/reboots, STOP versus watchdog, rotation cuts, clear cuts, bounded retry/wrap, saturation, reset/log isolation, corruption rejection");
+    puts("PASS statistics: 32-bit lifetime, 11 fields, deduplicated edges/reboots, STOP versus watchdog, rotation cuts, clear cuts, checkpoint-only recovery, saturation, reset/log isolation, corruption rejection");
 }
 static void test_config(void)
 {
@@ -311,6 +330,16 @@ static void test_config(void)
     assert(!Storage_Erase(0x08004800U) && !Storage_Erase(0x0801C000U));
     assert(!Storage_AddressValid(FLASH_CONFIG_B-2U,4U));
     for(i=0;i<8192;i++) assert(((const UINT8 *)0x0801C000U)[i]==0xB7U);
+    {
+        CONFIG_DATA trusted;
+        UINT32 active=s_config_address, previous_page=active==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
+        assert(Storage_LoadConfig(&trusted));
+        *(UINT8 *)(active+sizeof(STORAGE_RECORD))^=1U;
+        assert(Storage_LoadConfig(&actual) && !memcmp(&actual,&trusted,sizeof(actual)));
+        assert(Storage_ConfigPageValid(previous_page));
+        assert(StorageFlash_SetBaudMode(3U) && s_config_address==active);
+        assert(Storage_ConfigPageValid(previous_page));
+    }
     printf("PASS config: %d cut points, torn first write, validated fallback, no-op, revision rejection, explicit config-only reset\n",writes+1);
 }
 

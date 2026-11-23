@@ -58,12 +58,12 @@ UINT8 StorageFlash_ReadBatteryNumber(UINT8 number[BATTERY_NUMBER_LENGTH]);
 UINT8 StorageFlash_WriteBatteryNumber(const UINT8 number[BATTERY_NUMBER_LENGTH]);
 UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta);
 UINT8 StorageFlash_ClearLog(void);
+UINT8 StorageFlash_IsLogReadable(void);
 #define FLASH_STATISTICS_COUNT 11U
 void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag);
 void StorageFlash_UpdateFaultStatistics(UINT16 active_faults);
 UINT8 StorageFlash_ReadStatistics(UINT32 counts[FLASH_STATISTICS_COUNT]);
 UINT8 StorageFlash_ClearFaultStatistics(void);
-void StorageFlash_StatisticsTask(void);
 void StorageFlash_FlushStatistics(void);
 
 #define APP_RESTART_IAP 1U

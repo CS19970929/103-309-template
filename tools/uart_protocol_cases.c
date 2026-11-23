@@ -398,7 +398,17 @@ static void test_storage_fault_service(void)
     assert(!u8FlashUpdateFlag);
     comm_tool_service_enter_iap_delay();
     assert(u8FlashUpdateFlag);
-    puts("PASS storage fault service: UART/CAN diagnostics, blocked writes, both IAP ACK and reset schedules");
+    u8FlashUpdateFlag=0U;
+    modbus_request(rtu,0U,6U,0x1004U,1U);
+    request(&s_port1,rtu,8U); quiet(&s_port1);
+    assert(!s_port1.tx_length && !StorageFlash_ConfigRestartPending());
+    modbus_request(rtu,1U,6U,0x1004U,1U);
+    request(&s_port1,rtu,8U); quiet(&s_port1);
+    assert(StorageFlash_ConfigRestartPending() && !u8FlashUpdateFlag && iap_requests==2U);
+    assert(transmit(&s_port1,reply)==8U && u8FlashUpdateFlag==APP_RESTART_CONFIG);
+    u8FlashUpdateFlag=0U;
+    assert(StorageFlash_InitParameters());
+    puts("PASS storage fault service: UART/CAN diagnostics, IAP and unicast config restart after its own TC");
 }
 
 int main(void)

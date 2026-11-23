@@ -8,6 +8,7 @@ typedef struct LOG_RECORD_RUNTIME_TAG
 	UINT8 records[EVENT_RECORD_LENGTH][2];
 	LOG_RECORD_FLAG flags;
 	UINT32 uptimeSeconds;
+    UINT32 retryEvents;
 	UINT32 lastSaveSeconds[EVENT_NUM];
 	UINT8 lastSaveValid[EVENT_NUM];
 	UINT8 eventLatch[EVENT_NUM];
@@ -57,21 +58,6 @@ static void LogRecord_MarkEventSaved(LogEventArray event)
 	}
 }
 
-static UINT8 LogRecord_IsEntryValid(UINT8 event, UINT8 delta)
-{
-	if (event > EVENT_NUM)
-	{
-		return 0;
-	}
-
-	if (delta > 171)
-	{
-		return 0;
-	}
-
-	return 1;
-}
-
 void LogRecord_RequestStartup(void)
 {
 	s_log_record.flags.bits.Log_StartUp = 1U;
@@ -107,6 +93,7 @@ static UINT8 LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
 {
 	UINT32 elapsed=*Time_S_Cnt;
 	UINT8 delta;
+    UINT32 event_bit;
 	if (event>=EVENT_NUM) return 0U;
 	if (!LogRecord_CanSaveEvent(event))
 	{
@@ -114,7 +101,17 @@ static UINT8 LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
 	}
 	delta=LogTime_Map(&elapsed);
 	if (event==BMS_START_UP) delta=0U;
-	if (!StorageFlash_AppendLog((UINT8)event,delta)) return 0U;
+    event_bit=1UL<<(UINT8)event;
+    if (!StorageFlash_AppendLog((UINT8)event,delta)) {
+        if (event==BMS_SLEEP) return 0U;
+        if (s_log_record.retryEvents & event_bit) {
+            s_log_record.retryEvents &= ~event_bit;
+            return 1U; /* Consume the event after its one retry. */
+        }
+        s_log_record.retryEvents |= event_bit;
+        return 0U;
+    }
+    s_log_record.retryEvents &= ~event_bit;
 
 	if (s_log_record.point >= EVENT_RECORD_LENGTH)
 	{
@@ -159,6 +156,7 @@ void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
 			{
 				if (LogEvent_EEPROM(event, Time_S_Cnt)) s_log_record.eventLatch[event] = 1;
 			}
+            else s_log_record.retryEvents &= ~(1UL<<(UINT8)event);
 			break;
 
 		case 1:
@@ -262,42 +260,18 @@ UINT8 EEPROM_ResetData_EventRecord_ToDefault(void)
 		s_log_record.records[i][1] = 0;
 	}
 	s_log_record.point = 0;
+    s_log_record.retryEvents=0U;
 
 	return 1U;
 }
 
 void ReadEEPROM_EventRecord_Parameters(void)
 {
-	UINT8 i;
-	UINT8 point = 0;
-	UINT8 invalid = 0;
-
-	if (!StorageFlash_LoadLogData(&point, s_log_record.records))
-	{
-		invalid = 1;
-	}
-	else if (point > EVENT_RECORD_LENGTH)
-	{
-		invalid = 1;
-	}
-	else
-	{
-		for (i = 0; i < EVENT_RECORD_LENGTH; ++i)
-		{
-			if (!LogRecord_IsEntryValid(s_log_record.records[i][0], s_log_record.records[i][1]))
-			{
-				invalid = 1;
-				break;
-			}
-		}
-	}
-
-	if (invalid)
-	{
-		System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-		EEPROM_ResetData_EventRecord_ToDefault();
-		return;
-	}
-
-	s_log_record.point = point;
+    UINT8 point;
+    if (StorageFlash_LoadLogData(&point,s_log_record.records))
+        s_log_record.point=point;
+    else {
+        s_log_record.point=0U;
+        memset(s_log_record.records,0,sizeof(s_log_record.records));
+    }
 }

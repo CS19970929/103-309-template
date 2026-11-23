@@ -36,7 +36,6 @@ static void App_LogRecord(void) {}
 static void LowPower_Request(int mode) { g_stLowPowerRtcStatus.mode=(UINT8)mode; }
 static UINT8 Sci_IsAnyPortBusy(void) { return uart_busy; }
 static void rtc_sleep(void) { if (g_stLowPowerRtcStatus.mode==DEEP_MODE) ++deep_entries; }
-#define Feed_IWatchDog ((void)0)
 
 void SystemRuntime_CaptureFaultSnapshot(void) {}
 void InitSystemMonitorData_EEPROM(void) {}

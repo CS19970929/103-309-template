@@ -508,7 +508,8 @@ void Sci_ACK_0x03_ReadRegs_LCD(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 			break;
 
 		case 8:
-			Sci_ACK_0x03_ReadRegs_EventRecord(t_u8BuffTemp);
+            if (StorageFlash_IsLogReadable()) Sci_ACK_0x03_ReadRegs_EventRecord(t_u8BuffTemp);
+            else Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
 			break;
 
 		default:

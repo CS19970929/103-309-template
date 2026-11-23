@@ -73,6 +73,7 @@ static UINT8 System_ERROR_UserCallback(int command) {
     return (UINT8)!afe_status_ok;
 }
 static void SOC_RequestSetOnce(UINT8 value) { assert(value==0); soc_now=value; ++zero_calls; }
+static UINT8 SOC_SaveSnapshot(void) { ++sleep_save_calls; return sleep_save_ok; }
 static void SOC_NotifyOverdischarge(void) { ++soc_empty_targets; soc_now=0; }
 static UINT8 SOC_CellVoltagesValid(void) { return (UINT8)(fake_afe_fresh && fake_uv_cells_valid); }
 static UINT8 SOC_HasPendingFull(void) { return (UINT8)fake_full_pending; }

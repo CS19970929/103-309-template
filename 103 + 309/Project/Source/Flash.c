@@ -24,6 +24,7 @@ typedef struct { UINT32 magic, magic_inv, request, request_inv, crc; } APP_UPGRA
 #define STORAGE_ERROR_STATS 8U
 static UINT8 s_storage_error_domains;
 static UINT32 s_config_address;
+static CONFIG_DATA s_config_current;
 static UINT8 s_config_restart_pending;
 static void Storage_RecordResult(UINT8 domain, UINT8 success)
 {
@@ -189,6 +190,7 @@ static UINT8 Storage_Erase(UINT32 address)
         address<FLASH_STORAGE_BEGIN || address>FLASH_STORAGE_END-FLASH_STORAGE_PAGE_SIZE ||
         (address & (FLASH_STORAGE_PAGE_SIZE-1U))!=0U)
         return 0U;
+    Feed_IWatchDog;
     FLASH_Unlock();
     FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
     result=FlashErasePageVerified(address);
@@ -216,6 +218,7 @@ static UINT8 Storage_WriteRecord(UINT32 address, UINT32 magic, UINT32 sequence,
     h.magic=magic; h.sequence=sequence; h.length=length;
     h.format=Storage_Format(magic); h.commit=0xFFFFU;
     h.crc=Storage_RecordCrc(&h,payload);
+    Feed_IWatchDog;
     FLASH_Unlock();
     FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
     result=FlashProgramBytesVerified(address,(const UINT8 *)&h,14U);
@@ -255,7 +258,7 @@ static UINT8 Storage_ConfigPageValid(UINT32 address)
 static UINT8 Storage_LoadConfig(CONFIG_DATA *data)
 {
     if (!s_config_address || !data) return 0U;
-    memcpy(data,(const void *)(s_config_address+sizeof(STORAGE_RECORD)),sizeof(*data));
+    *data=s_config_current;
     return 1U;
 }
 
@@ -264,17 +267,22 @@ static UINT8 Storage_SaveConfig(const CONFIG_DATA *data)
     UINT32 address=s_config_address, target, sequence=1U;
     UINT8 success;
     if (!Config_IsValid(data)) return 0U;
-    if (address) {
-        if (memcmp((const void *)(address+sizeof(STORAGE_RECORD)),data,sizeof(*data))==0)
-            return 1U;
-        sequence=((const STORAGE_RECORD *)address)->sequence+1U;
+    if (address && !memcmp(&s_config_current,data,sizeof(*data))) return 1U;
+    /* Retain the last valid Flash page if the active record was damaged
+     * after boot. Candidate parameters always come from the trusted RAM copy. */
+    if (address && !Storage_ConfigPageValid(address)) {
+        UINT32 other=address==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
+        address=Storage_ConfigPageValid(other) ? other : 0U;
     }
+    if (address) sequence=((const STORAGE_RECORD *)address)->sequence+1U;
     target=address==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
     success=(UINT8)(Storage_Erase(target) &&
                     Storage_WriteRecord(target,STORAGE_CONFIG_MAGIC,sequence,data,sizeof(*data)));
     Storage_RecordResult(STORAGE_ERROR_CONFIG,success);
-    if (success) s_config_address=target;
-    else if (!address || !Storage_ConfigPageValid(address)) {
+    if (success) {
+        s_config_address=target;
+        s_config_current=*data;
+    } else if (!address || address!=s_config_address || !Storage_ConfigPageValid(address)) {
         s_config_address=0U;
         SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
     }
@@ -465,6 +473,29 @@ UINT8 StorageFlash_SaveAfeData(const UINT16 *values, UINT16 word_count)
     return Storage_SaveConfig(&config);
 }
 
+/* Journal entries keep their existing byte layout. The final half-word is
+ * the commit marker, so a torn or failed write never consumes a record. */
+static UINT8 Storage_NewerCheckpointDamaged(UINT32 current, UINT32 other,
+                                             UINT32 magic, UINT16 length)
+{
+    const STORAGE_RECORD *candidate=(const STORAGE_RECORD *)other;
+    return (UINT8)(candidate->commit==STORAGE_RECORD_COMMIT &&
+        candidate->magic==magic && candidate->format==Storage_Format(magic) &&
+        candidate->length==length && !Storage_RecordValid(other,magic,length) &&
+        Storage_Newer(candidate->sequence,((const STORAGE_RECORD *)current)->sequence));
+}
+
+static UINT8 Storage_WriteAppend(UINT32 address, const void *entry, UINT16 size)
+{
+    if (!Storage_AddressValid(address,size) || !StorageFlash_IsAreaBlank(address,size))
+        return 0U;
+    FLASH_Unlock();
+    FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
+    (void)FlashProgramBytesVerified(address,(const UINT8 *)entry,size);
+    FLASH_Lock();
+    return (UINT8)(memcmp((const void *)address,entry,size)==0);
+}
+
 /* Each page starts with a committed checkpoint. This also preserves all 100
  * entries when repeated power cuts leave many incomplete append slots. */
 #define STORAGE_LOG_MAGIC 0x4C4F4732UL
@@ -486,14 +517,18 @@ static UINT8 Storage_LogEntryValid(const STORAGE_LOG_ENTRY *entry)
         entry->crc==Storage_CrcUpdate(0xFFFFU,(const UINT8 *)&entry->data,2U));
 }
 
-static void Storage_LogReplay(UINT32 page, UINT8 *point, UINT8 records[100][2])
+static UINT8 Storage_LogReplay(UINT32 page, UINT8 *point, UINT8 records[100][2])
 {
     UINT32 address;
     for (address=page+STORAGE_LOG_START;
          address+sizeof(STORAGE_LOG_ENTRY)<=page+FLASH_STORAGE_PAGE_SIZE;
          address+=sizeof(STORAGE_LOG_ENTRY)) {
         const STORAGE_LOG_ENTRY *entry=(const STORAGE_LOG_ENTRY *)address;
-        if (!Storage_LogEntryValid(entry)) continue;
+        if (entry->commit!=STORAGE_RECORD_COMMIT) continue;
+        if (!Storage_LogEntryValid(entry)) return 0U;
+        if (entry->data!=STORAGE_LOG_CLEAR &&
+            (!(entry->data & 0xFFU) || (entry->data & 0xFFU)>=EVENT_NUM ||
+             (entry->data>>8)>171U)) return 0U;
         if (entry->data==STORAGE_LOG_CLEAR) { memset(records,0,200U); *point=0U; }
         else {
             if (*point>=100U) *point=0U;
@@ -502,21 +537,51 @@ static void Storage_LogReplay(UINT32 page, UINT8 *point, UINT8 records[100][2])
             ++*point;
         }
     }
+    return 1U;
+}
+
+static UINT8 s_log_damaged;
+
+UINT8 StorageFlash_IsLogReadable(void)
+{
+    return (UINT8)!s_log_damaged;
+}
+
+static UINT8 Storage_LogCanInitialize(void)
+{
+    return (UINT8)(StorageFlash_IsAreaBlank(FLASH_LOG_A,2U*FLASH_STORAGE_PAGE_SIZE) ||
+        Storage_FirstWriteInterrupted(FLASH_LOG_A,FLASH_LOG_B,STORAGE_LOG_MAGIC,
+                                      sizeof(STORAGE_LOG_CHECKPOINT)));
 }
 
 UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[100][2])
 {
     UINT32 latest=Storage_LogLatestPage();
     const STORAGE_LOG_CHECKPOINT *checkpoint;
+    UINT16 i;
     if (!point || !records) return 0U;
     *point=0U; memset(records,0,200U);
-    if (!latest) return 1U;
-    checkpoint=(const STORAGE_LOG_CHECKPOINT *)(latest+sizeof(STORAGE_RECORD));
-    if (checkpoint->point>100U) return 0U;
-    *point=checkpoint->point;
-    memcpy(records,checkpoint->records,200U);
-    Storage_LogReplay(latest,point,records);
+    if (!latest) {
+        if (!Storage_LogCanInitialize()) goto damaged;
+    } else {
+        UINT32 other=latest==FLASH_LOG_A ? FLASH_LOG_B : FLASH_LOG_A;
+        if (Storage_NewerCheckpointDamaged(latest,other,STORAGE_LOG_MAGIC,
+                                           sizeof(STORAGE_LOG_CHECKPOINT))) goto damaged;
+        checkpoint=(const STORAGE_LOG_CHECKPOINT *)(latest+sizeof(STORAGE_RECORD));
+        if (checkpoint->point>100U || checkpoint->reserved) goto damaged;
+        for (i=0U; i<100U; ++i)
+            if (checkpoint->records[i][0]>=EVENT_NUM || checkpoint->records[i][1]>171U ||
+                (!checkpoint->records[i][0] && checkpoint->records[i][1])) goto damaged;
+        *point=checkpoint->point;
+        memcpy(records,checkpoint->records,200U);
+        if (!Storage_LogReplay(latest,point,records)) goto damaged;
+    }
+    s_log_damaged=0U;
     return 1U;
+damaged:
+    s_log_damaged=1U;
+    Storage_RecordResult(STORAGE_ERROR_LOG,0U);
+    return 0U;
 }
 
 static UINT8 Storage_LogAppend(UINT16 data)
@@ -526,10 +591,18 @@ static UINT8 Storage_LogAppend(UINT16 data)
     STORAGE_LOG_ENTRY entry;
     UINT8 result=0U;
 
-    if (!page) {
-        page=FLASH_LOG_A;
+    if (s_log_damaged || !page) {
+        if (data!=STORAGE_LOG_CLEAR && (s_log_damaged || !Storage_LogCanInitialize())) {
+            s_log_damaged=1U;
+            goto done;
+        }
+        if (page) sequence=((const STORAGE_RECORD *)page)->sequence+1U;
+        page=page==FLASH_LOG_A ? FLASH_LOG_B : FLASH_LOG_A;
         memset(&checkpoint,0,sizeof(checkpoint));
-        if (!Storage_Erase(page) || !Storage_WriteRecord(page,STORAGE_LOG_MAGIC,sequence,&checkpoint,sizeof(checkpoint))) goto done;
+        if (!Storage_Erase(page) ||
+            !Storage_WriteRecord(page,STORAGE_LOG_MAGIC,sequence,&checkpoint,sizeof(checkpoint))) goto done;
+        s_log_damaged=0U;
+        if (data==STORAGE_LOG_CLEAR) { result=1U; goto done; }
     }
     next=page+STORAGE_LOG_START;
     for (address=next; address+sizeof(entry)<=page+FLASH_STORAGE_PAGE_SIZE; address+=sizeof(entry))
@@ -544,12 +617,7 @@ static UINT8 Storage_LogAppend(UINT16 data)
     }
     entry.data=data; entry.crc=Storage_CrcUpdate(0xFFFFU,(const UINT8 *)&data,2U);
     entry.commit=STORAGE_RECORD_COMMIT;
-    FLASH_Unlock();
-    FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
-    (void)FlashProgramBytesVerified(next,(const UINT8 *)&entry,sizeof(entry));
-    FLASH_Lock();
-    result=(UINT8)(Storage_LogEntryValid((const STORAGE_LOG_ENTRY *)next) &&
-                  memcmp((const void *)next,&entry,sizeof(entry))==0);
+    result=Storage_WriteAppend(next,&entry,sizeof(entry));
 done:
 
     Storage_RecordResult(STORAGE_ERROR_LOG, result);
@@ -558,7 +626,7 @@ done:
 
 UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta)
 {
-    if (event==0xFFU || delta>171U) return 0U;
+    if (event==0U || event>=EVENT_NUM || delta>171U) return 0U;
     return Storage_LogAppend((UINT16)(event | ((UINT16)delta<<8)));
 }
 
@@ -569,7 +637,6 @@ UINT8 StorageFlash_ClearLog(void) { return Storage_LogAppend(STORAGE_LOG_CLEAR);
  * after reset or the customer's clear command. */
 #define STORAGE_STATS_MAGIC 0x53545331UL
 #define STORAGE_STATS_FAULT_BITS 0x03FFU
-#define STORAGE_STATS_RETRY_TICKS 100U
 enum { STATS_FAULT_MASK=1, STATS_BOOT, STATS_CLEAR };
 typedef struct {
     UINT32 count[FLASH_STATISTICS_COUNT];
@@ -582,7 +649,6 @@ typedef struct {
 } STORAGE_STATS_ENTRY;
 typedef struct {
     STORAGE_STATS_DATA data;
-    UINT32 last_attempt_tick;
     UINT8 available, dirty;
 } STORAGE_STATISTICS;
 static STORAGE_STATISTICS s_statistics;
@@ -645,7 +711,6 @@ static UINT8 Storage_SaveStatistics(UINT8 type, UINT16 value)
         for (address=next; address+sizeof(entry)<=page+FLASH_STORAGE_PAGE_SIZE; address+=sizeof(entry))
             if (!StorageFlash_IsAreaBlank(address,sizeof(entry))) next=address+sizeof(entry);
     }
-    s_statistics.last_attempt_tick=SysTime_Get10msTickCount();
 
     /* RAM already includes the requested change. A checkpoint after an
      * uncertain write avoids replaying a delta twice or losing earlier faults. */
@@ -657,45 +722,12 @@ static UINT8 Storage_SaveStatistics(UINT8 type, UINT16 value)
         entry.type=type; entry.reserved=0U; entry.value=value;
         entry.crc=Storage_CrcUpdate(0xFFFFU,(const UINT8 *)&entry,4U);
         entry.commit=STORAGE_RECORD_COMMIT;
-        FLASH_Unlock();
-        FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
-        (void)FlashProgramBytesVerified(next,(const UINT8 *)&entry,sizeof(entry));
-        FLASH_Lock();
-        result=(UINT8)(Storage_StatsEntryValid((const STORAGE_STATS_ENTRY *)next) &&
-                       memcmp((const void *)next,&entry,sizeof(entry))==0);
+        result=Storage_WriteAppend(next,&entry,sizeof(entry));
     }
 
     s_statistics.dirty=(UINT8)!result;
     Storage_RecordResult(STORAGE_ERROR_STATS, result);
     return result;
-}
-
-/* Recognize only a prefix of our known first initialization write. This allows
- * a first-install power cut to resume, without treating arbitrary damaged
- * lifetime data or an incompatible format as an empty statistics area. */
-static UINT8 Storage_StatsInitialWriteInterrupted(void)
-{
-    STORAGE_RECORD header;
-    STORAGE_STATS_DATA initial;
-    const UINT16 *expected, *actual;
-    UINT16 i, value;
-    UINT8 blank_seen=0U;
-    if (!StorageFlash_IsAreaBlank(FLASH_STATS_B,FLASH_STORAGE_PAGE_SIZE) ||
-        FlashReadOneHalfWord(FLASH_STATS_A+14U)!=0xFFFFU ||
-        !StorageFlash_IsAreaBlank(FLASH_STATS_A+sizeof(header)+sizeof(initial),
-            FLASH_STORAGE_PAGE_SIZE-sizeof(header)-sizeof(initial))) return 0U;
-    memset(&initial,0,sizeof(initial)); initial.count[10]=1U;
-    header.magic=STORAGE_STATS_MAGIC; header.sequence=1U; header.length=sizeof(initial);
-    header.format=STORAGE_RECORD_FORMAT; header.commit=0xFFFFU;
-    header.crc=Storage_RecordCrc(&header,&initial);
-    for (i=0U; i<7U+sizeof(initial)/2U; ++i) {
-        if (i<7U) { expected=(const UINT16 *)&header+i; actual=(const UINT16 *)FLASH_STATS_A+i; }
-        else { expected=(const UINT16 *)&initial+(i-7U); actual=(const UINT16 *)(FLASH_STATS_A+sizeof(header))+(i-7U); }
-        value=*actual;
-        if (value==0xFFFFU) blank_seen=1U;
-        else if (blank_seen || value!=*expected) return 0U;
-    }
-    return 1U;
 }
 
 void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag)
@@ -710,7 +742,9 @@ void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag)
     if (*((volatile UINT16 *)FLASH_SIZE_REG_ADDR)<128U) goto damaged;
     page=Storage_StatsPage();
     if (page) {
-        if (!Storage_StatsReplay(page,&s_statistics)) goto damaged;
+        UINT32 other=page==FLASH_STATS_A ? FLASH_STATS_B : FLASH_STATS_A;
+        if (Storage_NewerCheckpointDamaged(page,other,STORAGE_STATS_MAGIC,sizeof(STORAGE_STATS_DATA)) ||
+            !Storage_StatsReplay(page,&s_statistics)) goto damaged;
         s_statistics.available=1U;
         Storage_RecordResult(STORAGE_ERROR_STATS, 1U);
         if (!sleep_reset) {
@@ -719,7 +753,8 @@ void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag)
         }
     } else if ((StorageFlash_IsAreaBlank(FLASH_STATS_A,FLASH_STORAGE_PAGE_SIZE) &&
                 StorageFlash_IsAreaBlank(FLASH_STATS_B,FLASH_STORAGE_PAGE_SIZE)) ||
-               Storage_StatsInitialWriteInterrupted()) {
+               Storage_FirstWriteInterrupted(FLASH_STATS_A,FLASH_STATS_B,STORAGE_STATS_MAGIC,
+                                             sizeof(STORAGE_STATS_DATA))) {
         s_statistics.available=1U;
         Storage_RecordResult(STORAGE_ERROR_STATS, 1U);
         s_statistics.data.count[10]=1U;
@@ -740,7 +775,7 @@ void StorageFlash_UpdateFaultStatistics(UINT16 active_faults)
 
 UINT8 StorageFlash_ReadStatistics(UINT32 counts[FLASH_STATISTICS_COUNT])
 {
-    if (!counts || !s_statistics.available) return 0U;
+    if (!counts || !s_statistics.available || s_statistics.dirty) return 0U;
     memcpy(counts,s_statistics.data.count,sizeof(s_statistics.data.count));
     return 1U;
 }
@@ -754,13 +789,6 @@ UINT8 StorageFlash_ClearFaultStatistics(void)
     if (Storage_SaveStatistics(STATS_CLEAR,0U)) return 1U;
     s_statistics.data=previous;
     return 0U;
-}
-
-void StorageFlash_StatisticsTask(void)
-{
-    if (s_statistics.available && s_statistics.dirty &&
-        (UINT32)(SysTime_Get10msTickCount()-s_statistics.last_attempt_tick)>=STORAGE_STATS_RETRY_TICKS)
-        (void)Storage_SaveStatistics(0U,0U);
 }
 
 void StorageFlash_FlushStatistics(void)
@@ -814,6 +842,9 @@ UINT8 StorageFlash_InitParameters(void)
     if (a && b)
         s_config_address=Storage_SelectPair(FLASH_CONFIG_A,FLASH_CONFIG_B,STORAGE_CONFIG_MAGIC,sizeof(config));
     else if (a || b) s_config_address=a ? FLASH_CONFIG_A : FLASH_CONFIG_B;
+    if (s_config_address)
+        memcpy(&s_config_current,(const void *)(s_config_address+sizeof(STORAGE_RECORD)),
+               sizeof(s_config_current));
     if (!Storage_LoadConfig(&config)) {
         Config_BuildDefaults(&config);
         if (!(StorageFlash_IsAreaBlank(FLASH_CONFIG_A,2U*FLASH_STORAGE_PAGE_SIZE) ||
@@ -824,7 +855,6 @@ UINT8 StorageFlash_InitParameters(void)
     Config_Apply(&config);
     SystemError_SetActive(ERROR_EEPROM_STORE,0U);
     Storage_RecordResult(STORAGE_ERROR_CONFIG,1U);
-    ReadEEPROM_EventRecord_Parameters();
     return 1U;
 failed:
     SystemError_SetActive(ERROR_EEPROM_STORE,1U);

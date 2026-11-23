@@ -42,6 +42,7 @@ void Runtime_Boot(void)
 	}
 	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
     StorageFlash_InitStatistics(reset_cause,sleep_flag);
+    ReadEEPROM_EventRecord_Parameters();
 	if (storage_ready) InitAFE1();
 
 	if (storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) InitData_SOC();
@@ -94,10 +95,7 @@ void Runtime_RunOnce(void)
 
 	App_FlashUpdate();
 
-	if (Runtime_CanRun()) {
-		App_LogRecord();
-		if (Runtime_CanRun()) StorageFlash_StatisticsTask();
-	}
+	if (Runtime_CanRun()) App_LogRecord();
 	(void)Runtime_CanRun();
 	if (s_runtime_mode==RUNTIME_STORAGE_FAULT_IN_RUN &&
 		g_stLowPowerRtcStatus.mode==DEEP_MODE && !Sci_IsAnyPortBusy())
