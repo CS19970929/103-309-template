@@ -5,7 +5,6 @@
 #define SOC_TICK_MS 200U
 #define SOC_MAMS_PER_AS10 100000L
 #define SOC_DEFAULT_PERCENT 60U
-#define SOC_SAVE_RETRY_10MS_TICKS 100U
 #define SOC_TIME_CURRENT_MIN_MA 200L
 #define SOC_TIME_UNKNOWN_MINUTES 0xFFFFU
 #define SOC_TIME_MAX_MINUTES 0xFFFEU
@@ -18,15 +17,11 @@
 #define SOC_SMOOTH_DENOMINATOR 100000U /* Low-end: 1% per 10 seconds. */
 #define SOC_FULL_SMOOTH_DENOMINATOR 10000U /* Confirmed full: 1% per second. */
 #define SOC_CHARGE_EVIDENCE_MA 100L /* Positive current seen before the terminal. */
-#define SOC_SAVE_MIN_INTERVAL_TICKS 1000U /* Normal integer-SOC saves: >=10s apart. */
-#define SOC_NO_MANUAL_TARGET 0xFFFFU
 enum {
     SOC_TARGET_FULL = 1U,
     SOC_FULL_LATCHED = 2U,
-    SOC_TARGET_EMPTY = 4U, /* Legacy pending UV intent; retired on new events. */
     SOC_CHARGE_SEEN = 8U,
     SOC_MANUAL_OVERRIDE = 16U, /* Manual SOC stays authoritative until real current. */
-    SOC_CALIBRATION_FLAGS = 31U
 };
 
 /* Capacity uses 0.1 A*s; only this module owns the integrator and remainder. */
@@ -36,7 +31,6 @@ typedef struct {
     UINT32 cycle_x100;
     UINT32 passed_as10;
     int32_t remainder_mams;
-    UINT16 cycle_generation;
     UINT32 low_entry_as10;
     UINT16 calibration_flags;
 } SOC_STATE;
@@ -50,15 +44,6 @@ static struct {
     UINT16 charge_ticks;
     UINT8 clock_valid;
 } s_cal;
-static struct {
-    UINT32 cycles;
-    UINT32 retry_tick;
-    UINT32 last_write_tick;
-    UINT8 percent;
-    UINT8 valid;
-    UINT8 retry_active;
-} s_saved;
-
 static void soc_publish_report(void);
 
 void SOC_PauseCalibration(void)
@@ -70,7 +55,6 @@ void SOC_ResetVoltageCalibration(void)
 {
     s_soc.low_entry_as10 = 0U;
     s_soc.calibration_flags = 0U;
-    s_saved.valid = 0U;
     SOC_PauseCalibration();
 }
 
@@ -84,7 +68,6 @@ void SOC_NotifyOverdischarge(void)
     s_soc.remainder_mams = 0;
     s_soc.low_entry_as10 = 0U;
     s_soc.calibration_flags = 0U;
-    s_saved.valid = 0U;
     SOC_PauseCalibration();
     soc_publish_report();
 }
@@ -118,101 +101,62 @@ static void soc_publish_report(void)
 UINT8 SOC_SaveSnapshot(void)
 {
     STORAGE_FLASH_SOC_DATA data;
-    if (s_soc.full_as10 == 0U) return 0U;
-    memset(&data, 0, sizeof(data));
-    data.u16FormatVersion = FLASH_STORAGE_SOC_DATA_VERSION;
-    /* Retired V2 word: bind a pending full target to its voltage setting. */
-    data.u16MaxErrorPercent = OtherElement.u16Soc_V_100;
-    data.u32CycleTimes = s_soc.cycle_x100;
-    data.u32CapNow = s_soc.now_as10;
-    data.u32CapFull = s_soc.full_as10;
-    data.u32LearnPassedAs10 = s_soc.passed_as10;
-    data.u16Reserved[STORAGE_SOC_CYCLE_SNAPSHOT_INDEX]=s_soc.cycle_generation;
-    data.u16LearnState = STORAGE_SOC_STATE_TAG;
-    data.u16LearnAnchorSoc = SOC_NO_MANUAL_TARGET;
-    data.u16Flags = s_soc.calibration_flags;
-    data.u16Reserved[STORAGE_SOC_LOW_ENTRY_LO_INDEX] = (UINT16)s_soc.low_entry_as10;
-    data.u16Reserved[STORAGE_SOC_LOW_ENTRY_HI_INDEX] = (UINT16)(s_soc.low_entry_as10 >> 16);
-    if (!StorageFlash_SaveSocData(&data)) {
-        s_saved.retry_tick = SysTime_Get10msTickCount();
-        s_saved.retry_active = 1U;
-        return 0U;
+    if (!s_soc.full_as10) return 0U;
+    memset(&data,0,sizeof(data));
+    data.remaining_as10=s_soc.now_as10;
+    data.basis_as10=s_soc.full_as10;
+    data.cycles_x100=s_soc.cycle_x100;
+    data.discharged_remainder_as10=s_soc.passed_as10;
+    if (s_soc.low_entry_as10) {
+        data.low_entry_as10=s_soc.low_entry_as10;
+        data.low_context_start_mv=OtherElement.u16Soc_V_0;
+        data.low_context_afe_uv_mv=AFE_Parameters_RS485_Struction.u16VcellUvp.curValue;
+        data.low_context_series_count=SeriesNum;
     }
-    s_saved.percent = soc_percent();
-    s_saved.cycles = s_soc.cycle_x100 / 100U;
-    s_saved.last_write_tick = SysTime_Get10msTickCount();
-    s_saved.valid = 1U;
-    s_saved.retry_active = 0U;
-    return 1U;
-}
-
-static void soc_save_if_changed(void)
-{
-    if (s_soc.full_as10 == 0U) return;
-    /* Whole-cycle statistics share SOC saves. The old 0.01-cycle trigger
-     * caused a second write between adjacent integer SOC transitions. */
-    if (s_saved.valid && s_saved.percent == soc_percent() &&
-        s_saved.cycles == s_soc.cycle_x100 / 100U) return;
-    /* Critical flag changes set valid=0 and bypass this normal wear limit. */
-    if (s_saved.valid && (UINT32)(SysTime_Get10msTickCount() -
-        s_saved.last_write_tick) < SOC_SAVE_MIN_INTERVAL_TICKS) return;
-    if (s_saved.retry_active && (UINT32)(SysTime_Get10msTickCount() -
-        s_saved.retry_tick) < SOC_SAVE_RETRY_10MS_TICKS) return;
-    (void)SOC_SaveSnapshot();
-}
-
-/* Decode historical V2 fields once. Current snapshots have one capacity source;
- * record CRC/commit checking is owned by StorageFlash_LoadSocData(). */
-/* Only the current tagged V2 payload is accepted; CRC and commit are checked by Flash.c. */
-static UINT8 soc_restore_snapshot(const STORAGE_FLASH_SOC_DATA *data)
-{
-    UINT32 full=data->u32CapFull;
-    UINT32 unit=s_soc.full_as10/100U;
-    UINT32 entry=(UINT32)data->u16Reserved[STORAGE_SOC_LOW_ENTRY_LO_INDEX] |
-        ((UINT32)data->u16Reserved[STORAGE_SOC_LOW_ENTRY_HI_INDEX]<<16);
-    UINT16 flags=data->u16Flags;
-
-    if (data->u16LearnState!=STORAGE_SOC_STATE_TAG || full==0U ||
-        data->u32CapNow>full || unit==0U) return 0U;
-
-    s_soc.now_as10=(UINT32)((uint64_t)data->u32CapNow*s_soc.full_as10/full);
-    s_soc.cycle_x100=data->u32CycleTimes;
-    s_soc.passed_as10=(UINT32)(((uint64_t)data->u32LearnPassedAs10 *
-        s_soc.full_as10 / full) % unit);
-    if ((flags & (UINT16)(~SOC_CALIBRATION_FLAGS))==0U &&
-        (flags & (SOC_TARGET_FULL | SOC_TARGET_EMPTY))!=(SOC_TARGET_FULL | SOC_TARGET_EMPTY) &&
-        (!(flags & SOC_TARGET_FULL) || (flags & SOC_FULL_LATCHED)) &&
-        entry<=full) {
-        s_soc.low_entry_as10=(UINT32)((uint64_t)entry*s_soc.full_as10/full);
-        s_soc.calibration_flags=(UINT16)(flags & (UINT16)~SOC_TARGET_EMPTY);
-    }
-    return 1U;
+    if (s_soc.calibration_flags & SOC_MANUAL_OVERRIDE)
+        data.flags=SOC_SNAPSHOT_MANUAL_OVERRIDE;
+    return StorageFlash_SaveSocData(&data);
 }
 
 void InitData_SOC(void)
 {
     STORAGE_FLASH_SOC_DATA data;
-    memset(&s_soc, 0, sizeof(s_soc));
-    memset(&s_saved, 0, sizeof(s_saved));
+    memset(&s_soc,0,sizeof(s_soc));
     SOC_PauseCalibration();
-    /* Runtime_Boot calls StorageFlash_InitParameters first; Flash owns cycle-command recovery. */
-    s_soc.cycle_generation = StorageFlash_GetSocCycleGeneration();
-    s_soc.full_as10 = (UINT32)OtherElement.u16Soc_Ah * 3600U;
-    s_soc.cycle_x100 = (UINT32)OtherElement.u16Soc_Cycle_times * 100U;
-    s_soc.now_as10 = (UINT32)((uint64_t)s_soc.full_as10 * SOC_DEFAULT_PERCENT / 100U);
-    if (s_soc.full_as10 != 0U && StorageFlash_LoadSocData(&data) && soc_restore_snapshot(&data)) {
-        s_saved.percent = soc_percent();
-        s_saved.cycles = s_soc.cycle_x100 / 100U;
-        s_saved.valid = (UINT8)((data.u16Flags & SOC_TARGET_EMPTY) == 0U);
-        if (data.u16MaxErrorPercent != OtherElement.u16Soc_V_100 &&
-            (s_soc.calibration_flags & (SOC_TARGET_FULL | SOC_FULL_LATCHED))) {
-            /* Retire a stale full goal even if power failed after config commit. */
-            s_soc.calibration_flags &= (UINT16)(~(SOC_TARGET_FULL | SOC_FULL_LATCHED));
-            s_saved.valid = 0U;
-        }
+    s_soc.full_as10=(UINT32)OtherElement.u16Soc_Ah*3600U;
+#if defined(LIFEPO)
+    s_soc.cycle_x100=300U;
+#else
+    s_soc.cycle_x100=100U;
+#endif
+    s_soc.now_as10=(UINT32)((uint64_t)s_soc.full_as10*SOC_DEFAULT_PERCENT/100U);
+    if (s_soc.full_as10 && StorageFlash_LoadSocData(&data)) {
+        s_soc.now_as10=(UINT32)((uint64_t)data.remaining_as10*s_soc.full_as10/data.basis_as10);
+        s_soc.cycle_x100=data.cycles_x100;
+        s_soc.passed_as10=(UINT32)(((uint64_t)data.discharged_remainder_as10*
+            s_soc.full_as10/data.basis_as10) % (s_soc.full_as10/100U));
+        if (data.low_context_start_mv==OtherElement.u16Soc_V_0 &&
+            data.low_context_afe_uv_mv==AFE_Parameters_RS485_Struction.u16VcellUvp.curValue &&
+            data.low_context_series_count==SeriesNum)
+            s_soc.low_entry_as10=(UINT32)((uint64_t)data.low_entry_as10*s_soc.full_as10/data.basis_as10);
+        if (data.flags & SOC_SNAPSHOT_MANUAL_OVERRIDE) s_soc.calibration_flags=SOC_MANUAL_OVERRIDE;
     }
-    soc_save_if_changed();
     soc_publish_report();
+}
+
+UINT8 SOC_SetCycles(UINT16 whole_cycles)
+{
+    UINT32 previous_cycles=s_soc.cycle_x100, previous_passed=s_soc.passed_as10;
+    if (!s_soc.full_as10) return 0U;
+    s_soc.cycle_x100=(UINT32)whole_cycles*100U;
+    s_soc.passed_as10=0U;
+    if (!SOC_SaveSnapshot()) {
+        s_soc.cycle_x100=previous_cycles;
+        s_soc.passed_as10=previous_passed;
+        return 0U;
+    }
+    soc_publish_report();
+    return 1U;
 }
 
 UINT8 SOC_RequestSetOnce(UINT8 percent)
@@ -234,7 +178,7 @@ UINT8 SOC_RequestSetOnce(UINT8 percent)
     return 1U;
 }
 
-void SOC_ApplyParameters(UINT8 cycle_count_written)
+void SOC_ApplyCapacity(void)
 {
     UINT32 full = (UINT32)OtherElement.u16Soc_Ah * 3600U;
     if (full == 0U) return;
@@ -248,14 +192,6 @@ void SOC_ApplyParameters(UINT8 cycle_count_written)
     s_soc.full_as10 = full;
     s_soc.remainder_mams = 0;
     SOC_PauseCalibration();
-    if (cycle_count_written) {
-        /* The config tag is already durable, so reboot can finish a failed save. */
-        s_soc.cycle_generation = StorageFlash_GetSocCycleGeneration();
-        s_soc.cycle_x100 = (UINT32)OtherElement.u16Soc_Cycle_times * 100U;
-        s_soc.passed_as10 = 0U;
-    }
-    s_saved.valid = 0U;
-    (void)SOC_SaveSnapshot();
     soc_publish_report();
 }
 
@@ -378,7 +314,7 @@ static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
         min_mv > empty_mv) {
         s_cal.full_ticks = soc_confirm_ticks(s_cal.full_ticks, elapsed);
         if (s_cal.full_ticks == SOC_CONFIRM_TICKS && max_mv >= full_mv) {
-            flags = (UINT16)((flags & (UINT16)~(SOC_TARGET_EMPTY | SOC_CHARGE_SEEN)) |
+            flags = (UINT16)((flags & (UINT16)~SOC_CHARGE_SEEN) |
                 SOC_TARGET_FULL | SOC_FULL_LATCHED);
             s_soc.low_entry_as10 = 0U;
             s_cal.full_ticks = 0U;
@@ -395,7 +331,6 @@ static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
         s_cal.remainder = 0U;
     }
 
-    if (flags != s_soc.calibration_flags) s_saved.valid = 0U;
     s_soc.calibration_flags = flags;
 
     /* After a trustworthy full confirmation, keep the 100% target through
@@ -409,7 +344,7 @@ static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
             if (s_soc.now_as10 == s_soc.full_as10) {
                 s_soc.calibration_flags &= (UINT16)~(SOC_TARGET_FULL |
                     SOC_FULL_LATCHED | SOC_CHARGE_SEEN);
-                s_saved.valid = 0U;
+                (void)SOC_SaveSnapshot();
             }
         } else s_cal.remainder = 0U;
         return;
@@ -423,7 +358,6 @@ static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
         if (s_cal.low_ticks == SOC_CONFIRM_TICKS) {
             if (s_soc.low_entry_as10 == 0U && s_soc.now_as10 != 0U) {
                 s_soc.low_entry_as10 = s_soc.now_as10;
-                s_saved.valid = 0U;
             }
             target = 0U;
             if (min_mv > empty_mv)
@@ -450,13 +384,10 @@ void App_SOC(UINT8 sample_valid, UINT8 fault_valid)
         elapsed = soc_calibration_elapsed();
         /* Reuse the 10s confirmation to reject tiny positive noise pulses.
          * This only retires an old low reference; it never qualifies full. */
-        if (current_ma >= SOC_CHARGE_EVIDENCE_MA && (s_soc.low_entry_as10 ||
-            (s_soc.calibration_flags & SOC_TARGET_EMPTY))) {
+        if (current_ma >= SOC_CHARGE_EVIDENCE_MA && s_soc.low_entry_as10) {
             s_cal.charge_ticks = soc_confirm_ticks(s_cal.charge_ticks, elapsed);
             if (s_cal.charge_ticks == SOC_CONFIRM_TICKS) {
                 s_soc.low_entry_as10 = 0U;
-                s_soc.calibration_flags &= (UINT16)(~SOC_TARGET_EMPTY);
-                s_saved.valid = 0U;
             }
         } else s_cal.charge_ticks = 0U;
         if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp) {
@@ -464,8 +395,6 @@ void App_SOC(UINT8 sample_valid, UINT8 fault_valid)
             s_cal.remainder = 0U;
         } else soc_update_calibration(current_ma, elapsed);
     } else SOC_PauseCalibration();
-    /* A failed first save must retry even when measurement is unavailable. */
-    soc_save_if_changed();
     soc_publish_report();
 }
 

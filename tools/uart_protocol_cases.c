@@ -153,11 +153,11 @@ static void battery_number_request(UINT8 *b,const char *number)
 
 static void test_communication_settings(void)
 {
-    STORAGE_FLASH_CONFIG_DATA config;
+    CONFIG_DATA config;
     UINT8 mb[21], b[251], number[11];
     UINT16 i, mode;
     int before;
-    memset(&config,0xFF,sizeof(config)); config.initializing=0;
+    Config_BuildDefaults(&config);
     assert(Storage_SaveConfig(&config));
     InitUSART_CommonUpper();
     assert(s_port1.baud==9600 && s_port2.baud==9600 && StorageFlash_GetBaudMode()==1);
@@ -255,14 +255,13 @@ static void check_customer_serial(struct SCI_PORT *port,const UINT8 *serial)
 
 static void test_serial_number(void)
 {
-    STORAGE_FLASH_CONFIG_DATA config;
+    CONFIG_DATA config;
     UINT8 mb[41],b[251],serial[32],previous[32];
     UINT16 port_index,i,crc;
     int before;
     assert(Storage_LoadConfig(&config));
-    config.rw.reserved[STORAGE_SERIAL_TAG_INDEX]=8U;
-    config.rw.reserved[STORAGE_SERIAL_TAG_INV_INDEX]=8U;
-    memcpy(config.reserved_legacy,"legacy-version",15U);
+    config.identity_flags=0U;
+    memset(config.serial,0,sizeof(config.serial));
     assert(Storage_SaveConfig(&config)); mutations=0;
     InitProID(); InitUSART_CommonUpper();
     assert(!mutations && !memcmp(ProductionInfor.BMS_SerialNumber,BMS_SERIAL_NUMBER_DEFAULT,sizeof(BMS_SERIAL_NUMBER_DEFAULT)));

@@ -380,6 +380,7 @@ UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
 			return 1;
 		}
 
+        if (snapshot[3]!=parameters[3].curValue) SOC_ResetVoltageCalibration();
         if (rom_changed) AFE_RequestParameterApply();
 		return 1;
 	}
@@ -450,6 +451,7 @@ UINT8 EEPROM_ResetData_AFE_ParametersToDefault(void)
         return 0;
 	}
 
+    if (snapshot[3]!=P[3U*4U]) SOC_ResetVoltageCalibration();
     if (rom_changed) AFE_RequestParameterApply();
 	return 1;
 }

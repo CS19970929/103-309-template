@@ -124,7 +124,7 @@ static void Sci_PortIRQ(struct SCI_PORT *port)
     {
         USART_ClearFlag(port->usart,USART_FLAG_TC);
         if (port->message.reset_after_tx)
-            u8FlashUpdateFlag=1U;
+            u8FlashUpdateFlag=port->message.reset_after_tx;
         Sci_ArmReceiver(port);
         port->last_rx_us=SysTime_GetMicroseconds();
     }
@@ -145,6 +145,8 @@ static UINT8 Sci_ServicePort(struct SCI_PORT *port)
             (UINT32)port->tx_length*Sci_CharacterUs(port)+SCI_TX_MARGIN_US)
         {
             if (port->tx_timeouts != 0xFFFFU) ++port->tx_timeouts;
+            if (port->message.reset_after_tx==APP_RESTART_CONFIG)
+                u8FlashUpdateFlag=APP_RESTART_CONFIG;
             Sci_ArmReceiver(port); /* Never reset or upgrade after a TX timeout. */
         }
     }

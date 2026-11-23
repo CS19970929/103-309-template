@@ -23,66 +23,18 @@ union HEAT_COOL_FAULT_FLAG {
 
 
 struct HEAT_COOL_ELEMENT {
-	//UINT16 u16Heat_OpenTemp;		//(T+40)*10
-	//UINT16 u16Heat_DSG_Mid;		//(T+40)*10
-	//UINT16 u16Heat_DSG_Low;		//(T+40)*10
-	//UINT16 u16Heat_CHG_High;		//(T+40)*10
-	
-	UINT16 u16Heat_OpenTemp;		//(T+40)*10
-	UINT16 u16Heat_CloseTemp;		//(T+40)*10
-	UINT16 u16Heat_OpenCur;			//A*10
-	UINT16 u16Cool_OpenTemp;		//(T+40)*10
-	UINT16 u16Cool_CloseTemp;		//(T+40)*10
-	UINT16 u16Heat_Res3;			//
-	UINT16 u16Heat_Res4;			//
-	UINT16 u16Heat_Res5;			//
-	UINT16 u16Heat_Res6;			//
-	UINT16 u16Heat_Res7;			//
-	UINT16 u16Heat_Res8;			//
-	UINT16 u16Heat_Res9;			//
-	UINT16 u16Heat_Res10;			//
-
-
-	UINT16 u16Cool_Res1;			//
-	UINT16 u16Cool_Res2;			//
-	UINT16 u16Cool_Res3;			//
-	UINT16 u16Cool_Res4;			//
-	UINT16 u16Cool_Res5;			//
-	UINT16 u16Cool_Res6;			//
-	UINT16 u16Cool_Res7;			//
-	UINT16 u16Cool_Res8;			//
-	UINT16 u16Cool_Res9;			//
-	UINT16 u16Cool_Res10;			//
-	UINT16 u16Cool_Res11;			//
+    UINT16 u16Heat_OpenTemp;  /* (T+40)*10 */
+    UINT16 u16Heat_CloseTemp;
+    UINT16 u16Heat_OpenCur;   /* A*10 */
+    UINT16 u16Cool_OpenTemp;
+    UINT16 u16Cool_CloseTemp;
 };
 
-
-#define HeatCoolElement_Min		{0,0,0,0,0,0,0,0,0,\
-								 0,0,0,0,\
-								 0,0,0,0,0,0,0,\
-								 0,0,0,0}
-
 #ifndef HEAT_OPEN_CURR
-#define HEAT_OPEN_CURR 500U /* 50 A disables heating in the existing controller. */
+#define HEAT_OPEN_CURR 500U
 #endif
+#define HeatCoolElement_Default {400U,500U,HEAT_OPEN_CURR,1100U,1000U}
 
-#define HeatCoolElement_Default {400,500,HEAT_OPEN_CURR,1100,1000,\
-								 0,0,0,0,0,0,0,0,\
-								 0,0,0,0,0,0,0,\
-								 0,0,0,0}
-
-// #define HeatCoolElement_Default {400,500,50,1100,1000,\
-// 								 0,0,0,0,0,0,0,0,\
-// 								 0,0,0,0,0,0,0,\
-// 								 0,0,0,0}
-
-#define HeatCoolElement_Max 	{2000,2000,2000,2000,2000,\
-								 65000,65000,65000,65000,65000,65000,65000,65000,\
-								 65000,65000,65000,65000,65000,65000,65000,\
-								 65000,65000,65000,65000}
-
-
-extern struct HEAT_COOL_ELEMENT Heat_Cool_Element;
 //extern enum HEAT_COOL_CTRL_STATUS HeatCtrl_Command;
 //extern enum HEAT_COOL_CTRL_STATUS CoolCtrl_Command;
 extern union HEAT_COOL_FAULT_FLAG Heat_Cool_FaultFlag;

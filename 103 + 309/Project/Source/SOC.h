@@ -17,7 +17,8 @@ void SOC_NotifyOverdischarge(void);
 uint8_t SOC_CellVoltagesValid(void);
 uint8_t SOC_HasPendingFull(void);
 uint8_t SOC_SaveSnapshot(void);
-void SOC_ApplyParameters(uint8_t cycle_count_written);
+void SOC_ApplyCapacity(void);
+uint8_t SOC_SetCycles(uint16_t whole_cycles);
 /* Explicit host request jumps to percentage immediately; ACK only after durable save. */
 uint8_t SOC_RequestSetOnce(uint8_t soc);
 /* 0xFFFF: unavailable; 0..0xFFFE: minutes (opposite direction returns zero). */

@@ -404,6 +404,11 @@
               <FilePath>..\Source\Flash.c</FilePath>
             </File>
             <File>
+              <FileName>Config.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Source\Config.c</FilePath>
+            </File>
+            <File>
               <FileName>LowPowerSleep.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\LowPowerSleep.c</FilePath>
@@ -1181,6 +1186,11 @@
               <FileName>Flash.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Flash.c</FilePath>
+            </File>
+            <File>
+              <FileName>Config.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Source\Config.c</FilePath>
             </File>
             <File>
               <FileName>LowPowerSleep.c</FileName>

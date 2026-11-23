@@ -408,7 +408,7 @@ def check_bms(reporter):
             reporter.fail("Removed source still exists: " + path)
     flash = (SOURCE / "Flash.h").read_text(encoding="utf-8")
     for macro, address in {"FLASH_ADDR_IAP_START":0x08000000,"FLASH_ADDR_APP_START":0x08004800,
-                           "FLASH_PARAMETER_RESET_BEGIN":0x0801C000,"FLASH_STORAGE_BEGIN":0x0801E000,
+                           "FLASH_STORAGE_BEGIN":0x0801E000,
                            "FLASH_STORAGE_END":0x08020000,"FLASH_STATS_A":0x0801F800,"FLASH_STATS_B":0x0801FC00}.items():
         match = re.search(r"^#define\s+"+macro+r"\s+([^\n]+)",flash,re.M)
         value = re.search(r"0x[0-9A-Fa-f]+",match[1]) if match else None

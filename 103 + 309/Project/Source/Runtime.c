@@ -27,8 +27,6 @@ void Runtime_Boot(void)
     /* Read BKP evidence before handling the reset sleep request. */
     SystemRuntime_CaptureFaultSnapshot();
 	RCC_ClearFlag();
-	/* Capture reset evidence before RTC setup can clear RCC/backup state. */
-	StorageFlash_InitStatistics(reset_cause,sleep_flag);
 	InitDelay();
 	SleepDeal_HandleBootSleepStartup();
 	Init_RTC();
@@ -43,6 +41,7 @@ void Runtime_Boot(void)
 		__delay_ms(20U);
 	}
 	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    StorageFlash_InitStatistics(reset_cause,sleep_flag);
 	if (storage_ready) InitAFE1();
 
 	if (storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) InitData_SOC();
@@ -62,10 +61,7 @@ void Runtime_Boot(void)
 
 
 	InitSystemMonitorData_EEPROM();
-	if (storage_ready) {
-		g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000) / OtherElement.u16Sys_CS_Res;
-		SystemRuntime_MarkBootReady();
-	}
+	if (storage_ready) SystemRuntime_MarkBootReady();
 	SystemRuntime_SetProjectVersion(1U);
 	InitProID();
 

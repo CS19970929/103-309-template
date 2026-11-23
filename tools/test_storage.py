@@ -12,8 +12,7 @@ SOURCE = ROOT / '103 + 309/Project/Source'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--flash-backup', type=Path, help='Use a 128 KiB board readback as the legacy fixture')
-    args = parser.parse_args()
+    parser.parse_args()
     temp_root = Path(tempfile.gettempdir()) / 'CodexTemp/103-309-copy'
     temp_root.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='storage-host-', dir=temp_root))
@@ -38,7 +37,7 @@ def main():
     vendor = (ROOT / '103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0/drivers/stm32f10x.h').read_text(encoding='utf-8', errors='replace')
     code = code.replace('/* RESET_FLAGS */', '\n'.join(line for line in vendor.splitlines()
                         if line.lstrip().startswith('#define') and 'RCC_CSR_' in line))
-    code = code.replace('/* PRODUCTION_SOURCE */', flash)
+
     conf = (SOURCE / 'conf/conf.h').read_text(encoding='utf-8')
     data = (SOURCE / 'DataDeal.h').read_text(encoding='utf-8')
     headers = (SOURCE / 'conf/Project_Config.h').read_text(encoding='utf-8') + '\n'
@@ -70,6 +69,14 @@ def main():
             if depth == 0:
                 return source[start:position+1] + '\n'
         raise ValueError(signature)
+    afe = (SOURCE / 'SH367309_DataDeal.c').read_text(encoding='utf-8')
+    afe_tables = afe[afe.index('static const UINT16 s_sh_afe_ocd1v_occv'):
+                     afe.index('AFE_ROM_PARAMETERS_TypeDef AFE_ROM_PARAMETERS_Struction')]
+    config = '\n'.join(line for line in (SOURCE / 'Config.c').read_text(encoding='utf-8').splitlines()
+                       if not line.startswith('#include'))
+    code = code.replace('/* PRODUCTION_SOURCE */',
+                        'static const UINT16 iSheldTemp_10K_NTC[141]={0};\n' +
+                        afe_tables + function('UINT8 AFE_ValidateSettings(', afe) + config + '\n' + flash)
     for signature in ('static void Sci_SetWrError(', 'static UINT16 Sci_GetWrRegNum(',
                       'static UINT16 Sci_GetWrValue(', 'static UINT8 Sci_WrRegsByteCountValid(',
                       'static UINT8 Sci_RangeFits(', 'static UINT8 Sci_RangeOverlaps(',
@@ -95,39 +102,7 @@ def main():
                             capture_output=True, text=True, errors='replace')
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)
-    command = [str(exe)]
-    if args.flash_backup is not None:
-        command.append(str(args.flash_backup.resolve(strict=True)))
-    subprocess.run(command, cwd=output, check=True)
-    # Check the actual build guard with each bad value, using only disposable
-    # header copies. The worktree configuration is never changed by tests.
-    guards = output / 'guards'
-    guards.mkdir()
-    (guards / 'Project_BuildGuard.h').write_bytes((SOURCE / 'conf/Project_BuildGuard.h').read_bytes())
-    guard_source = guards / 'guard.c'
-    guard_source.write_text('#include "Project_BuildGuard.h"\n')
-    config_text = (SOURCE / 'conf/Project_Config.h').read_text(encoding='utf-8')
-    def check_guard(values, expected_ok):
-        configured = config_text
-        for name, value in values.items():
-            configured = re.sub(r'(^#define ' + name + r')\s+[^\n]+',
-                                lambda match: match[1] + ' ' + str(value), configured, flags=re.M)
-        (guards / 'Project_Config.h').write_text(configured, encoding='utf-8')
-        checked = subprocess.run([str(compiler), '/nologo', '/EP', '/TC', str(guard_source)],
-                                 cwd=guards, env=env, capture_output=True)
-        assert (checked.returncode == 0) == expected_ok, checked.stderr.decode(errors='replace')
-
-    gen = 'PROJECT_CFG_STORAGE_UPDATE_GENERATION'
-    mask = 'PROJECT_CFG_STORAGE_UPDATE_MASK'
-    reset = 'PROJECT_CFG_STORAGE_RESET_GENERATION'
-    check_guard({}, True)
-    check_guard({reset: 0, gen: 65534, mask: 255}, True)
-    check_guard({reset: 65534}, True)
-    for values in ({gen: -1}, {gen: 65535}, {mask: -1}, {mask: 512},
-                   {gen: 1, mask: 0}, {gen: 0, mask: 1},
-                   {reset: -1}, {reset: 65535}, {reset: 1, gen: 1, mask: 255}):
-        check_guard(values, False)
-    print('PASS storage update generation/mask build guards')
+    subprocess.run([str(exe)], cwd=output, check=True)
 
     task = (SOURCE / 'DataDeal.c').read_text(encoding='utf-8')
     task = task[task.index('void App_AFEGet(void)'):]

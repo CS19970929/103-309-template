@@ -28,7 +28,6 @@ UINT32 SysTime_Get10msTickCount(void) { return s_host_afe_current_sample_seq * 2
 
 static STORAGE_FLASH_SOC_DATA s_flash_soc;
 static UINT8 s_flash_soc_valid;
-UINT16 StorageFlash_GetSocCycleGeneration(void) { return STORAGE_SOC_CYCLE_GENERATION_NONE; }
 
 typedef struct
 {
@@ -179,16 +178,11 @@ static void host_reset_state(void)
 static void host_set_snapshot(UINT16 soc)
 {
 	memset(&s_flash_soc, 0, sizeof(s_flash_soc));
-	s_flash_soc.u16FormatVersion = FLASH_STORAGE_SOC_DATA_VERSION;
-	s_flash_soc.u16SocNow = soc;
-	s_flash_soc.u16DsgSocInt = 0U;
 	s_flash_soc.u16MaxErrorPercent = OtherElement.u16Soc_V_100;
-    s_flash_soc.u16LearnState = STORAGE_SOC_STATE_TAG;
-    s_flash_soc.u16LearnAnchorSoc = 0xFFFFU;
-	s_flash_soc.u32CycleTimes = 300U;
-	s_flash_soc.u32CapFull = (UINT32)HOST_CAP_FACTORY_AS10;
-	s_flash_soc.u32CapNow = host_cap_now_from_soc(soc);
-	s_flash_soc.u32LearnPassedAs10 = 0U;
+	s_flash_soc.cycles_x100 = 300U;
+	s_flash_soc.basis_as10 = (UINT32)HOST_CAP_FACTORY_AS10;
+	s_flash_soc.remaining_as10 = host_cap_now_from_soc(soc);
+	s_flash_soc.discharged_remainder_as10 = 0U;
 	s_flash_soc.u16Flags = 0U;
 	s_flash_soc_valid = 1U;
 }
@@ -333,9 +327,8 @@ static double host_true_soc(double cap_now)
 
 static UINT16 host_internal_soc(void)
 {
-	if (s_flash_soc.u32CapFull == 0U) return s_flash_soc.u16SocNow;
-	return (UINT16)(((uint64_t)s_flash_soc.u32CapNow * 100U + s_flash_soc.u32CapFull / 2U) /
-					s_flash_soc.u32CapFull);
+	return (UINT16)(((uint64_t)s_flash_soc.remaining_as10 * 100U + s_flash_soc.basis_as10 / 2U) /
+					s_flash_soc.basis_as10);
 }
 
 static void host_emit_row(const char *scenario,

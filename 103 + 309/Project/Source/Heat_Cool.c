@@ -1,6 +1,8 @@
 #include "main.h"
 #include "Heat_Cool.h"
 
+static struct HEAT_COOL_ELEMENT Heat_Cool_Element = HeatCoolElement_Default;
+
 static  void Heat_Control(void);
 
 void InitHeat_Cool(void)

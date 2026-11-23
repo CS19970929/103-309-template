@@ -164,6 +164,7 @@ static struct {
     struct { struct { UINT8 SC, PF; } bits; } REG_BSTATUS1;
 } SH367309_Reg_Store;
 static UINT8 hardware_conf=0x38, AFE_PARAM_WRITE_Flag;
+static UINT8 StorageFlash_ConfigRestartPending(void) { return 0U; }
 static int reads, writes, fail_read, fail_write, bad_verify;
 #define MTP_CONF 0x40
 #define ERROR_AFE1 2
@@ -452,7 +453,7 @@ PARAMETER_STUBS = r'''
 #define RS485_ERROR_CMD_INVALID 3
 struct RS485MSG { UINT16 u16Buffer[160]; UINT8 AckType, ErrorType; };
 static int save_calls, save_fails;
-static UINT8 StorageFlash_SaveParameters(UINT8 cycle_count_written) { ++save_calls; return (UINT8)!save_fails; }
+static UINT8 StorageFlash_SaveParameters(void) { ++save_calls; return (UINT8)!save_fails; }
 static void InitData_SOC(void) {}
 '''
 
@@ -532,6 +533,7 @@ static UINT8 AFE_IsReady(void) { return (UINT8)ready_fail; }
 static void close_ctlc(void) { ctl=0; }
 static void open_ctlc(void) { ctl=1; }
 static void initAFE1_IIC(void) {}
+static void SOC_ResetVoltageCalibration(void) {}
 static void AfeCurrent_StartupZeroCal(void) { ++calibration_calls; }
 static UINT8 App_SH367309_Monitor(void) { return 1U; }
 '''

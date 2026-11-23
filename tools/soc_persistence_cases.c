@@ -34,204 +34,76 @@ static void persistence_boot(void)
     for(i=0;i<32;i++) g_stCellInfoReport.u16VCell[i]=i<SeriesNum ? 3300U : 61001U;
 }
 
-static void persistence_prepare(void)
-{
-    STORAGE_FLASH_SOC_DATA data;
-    memset((void *)FLASH_PARAMETER_RESET_BEGIN,0xFF,16384);
-    memset((void *)FLASH_STATS_A,0x5A,2048);
-    update_generation=update_mask=0;
-    cut_after=-1;error_after_commit=0;
-    persistence_boot();
-    assert(StorageFlash_LoadSocData(&data));
-    data.u16SocNow=80U;data.u32CapNow=data.u32CapFull*80U/100U;
-    data.u32CycleTimes=12345;data.u32LearnPassedAs10=1234;
-    assert(StorageFlash_SaveSocData(&data));InitData_SOC();
-}
-
-static void test_soc_smooth_persistence(void)
-{
-    STORAGE_FLASH_SOC_DATA old,data;
-    int total,cut,ack;
-    unsigned i;
-    UINT32 set_capacity;
-    persistence_prepare();assert(StorageFlash_LoadSocData(&old));
-    mutations=0;persistence_boot();assert(!mutations);
-    assert(sizeof(old)==40U && offsetof(STORAGE_FLASH_SOC_DATA,u32CapNow)==12U &&
-           offsetof(STORAGE_FLASH_SOC_DATA,u16Reserved)==30U);
-
-    /* Manual command is an atomic capacity jump. A failed write restores
-       the old RAM capacity, and reboot sees either the old or new journal. */
-    save_flash();mutations=0;
-    assert(SOC_RequestSetOnce(35));total=mutations;
-    assert(StorageFlash_LoadSocData(&data));
-    set_capacity=(UINT32)((uint64_t)data.u32CapFull*35U/100U);
-    assert(data.u32CapNow==set_capacity && data.u16LearnAnchorSoc==SOC_NO_MANUAL_TARGET &&
-           !data.u16SocNow && !data.u16DsgSocInt && !data.u16Reserved[3U]);
-    for(cut=0;cut<=total;cut++) {
-        restore_flash();persistence_boot();mutations=0;cut_after=cut;
-        ack=SOC_RequestSetOnce(35);cut_after=-1;persistence_boot();
-        assert(StorageFlash_LoadSocData(&data));
-        assert(data.u32CapNow==(ack ? set_capacity : old.u32CapNow));
-        assert(s_soc.now_as10==data.u32CapNow);
-    }
-    printf("PASS manual SOC atomic commit: %d half-word cuts, ACK iff new capacity durable\n",total+1);
-
-    /* CRC failure in the newly committed capacity falls back to the
-       previous valid snapshot rather than interpreting corrupted SOC. */
-    restore_flash();persistence_boot();assert(SOC_RequestSetOnce(35));
-    {
-        UINT32 addr=Storage_StateLatest()+sizeof(STORAGE_RECORD)+
-            offsetof(STORAGE_STATE,soc)+offsetof(STORAGE_FLASH_SOC_DATA,u32CapNow);
-        *(UINT8 *)addr^=1U;
-        persistence_boot();
-        assert(s_soc.now_as10==old.u32CapNow);
-    }
-
-    /* A confirmed full goal is durable, and neither boot nor low-voltage
-       relaxation consumes the smooth correction budget instantaneously. */
-    persistence_prepare();persistence_current_ma=200;
-    g_stCellInfoReport.u16VCellMax=g_stCellInfoReport.u16VCell[0]=3550U;
-    for(i=0;i<60;i++) {tick+=20U;App_SOC(1,1);}
-    assert(SOC_HasPendingFull() && SOC_SaveSnapshot());
-    assert(StorageFlash_LoadSocData(&data));
-    assert((data.u16Flags & SOC_TARGET_FULL)!=0U);
-    persistence_boot();assert(SOC_HasPendingFull());
-    {
-        UINT32 before=s_soc.now_as10;
-        tick+=20U;App_SOC(1,1);
-        assert(s_soc.now_as10==before);
-        for(i=0;i<520U;i++) {tick+=20U;App_SOC(1,1);}
-        assert(s_soc.now_as10==s_soc.full_as10 && !SOC_HasPendingFull());
-    }
-    puts("PASS full target restore: voltage relaxed, no reboot catch-up, eventual100");
-
-    /* Low-voltage entry is retained across torn state-page writes: the
-       original reference must not be recomputed from an already smaller SOC. */
-    persistence_prepare();persistence_current_ma=-100;
-    g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCell[1]=3040U;
-    for(i=0;i<150;i++) {tick+=20U;App_SOC(1,1);}
-    {
-        UINT32 entry=s_soc.low_entry_as10;
-        assert(entry!=0U && StorageFlash_LoadSocData(&old));
-        save_flash();mutations=0;
-        assert(SOC_SaveSnapshot());total=mutations;
-        assert(StorageFlash_LoadSocData(&data));
-        for(cut=0;cut<=total;cut++) {
-            restore_flash();persistence_boot();mutations=0;cut_after=cut;
-            (void)StorageFlash_SaveSocData(&data);cut_after=-1;persistence_boot();
-            assert(s_soc.now_as10==old.u32CapNow || s_soc.now_as10==data.u32CapNow);
-            assert(s_soc.low_entry_as10==entry);
-            persistence_current_ma=-100;
-            g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCell[1]=3040U;
-            for(i=0;i<60;i++) {tick+=20U;App_SOC(1,1);}
-            assert(s_soc.low_entry_as10==entry);
-        }
-    }
-    printf("PASS low entry persistence: %d half-word cuts, no compounded correction\n",total+1);
-}
-
-static void persistence_write(UINT16 value,UINT8 with_capacity,struct RS485MSG *msg)
+static void persistence_write(UINT16 address,UINT16 count,UINT16 first,UINT16 second,struct RS485MSG *msg)
 {
     memset(msg,0,sizeof(*msg));
-    msg->u16Buffer[5]=(UINT8)(with_capacity ? 2 : 1);
-    msg->u16Buffer[6]=(UINT8)(with_capacity ? 4 : 2);
-    if(with_capacity) {
-        msg->u16Buffer[7]=1;msg->u16Buffer[8]=0xEA; /* 490:49.0 Ah */
-        msg->u16Buffer[9]=(UINT8)(value>>8);msg->u16Buffer[10]=(UINT8)value;
-    } else {
-        msg->u16Buffer[7]=(UINT8)(value>>8);msg->u16Buffer[8]=(UINT8)value;
-    }
-    Sci_WrRegs_0x10_OtherElement((UINT16)(with_capacity ? 0x2318 : 0x2319),msg);
+    msg->u16Buffer[5]=(UINT8)count;msg->u16Buffer[6]=(UINT8)(count*2U);
+    msg->u16Buffer[7]=(UINT8)(first>>8);msg->u16Buffer[8]=(UINT8)first;
+    msg->u16Buffer[9]=(UINT8)(second>>8);msg->u16Buffer[10]=(UINT8)second;
+    Sci_WrRegs_0x10_OtherElement(address,msg);
 }
 
-static void persistence_cycle_cuts(UINT8 rotation,UINT8 with_capacity,UINT8 same_value)
+static void test_soc_persistence(void)
 {
-    STORAGE_FLASH_SOC_DATA data;
-    STORAGE_FLASH_CONFIG_DATA config;
+    STORAGE_FLASH_SOC_DATA old,data;
     struct RS485MSG msg;
-    int total,cut,new_config=0;
-    UINT16 target;
-    persistence_prepare();target=same_value ? OtherElement.u16Soc_Cycle_times : 1U;
-    if(rotation) {
-        unsigned guard;
-        for(guard=0;guard<30;guard++) {
-            if((Storage_StateLatest()&1023U)==14U*STORAGE_STATE_SPAN) break;
-            STORAGE_STATE snapshot;
-            Storage_LoadState(&snapshot);
-            ++snapshot.reserved_aging[0];
-            assert(Storage_SaveState(&snapshot));
-        }
-        assert(guard<30);
+    int cut,writes,ok;
+    unsigned i;
+    UINT32 before,entry;
+    memset((void *)FLASH_STORAGE_BEGIN,0xFF,8192U);
+    persistence_boot();
+    assert(!StorageFlash_LoadSocData(&data));
+    assert(SOC_RequestSetOnce(80U));
+    assert(StorageFlash_LoadSocData(&old) && old.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
+    assert(sizeof(old)==28U && offsetof(STORAGE_FLASH_SOC_DATA,flags)==26U);
+    save_flash();mutations=0;
+    assert(SOC_RequestSetOnce(35U));writes=mutations;
+    for(cut=0;cut<=writes;cut++) {
+        restore_flash();persistence_boot();cut_after=cut;
+        ok=SOC_RequestSetOnce(35U);cut_after=-1;persistence_boot();
+        assert(StorageFlash_LoadSocData(&data));
+        assert(data.remaining_as10==(ok ? old.basis_as10*35U/100U : old.remaining_as10));
+        assert(s_soc.now_as10==data.remaining_as10);
+        assert(data.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
     }
-    save_flash();mutations=0;persistence_write(target,with_capacity,&msg);
-    assert(msg.AckType==RS485_ACK_POS);total=mutations;
-    for(cut=0;cut<=total;cut++) {
-        UINT8 committed;
-        restore_flash();persistence_boot();mutations=0;cut_after=cut;
-        persistence_write(target,with_capacity,&msg);
-        assert(Storage_LoadConfig(&config));
-        committed=(UINT8)(config.rw.reserved[STORAGE_SOC_CYCLE_GENERATION_INDEX]!=STORAGE_SOC_CYCLE_GENERATION_NONE);
-        assert((msg.AckType==RS485_ACK_POS)==committed);
-        cut_after=-1;persistence_boot();assert(StorageFlash_LoadSocData(&data));
-        assert(g_stCellInfoReport.SocElement.u16Soc==80);
-        if(committed) {
-            ++new_config;
-            assert(data.u32CycleTimes==(UINT32)target*100U && !data.u32LearnPassedAs10 && !data.u16DsgSocInt);
-            assert(data.u16Reserved[STORAGE_SOC_CYCLE_SNAPSHOT_INDEX]==config.rw.reserved[STORAGE_SOC_CYCLE_GENERATION_INDEX]);
-            assert(OtherElement.u16Soc_Ah==(with_capacity ? 490U : 245U));
-        } else {
-            assert(data.u32CycleTimes==12345 && data.u32LearnPassedAs10==1234);
-            assert(OtherElement.u16Soc_Ah==245U);
-        }
-        assert(g_stCellInfoReport.SocElement.u16Cycle_times==(committed ? target : 123U));
-        assert(g_stCellInfoReport.SocElement.u16CapacityNow==(UINT16)(OtherElement.u16Soc_Ah*8U));
-        assert(!memcmp((void *)FLASH_LOG_A,saved+(FLASH_LOG_A-FLASH_PARAMETER_RESET_BEGIN),4096));
-        mutations=0;persistence_boot();assert(!mutations); /* Recovery is idempotent. */
-    }
-    printf("PASS SOC cycle transaction: %d cuts, rotation%u mixed-capacity%u same-value%u; committed=%d, no stale cycle/SOH\n",total+1,rotation,with_capacity,same_value,new_config);
-}
 
-static void test_soc_cycle_persistence(void)
-{
-    STORAGE_FLASH_CONFIG_DATA config;
-    STORAGE_FLASH_SOC_DATA data;
-    struct RS485MSG msg;
-    unsigned recovery_cuts=0;int total,cut;
-    persistence_cycle_cuts(0,0,0);persistence_cycle_cuts(1,0,0);
-    persistence_cycle_cuts(0,1,0);persistence_cycle_cuts(0,0,1);
-    persistence_prepare();OtherElement.u16Soc_Cycle_times=42;
-    assert(StorageFlash_SaveParameters(1U));save_flash();mutations=0;
-    assert(StorageFlash_InitParameters());total=mutations;
-    for(cut=0;cut<=total;cut++) {
-        restore_flash();mutations=0;cut_after=cut;
-        if(!StorageFlash_InitParameters()) assert(errors); /* Boot must not run with incomplete recovery. */
-        cut_after=-1;persistence_boot();assert(StorageFlash_LoadSocData(&data));
-        assert(data.u32CycleTimes==4200 && !data.u32LearnPassedAs10);
-        mutations=0;persistence_boot();assert(!mutations);++recovery_cuts;
+    restore_flash();persistence_boot();mutations=0;
+    persistence_write(0x2318U,2U,490U,17U,&msg);
+    assert(msg.AckType==RS485_ACK_NEG && !mutations);
+    persistence_write(0x2319U,1U,17U,0U,&msg);writes=mutations;
+    assert(msg.AckType==RS485_ACK_POS && writes);
+    for(cut=0;cut<=writes;cut++) {
+        restore_flash();persistence_boot();cut_after=cut;
+        persistence_write(0x2319U,1U,17U,0U,&msg);cut_after=-1;persistence_boot();
+        assert(StorageFlash_LoadSocData(&data));
+        assert(data.cycles_x100==(msg.AckType==RS485_ACK_POS ? 1700U : old.cycles_x100));
+        assert(data.remaining_as10==old.remaining_as10);
+        assert(!memcmp((void *)FLASH_CONFIG_A,saved,2048U)); /* SOC owns cycle commands. */
     }
-    /* Complete a committed cycle command before a SOC module default update. */
-    restore_flash();update_generation=123U;update_mask=1U<<STORAGE_PARAM_SOC;
-    persistence_boot();assert(StorageFlash_LoadSocData(&data));
-    assert(data.u32CycleTimes==4200 && g_stCellInfoReport.SocElement.u16Cycle_times==42);
-    assert(OtherElement.u16Soc_Cycle_times!=42); /* New config default did not cancel the command. */
-    /* After completion, normal accumulated cycles must not be reset on boot. */
-    data.u32CycleTimes=4321;data.u32LearnPassedAs10=432;
-    assert(StorageFlash_SaveSocData(&data));persistence_boot();assert(StorageFlash_LoadSocData(&data));
-    assert(data.u32CycleTimes==4321 && data.u32LearnPassedAs10==432);
-    /* Generation wrap skips a stale snapshot tag, so it cannot look applied. */
-    persistence_prepare();assert(Storage_LoadConfig(&config));
-    config.rw.reserved[STORAGE_SOC_CYCLE_GENERATION_INDEX]=0xFFFE;
-    assert(Storage_SaveConfig(&config));assert(StorageFlash_LoadSocData(&data));
-    data.u16Reserved[STORAGE_SOC_CYCLE_SNAPSHOT_INDEX]=1;
-    assert(StorageFlash_SaveSocData(&data));OtherElement.u16Soc_Cycle_times=7;
-    assert(StorageFlash_SaveParameters(1U));assert(StorageFlash_GetSocCycleGeneration()==2);
-    persistence_boot();assert(g_stCellInfoReport.SocElement.u16Cycle_times==7);
-    /* Whole-Other defaults are also explicit cycle writes; failures have no SOC side effects. */
-    persistence_prepare();cut_after=0;mutations=0;memset(&msg,0,sizeof(msg));msg.u16Buffer[5]=1;
-    Sci_WrReg_0x06_Reset_OtherCanAdd(&msg);
-    assert(msg.AckType==RS485_ACK_NEG && g_stCellInfoReport.SocElement.u16Cycle_times==123);
-    cut_after=-1;memset(&msg,0,sizeof(msg));msg.u16Buffer[5]=1;
-    Sci_WrReg_0x06_Reset_OtherCanAdd(&msg);assert(msg.AckType==RS485_ACK_POS);
-    persistence_boot();assert(g_stCellInfoReport.SocElement.u16Cycle_times==OtherElement.u16Soc_Cycle_times);
-    printf("PASS SOC cycle recovery: %u interrupted boot retries; module update, accumulated cycles, tag wrap, defaults failure and current snapshots\n",recovery_cuts);
+    assert(g_stCellInfoReport.SocElement.u16Cycle_times==17U);
+    persistence_write(0x2318U,1U,490U,0U,&msg);
+    assert(msg.AckType==RS485_ACK_POS && s_soc.full_as10==old.basis_as10*2U);
+    persistence_boot();assert(s_soc.now_as10==old.remaining_as10*2U);
+    assert(s_soc.cycle_x100==1700U);
+
+    persistence_current_ma=-100; mutations=0;
+    g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCell[1]=3040U;
+    for(i=0;i<150U;i++) {tick+=20U;App_SOC(1,1);}
+    assert(!mutations && s_soc.low_entry_as10);
+    entry=s_soc.low_entry_as10;
+    assert(SOC_SaveSnapshot());
+    persistence_boot();assert(s_soc.low_entry_as10==entry);
+    assert(StorageFlash_LoadSocData(&data) && data.low_entry_as10==entry);
+    persistence_write(0x231BU,1U,3060U,0U,&msg);
+    assert(msg.AckType==RS485_ACK_POS && !s_soc.low_entry_as10);
+    persistence_boot();assert(!s_soc.low_entry_as10);
+
+    persistence_current_ma=200;
+    g_stCellInfoReport.u16VCellMax=g_stCellInfoReport.u16VCell[0]=3550U;
+    for(i=0;i<60U;i++) {tick+=20U;App_SOC(1,1);}
+    assert(SOC_HasPendingFull() && SOC_SaveSnapshot());
+    before=s_soc.now_as10;
+    persistence_boot();
+    assert(!SOC_HasPendingFull() && s_soc.now_as10==before);
+    puts("PASS SOC: manual and cycle cut points, mixed write rejection, capacity rescale, RAM integration and low-voltage context");
 }

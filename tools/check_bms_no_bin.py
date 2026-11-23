@@ -19,8 +19,6 @@ def main():
                         help='Write the verified AXF path for the calling workflow')
     parser.add_argument('--switch-mode', type=int, choices=[0, 1],
                         help='Override the switch mode in the disposable project only')
-    parser.add_argument('--storage-reset-generation', type=int,
-                        help='Override the full reset generation in the disposable project only')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     project = root / '103 + 309/Project/Users/CommomSH367309_16series_103RCT6_C.uvprojx'
@@ -34,10 +32,6 @@ def main():
         defines = target.find('TargetOption/TargetArmAds/Cads/VariousControls/Define')
         defines.text = (defines.text or '') + f',PROJECT_CFG_SWITCH_MODE={args.switch_mode}'
         print(f'Switch mode override: {args.switch_mode}', flush=True)
-    if args.storage_reset_generation is not None:
-        defines = target.find('TargetOption/TargetArmAds/Cads/VariousControls/Define')
-        defines.text = (defines.text or '') + f',PROJECT_CFG_STORAGE_RESET_GENERATION={args.storage_reset_generation}'
-        print(f'Storage reset generation override: {args.storage_reset_generation}', flush=True)
     temp_root = Path(tempfile.gettempdir()) / 'CodexTemp/103-309-copy'
     temp_root.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='no-bin-', dir=temp_root))

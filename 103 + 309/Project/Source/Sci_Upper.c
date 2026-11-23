@@ -102,12 +102,23 @@ void Sci_Deal_ReadRegs_0x03(struct RS485MSG *s)
 void Sci_Deal_WrReg_0x06(struct RS485MSG *s)
 {
 #if PROJECT_CFG_HOST_WRITE_ENABLE
-	UINT16 u16SciRegAddr;
+    UINT16 u16SciRegAddr=(UINT16)(s->u16Buffer[3] | (s->u16Buffer[2]<<8));
+    if (StorageFlash_ConfigRestartPending()) {
+        Sci_SetWrError(s,RS485_ERROR_NO_PERMISSION);
+        return;
+    }
+    if (u16SciRegAddr==RS485_CMD_ADDR_RESET_CONFIG) {
+        if (s->u16Buffer[0]!=RS485_SLAVE_ADDR || s->u16Buffer[4]!=0U || s->u16Buffer[5]!=1U)
+            Sci_SetWrError(s,RS485_ERROR_DATA_INVALID);
+        else if (!StorageFlash_ResetConfig())
+            Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
+        else s->reset_after_tx=APP_RESTART_CONFIG;
+        return;
+    }
 	if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
 		Sci_SetWrError(s, RS485_ERROR_NO_PERMISSION);
 		return;
 	}
-	u16SciRegAddr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
 	switch (u16SciRegAddr)
 	{
 	case RS485_CMD_ADDR_SET_BAUD_MODE:
@@ -328,8 +339,8 @@ static void Sci_ApplyProtectSideEffects(UINT16 offset, UINT16 count)
 static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count, UINT8 afe_changed)
 {
 
-    if (Sci_RangeOverlaps(offset, count, 24, 2))
-        SOC_ApplyParameters(Sci_RangeOverlaps(offset, count, 25, 1));
+    if (Sci_RangeOverlaps(offset, count, 24U, 1U))
+        SOC_ApplyCapacity();
     if (Sci_RangeOverlaps(offset, count, 26, 2) ||
         Sci_RangeOverlaps(offset, count, 28, 1)) {
         SOC_ResetVoltageCalibration();
@@ -350,6 +361,10 @@ void Sci_Deal_WrRegs_0x10(struct RS485MSG *s)
 {
 #if PROJECT_CFG_HOST_WRITE_ENABLE
 	UINT16 u16SciRegStartAddr = (UINT16)(s->u16Buffer[3] + (s->u16Buffer[2] << 8));
+	if (StorageFlash_ConfigRestartPending()) {
+        Sci_SetWrError(s,RS485_ERROR_NO_PERMISSION);
+        return;
+    }
 	if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
 		if (u16SciRegStartAddr == RS485_CMD_ADDR_FLASH_CONNECT)
 			Sci_WrRegs_0x10_FlashConnect(s);
@@ -692,7 +707,8 @@ void Sci_ACK_0x03_RW_Data_OtherCanAdd(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 
 	for (j = 0; j < E2P_PARA_NUM_OTHER_ELEMENT1; j++)
 	{
-		u16SciTemp = *(&OtherElement.u16Balance_OpenVoltage + j);
+		u16SciTemp = (j==25U) ? g_stCellInfoReport.SocElement.u16Cycle_times :
+            *(&OtherElement.u16Balance_OpenVoltage + j);
 		Sci_PutWordBE(t_u8BuffTemp, &i, u16SciTemp);
 	}
 }
@@ -1109,7 +1125,7 @@ void Sci_WrRegs_0x10_CalibCoef(UINT16 u16Channel, struct RS485MSG *s)
 	g_u16CalibCoefK[calib_index] = k;
 	g_i16CalibCoefB[calib_index] = b;
 
-	if (!StorageFlash_SaveParameters(0U))
+	if (!StorageFlash_SaveParameters())
 	{
 		g_u16CalibCoefK[calib_index] = old_k;
 		g_i16CalibCoefB[calib_index] = old_b;
@@ -1166,7 +1182,7 @@ void Sci_WrRegs_0x10_Protect(UINT16 u16Channel, struct RS485MSG *s)
         return;
     }
 
-	if (!StorageFlash_SaveParameters(0U))
+	if (!StorageFlash_SaveParameters())
 	{
 		Sci_CopyWords(base, snapshot, E2P_PARA_NUM_PROTECT);
 		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -1207,6 +1223,12 @@ void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
 		return;
 	}
 
+    if (Sci_RangeOverlaps(offset,u16WrRegNum,25U,1U)) {
+        if (u16WrRegNum!=1U) Sci_SetWrError(s,RS485_ERROR_DATA_INVALID);
+        else if (!SOC_SetCycles(Sci_GetWrValue(s,0U))) Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
+        return;
+    }
+
 	if (!Sci_WrValuesInRange(s,
 							 offset,
 							 u16WrRegNum,
@@ -1234,10 +1256,9 @@ void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
         Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
         return;
     }
-    if (!Sci_RangeOverlaps(offset,u16WrRegNum,25U,1U) &&
-        memcmp(snapshot,base,sizeof(snapshot))==0) return;
+    if (memcmp(snapshot,base,sizeof(snapshot))==0) return;
 
-	if (!StorageFlash_SaveParameters(Sci_RangeOverlaps(offset, u16WrRegNum, 25U, 1U)))
+	if (!StorageFlash_SaveParameters())
 	{
 		Sci_CopyWords(base, snapshot, E2P_PARA_NUM_OTHER_ELEMENT1);
 		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -1261,7 +1282,7 @@ void Sci_WrRegs_0x10_FlashConnect(struct RS485MSG *s)
 		}
 		else
 		{
-			s->reset_after_tx = 1U;
+			s->reset_after_tx = APP_RESTART_IAP;
 		}
 	}
 	else
@@ -1319,7 +1340,7 @@ void Sci_WrReg_0x06_Reset_CalibCoef(struct RS485MSG *s)
 		g_i16CalibCoefB[MDL_IDSG] = SYSBDEFAULT;
 	}
 
-	if (!StorageFlash_SaveParameters(0U))
+	if (!StorageFlash_SaveParameters())
 	{
 		g_u16CalibCoefK[MDL_ICHG] = old_chg_k;
 		g_i16CalibCoefB[MDL_ICHG] = old_chg_b;
@@ -1369,7 +1390,7 @@ void Sci_WrReg_0x06_Reset_ProtectElement(struct RS485MSG *s)
 			*(base + i) = *(&PrtE2PARAS_Default.u16VcellOvp_First + i);
 		}
 
-		if (!StorageFlash_SaveParameters(0U))
+		if (!StorageFlash_SaveParameters())
 		{
 			Sci_CopyWords(base, snapshot, E2P_PARA_NUM_PROTECT);
 			Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -1401,7 +1422,14 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 			*(base + i) = *(&OtherElement_Default.u16Balance_OpenVoltage + i);
 		}
 
-		if (!StorageFlash_SaveParameters(1U))
+        if (memcmp(base,snapshot,sizeof(snapshot))==0) return;
+        if (memcmp(base+28U,snapshot+28U,3U*sizeof(UINT16))!=0 &&
+            (AFE_GetParameterApplyStatus()==1U || !AFE_PreflightSettings(base[28],base[29],base[30]))) {
+            Sci_CopyWords(base,snapshot,E2P_PARA_NUM_OTHER_ELEMENT1);
+            Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
+            return;
+        }
+        if (!StorageFlash_SaveParameters())
 		{
 			Sci_CopyWords(base, snapshot, E2P_PARA_NUM_OTHER_ELEMENT1);
 			Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);

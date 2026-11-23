@@ -37,9 +37,10 @@ static void test_smooth_full(void)
     smooth_tick(0,3300,3550,1,1);
     assert(SOC_HasPendingFull());
     assert(SOC_SaveSnapshot());
-    InitData_SOC();assert(SOC_HasPendingFull());
+    before=s_soc.now_as10;InitData_SOC();
+    assert(!SOC_HasPendingFull() && s_soc.now_as10==before);
     smooth_seconds(70,0,3300,3400);
-    assert(soc_percent()==100U && !SOC_HasPendingFull());
+    assert(s_soc.now_as10==before && !SOC_HasPendingFull());
     /* Charger tail current can be zero for the entire detected window:
        a consistently high whole pack still qualifies a full endpoint. */
     reset_case(245,70);
@@ -108,8 +109,8 @@ static void test_smooth_manual_bounds(void)
         UINT32 expected;UINT8 target=targets[i];
         reset_case(245,50);assert(SOC_RequestSetOnce(target));
         expected=(UINT32)((uint64_t)s_soc.full_as10*target/100U);
-        assert(s_soc.now_as10==expected && stored.u32CapNow==expected &&
-               stored.u16LearnAnchorSoc==SOC_NO_MANUAL_TARGET);
+        assert(s_soc.now_as10==expected && stored.remaining_as10==expected &&
+               stored.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
         smooth_seconds(20,0,3300,3300);
         assert(s_soc.now_as10==expected);
         InitData_SOC();assert(s_soc.now_as10==expected);
@@ -162,7 +163,7 @@ static void test_smooth_restore_and_sleep(void)
            g_stCellInfoReport.SocElement.u16Soc==0U);
     attempts=save_attempts;g_stLowPowerRtcStatus.mode=DEEP_MODE;
     assert(LowPowerSleep_SaveResetState());
-    assert(save_attempts==attempts+1 && stored.u32CapNow==0U);
+    assert(save_attempts==attempts+1 && stored.remaining_as10==0U);
     InitData_SOC();assert(s_soc.now_as10==0U);
     g_stLowPowerRtcStatus.mode=NO_SLEEP;run_seconds(20,100,3300);
     assert(s_soc.now_as10==20U);
@@ -201,14 +202,14 @@ static void test_repeated_soc_endpoints(void)
     }
     puts("PASS SOC endpoints: 3 full-discharge-validated-UV cycles, durable zero/full anchors, genuine cycles only");
 }
-static void test_smooth_tag_and_parameter_reset(void)
+static void test_smooth_flags_and_parameter_reset(void)
 {
     struct RS485MSG msg;UINT32 before;
-    reset_case(245,50);stored.u16LearnState=1;InitData_SOC();
+    reset_case(245,50);stored.flags=2U;InitData_SOC();
     assert(soc_percent()==60U);
     reset_case(245,50);assert(SOC_RequestSetOnce(35));InitData_SOC();
-    assert(soc_percent()==35U && stored.u16LearnAnchorSoc==SOC_NO_MANUAL_TARGET);
-    stored.u16LearnState=0x534DU;InitData_SOC();assert(soc_percent()==60U);
+    assert(soc_percent()==35U && stored.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
+    stored.flags=2U;InitData_SOC();assert(soc_percent()==60U);
     reset_case(245,50);smooth_seconds(12,200,3300,3550);
     assert(SOC_HasPendingFull());before=s_soc.now_as10;
     write_parameter(0x231A,3600,&msg);
@@ -219,5 +220,5 @@ static void test_smooth_tag_and_parameter_reset(void)
     assert(msg.AckType==RS485_ACK_POS && !s_soc.calibration_flags);
     assert(SOC_SaveSnapshot());InitData_SOC();
     assert(!SOC_HasPendingFull() && s_soc.now_as10==before);
-    puts("PASS reset: tag guard, immediate host override and SOC100/SOC0 parameter invalidation");
+    puts("PASS reset: flags validation, immediate host override and SOC100/SOC0 parameter invalidation");
 }

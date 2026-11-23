@@ -6,7 +6,6 @@
 
 /* Confirmed STM32F103CB: 128 KiB Flash, 1 KiB erase page. */
 #define FLASH_STORAGE_PAGE_SIZE ((UINT32)0x400U)
-#define FLASH_PARAMETER_RESET_BEGIN ((UINT32)0x0801C000U)
 
 /* Counts shared by runtime parameters and host register windows. */
 #define E2P_PARA_NUM_PROTECT 65
@@ -15,17 +14,8 @@
 
 #define FLASH_STORAGE_AFE_WORD_COUNT     ((UINT16)24)
 #define FLASH_STORAGE_LOG_RECORD_COUNT   ((UINT16)100)
-#define FLASH_STORAGE_SOC_DATA_VERSION ((UINT16)0x0002)
-
-#define STORAGE_SOC_CYCLE_GENERATION_NONE 0xFFFFU
-#define STORAGE_SOC_CYCLE_PARAMETER_INDEX 25U
-#define STORAGE_SOC_CYCLE_SNAPSHOT_INDEX 0U
-/* V2 layout is fixed. The current tag omits derived percentages/inverse;
- * the old tag pair is read only for existing smooth-calibration snapshots. */
-#define STORAGE_SOC_STATE_TAG 0x5343U
-#define STORAGE_SOC_LOW_ENTRY_LO_INDEX 1U
-#define STORAGE_SOC_LOW_ENTRY_HI_INDEX 2U
-#define BATTERY_NUMBER_LENGTH 11U
+#include "Config.h"
+#define SOC_SNAPSHOT_MANUAL_OVERRIDE 1U
 #define FLASH_NORMAL_SLEEP_VALUE         ((UINT16)0x1234)
 #define FLASH_DEEP_SLEEP_VALUE           ((UINT16)0x1235)
 #define FLASH_HICCUP_SLEEP_VALUE         ((UINT16)0x1236)
@@ -35,20 +25,11 @@
 
 #define BOOT_FLAG_RESET_VALUE            FLASH_SLEEP_RESET_VALUE
 
-typedef struct
-{
-	UINT16 u16FormatVersion;
-	UINT16 u16SocNow;           /* Reserved: always zero in current snapshots. */
-	UINT16 u16DsgSocInt;        /* Reserved: always zero in current snapshots. */
-	UINT16 u16MaxErrorPercent;  /* Full-calibration voltage, mV. */
-	UINT32 u32CycleTimes;       /* Equivalent discharge cycles * 100. */
-	UINT32 u32CapNow;           /* Remaining capacity, 0.1 A*s. */
-	UINT32 u32CapFull;          /* Capacity basis for proportional restore. */
-	UINT32 u32LearnPassedAs10;  /* Discharge below the next 0.01 cycle. */
-	UINT16 u16LearnAnchorSoc;   /* Retired manual-target slot; new snapshots use 0xFFFF. */
-	UINT16 u16LearnState;       /* SOC state tag, not a learning state. */
-	UINT16 u16Flags;            /* Confirmed full, charge evidence; old empty tag is retired. */
-	UINT16 u16Reserved[4];      /* Cycle generation, low reference lo/hi, unused. */
+typedef struct {
+    UINT32 remaining_as10, basis_as10, cycles_x100, discharged_remainder_as10;
+    UINT32 low_entry_as10;
+    UINT16 low_context_start_mv, low_context_afe_uv_mv, low_context_series_count;
+    UINT16 flags;
 } STORAGE_FLASH_SOC_DATA;
 
 /* STM32F103CB: eight 1 KiB pages. Statistics are outside parameter resets. */
@@ -66,7 +47,9 @@ typedef struct
 UINT16 StorageFlash_GetDiagnostics(void);
 void StorageFlash_ReportSocFailure(void);
 UINT8 StorageFlash_InitParameters(void);
-UINT8 StorageFlash_SaveParameters(UINT8 cycle_count_written);
+UINT8 StorageFlash_SaveParameters(void);
+UINT8 StorageFlash_ResetConfig(void);
+UINT8 StorageFlash_ConfigRestartPending(void);
 UINT16 StorageFlash_GetBaudMode(void);
 UINT8 StorageFlash_SetBaudMode(UINT16 mode);
 UINT8 StorageFlash_ReadSerialNumber(UINT8 *serial, UINT16 length);
@@ -83,12 +66,13 @@ UINT8 StorageFlash_ClearFaultStatistics(void);
 void StorageFlash_StatisticsTask(void);
 void StorageFlash_FlushStatistics(void);
 
+#define APP_RESTART_IAP 1U
+#define APP_RESTART_CONFIG 2U
 UINT8 AppUpgrade_RequestIap(void);
 
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveAfeData(const UINT16 *values, UINT16 word_count);
-UINT16 StorageFlash_GetSocCycleGeneration(void);
 UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2]);
 
 void App_FlashUpdate(void);
