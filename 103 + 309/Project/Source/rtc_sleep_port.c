@@ -93,9 +93,8 @@ UINT32 RtcSleep_PortGetLastWakeupSeconds(void)
 
 void RtcSleep_PortAddRuntimeSeconds(UINT32 seconds)
 {
-    extern UINT32 su32_Interval_S_Tcnt;
 
-    su32_Interval_S_Tcnt += seconds;
+    LogRecord_AddElapsedSeconds(seconds);
 }
 
 void cpu_frequency_conf(void)

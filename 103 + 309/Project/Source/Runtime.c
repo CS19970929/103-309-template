@@ -42,7 +42,7 @@ void Runtime_Boot(void)
 	}
 	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
     StorageFlash_InitStatistics(reset_cause,sleep_flag);
-    ReadEEPROM_EventRecord_Parameters();
+    LogRecord_Init();
 	if (storage_ready) InitAFE1();
 
 	if (storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) InitData_SOC();

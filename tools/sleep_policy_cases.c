@@ -142,7 +142,7 @@ static UINT8 RTC_IsStopWakeup(void) { return (UINT8)rtc_wake; }
 static UINT16 RtcSleep_PortGetCellMinMv(void) { return g_stCellInfoReport.u16VCellMin; }
 static UINT16 RtcSleep_PortGetLowVoltageSleepMv(void) { return OtherElement.u16Sleep_Vlow; }
 static UINT8 RtcSleep_PortIsOneSecondTick(void) { return (UINT8)one_second; }
-static void LogRecord_RequestSleep(void) { ++sleep_log_calls; sleep_log_seconds=runtime_seconds; }
+static void LogRecord_RecordSleep(void) { ++sleep_log_calls; sleep_log_seconds=runtime_seconds; }
 /* RESET_SLEEP_SOURCE */
 static UINT8 RtcSleep_PortUpdateRtcData(void) { return 1; }
 static UINT8 RtcSleep_AfePortUpdateRtcData(void) { return (UINT8)fake_afe_fresh; }

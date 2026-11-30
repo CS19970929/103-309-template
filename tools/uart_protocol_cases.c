@@ -415,6 +415,29 @@ int main(void)
     host_storage_init(); StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
     setup_report(); InitUSART_CommonUpper();
     test_report_cleanup();
+
+    /* The public 100-register view keeps its raw event/interval byte pairs. */
+    mutations=0;
+    LogRecord_Init(); LogRecord_Append(BMS_START_UP);
+    LogRecord_AddElapsedSeconds(61U); LogRecord_Append(VCELL_OVP);
+    modbus_request(mb,1U,3U,0xC008U,100U);
+    request(&s_port1,mb,8U); quiet(&s_port1);
+    assert(transmit(&s_port1,b)==205U && b[2]==200U && b[3]==VCELL_OVP && b[4]==1U &&
+           b[5]==BMS_START_UP && b[6]==0U && !mutations);
+    LogRecord_Save();
+    modbus_request(mb,1U,6U,0x1007U,1U);
+    cut_after=mutations;
+    request(&s_port2,mb,8U); quiet(&s_port2);
+    assert(transmit(&s_port2,b)==5U && b[1]==0x86U);
+    cut_after=-1;
+    request(&s_port2,mb,8U); quiet(&s_port2);
+    assert(transmit(&s_port2,b)==8U && b[1]==0x06U);
+    LogRecord_Init();
+    modbus_request(mb,1U,3U,0xC008U,100U);
+    request(&s_port1,mb,8U); quiet(&s_port1);
+    assert(transmit(&s_port1,b)==205U && b[2]==200U);
+    for(i=3U;i<203U;++i) assert(b[i]==0U);
+    puts("PASS 0xC008/0x1007: live RAM bytes, durable clear and failed-clear exception");
     /* Error recovery remains active after diagnostic counters are removed. */
     for(i=0;i<2;++i) {
         struct SCI_PORT *port=i ? &s_port2 : &s_port1;
@@ -472,7 +495,7 @@ int main(void)
     Sci_CustomerUpdateCounters(); assert(StorageFlash_ReadStatistics(counters));
     assert(counters[0]==0 && counters[3]==0 && counters[10]==1);
     SH367309_Reg_Store.REG_BSTATUS1.bits.SC=0; Sci_CustomerUpdateCounters();
-    s_statistics.data.count[0]=70000; s_statistics.dirty=1; StorageFlash_FlushStatistics();
+    s_statistics.data.count[0]=70000; s_statistics.state=STATS_DIRTY; StorageFlash_FlushStatistics();
     SH367309_Reg_Store.REG_BSTATUS1.bits.SC=1;
     Sci_CustomerUpdateCounters(); assert(StorageFlash_ReadStatistics(counters) && counters[0]==70001);
     request(&s_port2,counters_request,7); Sci_ServicePort(&s_port2);
@@ -483,7 +506,7 @@ int main(void)
     mutations=0; cut_after=0;
     request(&s_port2,clear_request,9); Sci_ServicePort(&s_port2);
     assert(transmit(&s_port2,b)==7 && b[2]==0x80); cut_after=-1;
-    s_statistics.available=0;
+    s_statistics.state=STATS_UNAVAILABLE;
     request(&s_port1,counters_request,7); Sci_ServicePort(&s_port1);
     assert(transmit(&s_port1,b)==7 && b[2]==0x80 && b[3]==0);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);

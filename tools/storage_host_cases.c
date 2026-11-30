@@ -21,7 +21,6 @@ static UINT32 SysTime_Get10msTickCount(void) { return tick; }
 #include "Flash.h"
 struct RS485MSG;
 #include "LogRecord.h"
-#define PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC 0
 static int mutations, cut_after=-1, errors, error_after_commit;
 static UINT8 host_active_errors[ERROR_NUM+1];
 UINT8 System_ERROR_UserCallback(enum SYSTEM_ERROR_COMMAND error) {
@@ -64,8 +63,6 @@ static void host_storage_init(void) {
 /* STORAGE_HARDWARE_STUBS_END */
 /* Actual parameter tables, validators and boot initializer. */
 /* PARAMETER_HEADERS */
-#undef PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC
-#define PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC 0
 struct PRT_E2ROM_PARAS PRT_E2ROMParas;
 struct OTHER_ELEMENT OtherElement;
 UINT16 g_u16CalibCoefK[KB_NUM];
@@ -85,78 +82,98 @@ static void restore_flash(void) {
     memcpy((void *)FLASH_STORAGE_BEGIN,saved,sizeof(saved)); mutations=0; cut_after=-1;
     s_config_address=0U;
 }
-static void test_log(void) {
-    UINT8 expected[200]={0},before[200],actual[200],next[200];
-    UINT32 seconds;
-    int i,j,writes,cut,ok;
-    memset((void *)FLASH_LOG_A,0xFF,2048); memset(&s_log_record,0,sizeof(s_log_record));
-    for(i=0;i<402;++i) {
-        seconds=61; mutations=0;
-        assert(LogEvent_EEPROM(VCELL_OVP+(i % 10),&seconds));
-        memmove(expected+2,expected,198); expected[0]=(UINT8)(VCELL_OVP+i%10); expected[1]=1;
-        if(i!=0 && (i%134)!=0) assert(mutations==3); /* only 6 bytes per event */
-        memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
-        Sci_ACK_0x03_ReadRegs_EventRecord(actual); assert(!memcmp(expected,actual,200));
-    }
-    save_flash(); memcpy(before,expected,200);
-    seconds=61; mutations=0; assert(LogEvent_EEPROM(VCELL_UVP,&seconds)); writes=mutations;
-    Sci_ACK_0x03_ReadRegs_EventRecord(next);
-    for(cut=0;cut<=writes;++cut) {
-        restore_flash(); memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
-        seconds=61; cut_after=cut; LogEvent_EEPROM(VCELL_UVP,&seconds); cut_after=-1;
-        memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
+static void reload_log(void)
+{
+    memset(&s_log_record,0,sizeof(s_log_record));
+    LogRecord_Init();
+}
+
+static void test_log(void)
+{
+    UINT8 expected[200]={0}, before[200], actual[200], next[200];
+    UINT32 slot;
+    int i, cut, writes;
+
+    memset((void *)FLASH_LOG_A,0xA5,2048U); /* Older or otherwise unrecognized format. */
+    mutations=0; reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+    assert(!mutations && !memcmp(expected,actual,200));
+
+    /* RAM sees the newest 100 even before a save. */
+    for (i=0; i<402; ++i) {
+        LogRecord_AddElapsedSeconds(61U);
+        LogRecord_Append((LogEventArray)(VCELL_OVP+i%10));
+        memmove(expected+2,expected,198); expected[0]=(UINT8)(VCELL_OVP+i%10); expected[1]=1U;
         Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+        assert(!memcmp(expected,actual,200) && !mutations);
+    }
+    LogRecord_Save();
+    reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+    assert(!memcmp(expected,actual,200));
+    for (i=1; i<s_log_area.slots; ++i) {
+        LogRecord_AddElapsedSeconds(60U);
+        LogRecord_Append(DSG_OCP);
+        LogRecord_Save();
+    }
+    slot=Storage_FindSnapshot(&s_log_area,0);
+    assert(slot==FLASH_LOG_A+(s_log_area.slots-1U)*STORAGE_SLOT_SIZE(sizeof(STORAGE_FLASH_LOG_DATA)));
+
+    /* Every cut during rotation leaves the previous or the next complete view. */
+    save_flash(); Sci_ACK_0x03_ReadRegs_EventRecord(before);
+    LogRecord_Append(VCELL_UVP); Sci_ACK_0x03_ReadRegs_EventRecord(next);
+    mutations=0; LogRecord_Save(); writes=mutations;
+    for (cut=0; cut<=writes; ++cut) {
+        restore_flash(); reload_log();
+        LogRecord_Append(VCELL_UVP);
+        cut_after=cut; LogRecord_Save(); cut_after=-1;
+        Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+        assert(!memcmp(actual,next,200)); /* Failed save retains the newer RAM. */
+        reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
         assert(!memcmp(actual,before,200) || !memcmp(actual,next,200));
     }
-    restore_flash(); memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
-    /* Repeated incomplete slots plus rotation must retain the full last 100. */
-    seconds=61; assert(LogEvent_EEPROM(CHG_OCP,&seconds));
-    Sci_ACK_0x03_ReadRegs_EventRecord(before);
-    for(j=0;j<200;++j) {
-        seconds=61; mutations=0; cut_after=1;
-        assert(!LogEvent_EEPROM(CHG_OTP,&seconds)); cut_after=-1;
-        memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
-        Sci_ACK_0x03_ReadRegs_EventRecord(actual); assert(!memcmp(actual,before,200));
-    }
-    seconds=61; assert(LogEvent_EEPROM(DSG_OTP,&seconds));
-    save_flash(); Sci_ACK_0x03_ReadRegs_EventRecord(before);
-    mutations=0; assert(EEPROM_ResetData_EventRecord_ToDefault()); writes=mutations;
-    for(cut=0;cut<=writes;++cut) {
-        restore_flash(); memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
-        cut_after=cut; ok=EEPROM_ResetData_EventRecord_ToDefault(); cut_after=-1;
-        Sci_ACK_0x03_ReadRegs_EventRecord(actual); if(!ok) assert(!memcmp(actual,before,200));
-        memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
+
+    save_flash();
+    mutations=0; assert(LogRecord_Clear()); writes=mutations;
+    memset(expected,0,sizeof(expected));
+    for (cut=0; cut<=writes; ++cut) {
+        int ok;
+        restore_flash(); reload_log();
+        cut_after=cut; ok=LogRecord_Clear(); cut_after=-1;
         Sci_ACK_0x03_ReadRegs_EventRecord(actual);
-        memset(next,0,200); assert(!memcmp(actual,before,200) || !memcmp(actual,next,200));
+        assert(!memcmp(actual,ok ? expected : next,200));
+        reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+        assert(!memcmp(actual,ok ? expected : next,200));
     }
-    /* A failed event is retried, rather than swallowed by its RAM latch. */
-    restore_flash(); memset(&s_log_record,0,sizeof(s_log_record)); ReadEEPROM_EventRecord_Parameters();
-    seconds=100; mutations=0; cut_after=0; LogEvent_Record(1,CHG_OTP,&seconds);
-    assert(!s_log_record.eventLatch[CHG_OTP] && seconds==100);
-    cut_after=-1; LogEvent_Record(1,CHG_OTP,&seconds);
-    assert(s_log_record.eventLatch[CHG_OTP] && seconds==0);
-    {
-        const UINT32 page=Storage_LogLatestPage();
-        UINT32 offset;
-        UINT16 *crc=0;
-        for (offset=STORAGE_LOG_START; offset+sizeof(STORAGE_LOG_ENTRY)<=FLASH_STORAGE_PAGE_SIZE;
-             offset+=sizeof(STORAGE_LOG_ENTRY)) {
-            STORAGE_LOG_ENTRY *entry=(STORAGE_LOG_ENTRY *)(uintptr_t)(page+offset);
-            if (entry->commit==STORAGE_RECORD_COMMIT) crc=&entry->crc;
-        }
-        assert(crc); *crc^=1U;
-        mutations=0; ReadEEPROM_EventRecord_Parameters();
-        assert(!mutations && !StorageFlash_IsLogReadable());
-        assert(!StorageFlash_AppendLog(CHG_OTP,1U) && !mutations);
-        assert(EEPROM_ResetData_EventRecord_ToDefault() && StorageFlash_IsLogReadable());
-        ReadEEPROM_EventRecord_Parameters(); assert(!s_log_record.point);
-    }
-    puts("PASS log: 6-byte appends, 402-event wrap/reboot, all rotation cut points, 200 torn writes, atomic clear, retry, corrupted append isolated, unchanged 200-byte host view");
+    restore_flash(); reload_log();
+    slot=Storage_FindSnapshot(&s_log_area,0);
+    ((STORAGE_RECORD *)slot)->crc^=1U;
+    reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+    assert(!memcmp(actual,before,200) && (StorageFlash_GetDiagnostics() & STORAGE_ERROR_LOG));
+    memset((void *)FLASH_LOG_A,0xFF,2U*FLASH_STORAGE_PAGE_SIZE);
+    *(UINT32 *)FLASH_LOG_A=STORAGE_LOG_MAGIC;
+    *(UINT16 *)(FLASH_LOG_A+14U)=STORAGE_RECORD_COMMIT;
+    reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+    assert(!memcmp(actual,expected,200) && (StorageFlash_GetDiagnostics() & STORAGE_ERROR_LOG));
+
+    mutations=0;
+    LogRecord_RecordState(1U, CHG_OTP);
+    for (i=0; i<300; ++i) LogRecord_RecordState(1U, CHG_OTP);
+    assert(s_log_record.ring.next==1U && !mutations);
+#if PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC > 0
+    LogRecord_RecordState(0U, CHG_OTP);
+    LogRecord_RecordState(1U, CHG_OTP); assert(s_log_record.ring.next==1U);
+    LogRecord_RecordState(0U, CHG_OTP);
+    s_log_record.uptime_s+=PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC;
+    LogRecord_RecordState(1U, CHG_OTP); assert(s_log_record.ring.next==2U);
+#endif
+    LogRecord_RecordSleep();
+    reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
+    assert(actual[0]==BMS_SLEEP && actual[2]==CHG_OTP && actual[1]==171U);
+    puts("PASS log: 402 RAM events, 100 newest-first, throttle, sleep save, rotation/clear cuts, CRC fallback");
 }
 static void test_statistics(void) {
     UINT32 counts[11],old_count,new_count;
     int i,writes,cut;
-    UINT32 page,entry_address;
+    UINT32 slot, span=STORAGE_SLOT_SIZE(sizeof(STORAGE_STATS_DATA));
     memset((void *)FLASH_STATS_A,0xFF,2048);
     mutations=0;
     StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
@@ -165,7 +182,7 @@ static void test_statistics(void) {
         memset((void *)FLASH_STATS_A,0xFF,2048); mutations=0; cut_after=cut;
         StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE); cut_after=-1;
         StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
-        assert(StorageFlash_ReadStatistics(counts) && (counts[10]==1 || counts[10]==2) && !s_statistics.dirty);
+        assert(StorageFlash_ReadStatistics(counts) && (counts[10]==1 || counts[10]==2) && s_statistics.state==STATS_SAVED);
     }
     memset((void *)FLASH_STATS_A,0xFF,2048);
     StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
@@ -190,7 +207,7 @@ static void test_statistics(void) {
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==0 && counts[10]==4);
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(0x3FF);
     assert(StorageFlash_ReadStatistics(counts) && counts[9]==1);
-    /* More than two page capacities: replay only the newest checkpoint/page. */
+    /* More than two page capacities of self-contained snapshots. */
     for(i=0;i<300;++i) { StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1); }
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_NORMAL_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==301 && counts[9]==1 && counts[10]==4);
@@ -203,15 +220,14 @@ static void test_statistics(void) {
         assert(StorageFlash_ReadStatistics(counts) && counts[0]==301 && (counts[10]==4 || counts[10]==5));
     }
     restore_flash(); StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
-    /* Fill this page, then cut every erase/header/checkpoint half-word at rotation. */
-    while(1) {
-        page=Storage_StatsPage();
-        entry_address=page+sizeof(STORAGE_RECORD)+sizeof(STORAGE_STATS_DATA);
-        while(entry_address+sizeof(STORAGE_STATS_ENTRY)<=page+1024 &&
-              !StorageFlash_IsAreaBlank(entry_address,sizeof(STORAGE_STATS_ENTRY))) entry_address+=sizeof(STORAGE_STATS_ENTRY);
-        if(entry_address+sizeof(STORAGE_STATS_ENTRY)>page+1024) break;
-        StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0 : 1);
+    /* Fill the current page, then cut every erase/program operation at rotation. */
+    for(i=0;i<s_stats_area.slots;++i) {
+        slot=Storage_FindSnapshot(&s_stats_area,0);
+        if ((slot & (FLASH_STORAGE_PAGE_SIZE-1U)) + span >= FLASH_STORAGE_PAGE_SIZE)
+            break;
+        StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0U : 1U);
     }
+    assert(i<s_stats_area.slots);
     assert(StorageFlash_ReadStatistics(counts)); old_count=counts[0];
     save_flash(); mutations=0;
     StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0 : 1);
@@ -222,15 +238,15 @@ static void test_statistics(void) {
         StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
         assert(StorageFlash_ReadStatistics(counts) && (counts[0]==old_count || counts[0]==new_count) && counts[10]==4);
     }
-    /* Delayed retry persists the RAM checkpoint, never re-adds uncertain deltas. */
+    /* A failed save retains the complete RAM counts for a later flush. */
     restore_flash(); StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     tick=UINT32_MAX-10; mutations=0; cut_after=0;
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1);
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1);
-    assert(s_statistics.dirty && !StorageFlash_ReadStatistics(counts));
+    assert(s_statistics.state==STATS_DIRTY && !StorageFlash_ReadStatistics(counts));
     new_count=s_statistics.data.count[0];
     cut_after=-1; mutations=0;
-    StorageFlash_FlushStatistics(); assert(!s_statistics.dirty);
+    StorageFlash_FlushStatistics(); assert(s_statistics.state==STATS_SAVED);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==new_count);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==new_count);
@@ -243,23 +259,33 @@ static void test_statistics(void) {
     }
     restore_flash(); StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     s_statistics.data.count[0]=0xFFFFFFFFUL; s_statistics.data.count[1]=70000;
-    s_statistics.dirty=1; StorageFlash_FlushStatistics();
+    s_statistics.state=STATS_DIRTY; StorageFlash_FlushStatistics();
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(3);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==0xFFFFFFFFUL && counts[1]==70001);
     error_after_commit=1; assert(StorageFlash_ClearFaultStatistics()); error_after_commit=0;
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(2);
-    assert(StorageFlash_ClearLog());
+    assert(LogRecord_Clear());
     assert(StorageFlash_InitParameters());
     assert(OtherElement.u16Sleep_TimeNormal==10080);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[1]==1 && counts[10]==4);
-    /* Committed corruption is an error, not a fresh zero lifetime counter. */
-    page=Storage_StatsPage();
-    *(UINT16 *)(page+sizeof(STORAGE_RECORD)+sizeof(STORAGE_STATS_DATA)+4)^=1;
+    /* A committed newer snapshot with corrupt data cannot silently roll back counters. */
+    slot=Storage_FindSnapshot(&s_stats_area,0);
+    ((STORAGE_RECORD *)slot)->crc^=1U;
+    mutations=0;
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
-    assert(!StorageFlash_ReadStatistics(counts) && !StorageFlash_ClearFaultStatistics());
-    puts("PASS statistics: 32-bit lifetime, 11 fields, deduplicated edges/reboots, STOP versus watchdog, rotation cuts, clear cuts, checkpoint-only recovery, saturation, reset/log isolation, corruption rejection");
+    assert(!StorageFlash_ReadStatistics(counts) && !StorageFlash_ClearFaultStatistics() && !mutations);
+    assert(StorageFlash_GetDiagnostics() & STORAGE_ERROR_STATS);
+    assert(StorageFlash_InitParameters() && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+
+    memset((void *)FLASH_STATS_A,0xFF,2U*FLASH_STORAGE_PAGE_SIZE);
+    *(UINT32 *)FLASH_STATS_A=0x53545331UL;
+    *(UINT16 *)(FLASH_STATS_A+12U)=0x5301U;
+    *(UINT16 *)(FLASH_STATS_A+14U)=STORAGE_RECORD_COMMIT;
+    StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
+    assert(StorageFlash_ReadStatistics(counts) && counts[0]==0U && counts[10]==1U);
+    puts("PASS statistics: 32-bit counts, both edges, boot/STOP/watchdog, power cuts, deferred retry, isolation and CRC error");
 }
 static void test_config(void)
 {

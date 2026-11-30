@@ -1,175 +1,93 @@
 #include "main.h"
 
-#define EVENT_RECORD_LENGTH 100
-
-typedef struct LOG_RECORD_RUNTIME_TAG
-{
-	UINT8 point;
-	UINT8 records[EVENT_RECORD_LENGTH][2];
-	LOG_RECORD_FLAG flags;
-	UINT32 uptimeSeconds;
-    UINT32 retryEvents;
-	UINT32 lastSaveSeconds[EVENT_NUM];
-	UINT8 lastSaveValid[EVENT_NUM];
-	UINT8 eventLatch[EVENT_NUM];
-	UINT8 cbcTemp;
-} LogRecordRuntime;
-
-UINT32 su32_Interval_S_Tcnt = 0;
-
-static LogRecordRuntime s_log_record;
-
-void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt);
-
-static UINT8 LogRecord_CanSaveEvent(LogEventArray event)
-{
+static struct {
+    STORAGE_FLASH_LOG_DATA ring;
+    UINT32 interval_s;
+    UINT32 active_events;
+    UINT8 startup_pending;
 #if PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC > 0
-	UINT32 elapsed;
-
-	if ((event == BMS_START_UP) || (event == BMS_SLEEP))
-	{
-		return 1;
-	}
-
-	if (event >= EVENT_NUM)
-	{
-		return 0;
-	}
-
-	if (!s_log_record.lastSaveValid[event])
-	{
-		return 1;
-	}
-
-	elapsed = s_log_record.uptimeSeconds - s_log_record.lastSaveSeconds[event];
-	return (elapsed >= (UINT32)PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC) ? 1U : 0U;
-#else
-	(void)event;
-	return 1;
+    UINT32 uptime_s;
+    UINT32 seen_events;
+    UINT32 last_event_s[EVENT_NUM];
 #endif
+} s_log_record;
+
+typedef char LogEventMaskCheck[(EVENT_NUM <= 32U) ? 1 : -1];
+
+static UINT8 LogRecord_IntervalCode(UINT32 elapsed_s)
+{
+    if (elapsed_s <= 60U) return 171U;
+    if (elapsed_s > 3600U * 168U) return 170U;
+    return (UINT8)((elapsed_s + 3599U) / 3600U);
 }
 
-static void LogRecord_MarkEventSaved(LogEventArray event)
+static void LogRecord_Append(LogEventArray event)
 {
-	if (event < EVENT_NUM)
-	{
-		s_log_record.lastSaveSeconds[event] = s_log_record.uptimeSeconds;
-		s_log_record.lastSaveValid[event] = 1;
-	}
+    STORAGE_FLASH_LOG_DATA *ring = &s_log_record.ring;
+    UINT8 *record = ring->records[ring->next];
+
+    record[0] = (UINT8)event;
+    record[1] = event == BMS_START_UP ? 0U : LogRecord_IntervalCode(s_log_record.interval_s);
+    if (++ring->next == FLASH_STORAGE_LOG_RECORD_COUNT)
+        ring->next = 0U;
+    s_log_record.interval_s = 0U;
+}
+
+static void LogRecord_RecordState(UINT8 active, LogEventArray event)
+{
+    UINT32 mask = 1UL << (UINT8)event;
+    UINT8 was_active = (UINT8)((s_log_record.active_events & mask) != 0U);
+
+    if (active) s_log_record.active_events |= mask;
+    else s_log_record.active_events &= ~mask;
+    /* Historical CBC records both transitions. Other faults record a rise. */
+    if (was_active == (active != 0U) || (!active && event != CBC_ERR))
+        return;
+
+#if PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC > 0
+    if ((s_log_record.seen_events & mask) &&
+        s_log_record.uptime_s - s_log_record.last_event_s[event] < PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC)
+        return;
+    s_log_record.last_event_s[event] = s_log_record.uptime_s;
+    s_log_record.seen_events |= mask;
+#endif
+    LogRecord_Append(event);
+}
+
+void LogRecord_Init(void)
+{
+    if (!StorageFlash_LoadLogData(&s_log_record.ring))
+        memset(&s_log_record.ring, 0, sizeof(s_log_record.ring));
 }
 
 void LogRecord_RequestStartup(void)
 {
-	s_log_record.flags.bits.Log_StartUp = 1U;
+    s_log_record.startup_pending = 1U;
 }
 
-void LogRecord_RequestSleep(void)
+void LogRecord_AddElapsedSeconds(UINT32 seconds)
 {
-	LogEvent_Record(1U, BMS_SLEEP, &su32_Interval_S_Tcnt);
+    s_log_record.interval_s += seconds;
 }
 
-UINT8 LogTime_Map(UINT32 *Time_S_Cnt)
+void LogRecord_Save(void)
 {
-	UINT8 result = 0;
-
-	if ((*Time_S_Cnt) <= 60)
-	{
-		result = 171;
-	}
-	else if ((*Time_S_Cnt) <= 3600 * 168)
-	{
-		result = (UINT8)((*Time_S_Cnt) / 3600 + (((*Time_S_Cnt) % 3600) > 0 ? 1 : 0));
-	}
-	else
-	{
-		result = 170;
-	}
-
-	(*Time_S_Cnt) = 0;
-	return result;
+    (void)StorageFlash_SaveLogData(&s_log_record.ring);
 }
 
-static UINT8 LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
+void LogRecord_RecordSleep(void)
 {
-	UINT32 elapsed=*Time_S_Cnt;
-	UINT8 delta;
-    UINT32 event_bit;
-	if (event>=EVENT_NUM) return 0U;
-	if (!LogRecord_CanSaveEvent(event))
-	{
-		return 1U;
-	}
-	delta=LogTime_Map(&elapsed);
-	if (event==BMS_START_UP) delta=0U;
-    event_bit=1UL<<(UINT8)event;
-    if (!StorageFlash_AppendLog((UINT8)event,delta)) {
-        if (event==BMS_SLEEP) return 0U;
-        if (s_log_record.retryEvents & event_bit) {
-            s_log_record.retryEvents &= ~event_bit;
-            return 1U; /* Consume the event after its one retry. */
-        }
-        s_log_record.retryEvents |= event_bit;
+    LogRecord_Append(BMS_SLEEP);
+    LogRecord_Save();
+}
+
+static UINT8 LogRecord_Clear(void)
+{
+    const STORAGE_FLASH_LOG_DATA empty = {0};
+    if (!StorageFlash_SaveLogData(&empty))
         return 0U;
-    }
-    s_log_record.retryEvents &= ~event_bit;
-
-	if (s_log_record.point >= EVENT_RECORD_LENGTH)
-	{
-		s_log_record.point = 0;
-	}
-
-	s_log_record.records[s_log_record.point][0] = event;
-	s_log_record.records[s_log_record.point][1] = delta;
-	++s_log_record.point;
-	*Time_S_Cnt=0U;
-	LogRecord_MarkEventSaved(event);
-	return 1U;
-}
-
-void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
-{
-	if (event>=EVENT_NUM || !Time_S_Cnt) return;
-	if (BMS_START_UP == event)
-	{
-		if (s_log_record.flags.bits.Log_StartUp)
-		{
-			if (LogEvent_EEPROM(event, Time_S_Cnt)) s_log_record.flags.bits.Log_StartUp = 0U;
-		}
-	}
-	else if (BMS_SLEEP == event)
-	{
-		LogEvent_EEPROM(event, Time_S_Cnt);
-	}
-	else if (CBC_ERR == event)
-	{
-		if (s_log_record.cbcTemp != temp)
-		{
-			if (LogEvent_EEPROM(event, Time_S_Cnt)) s_log_record.cbcTemp = temp;
-		}
-	}
-	else
-	{
-		switch (s_log_record.eventLatch[event])
-		{
-		case 0:
-			if (temp)
-			{
-				if (LogEvent_EEPROM(event, Time_S_Cnt)) s_log_record.eventLatch[event] = 1;
-			}
-            else s_log_record.retryEvents &= ~(1UL<<(UINT8)event);
-			break;
-
-		case 1:
-			if (!temp)
-			{
-				s_log_record.eventLatch[event] = 0;
-			}
-			break;
-
-		default:
-			break;
-		}
-	}
+    s_log_record.ring = empty;
+    return 1U;
 }
 
 void App_LogRecord(void)
@@ -181,48 +99,47 @@ void App_LogRecord(void)
 		return;
 	}
 
-	++su32_Interval_S_Tcnt;
-	++s_log_record.uptimeSeconds;
+	++s_log_record.interval_s;
+#if PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC > 0
+    ++s_log_record.uptime_s;
+#endif
+    if (s_log_record.startup_pending) {
+        LogRecord_Append(BMS_START_UP);
+        s_log_record.startup_pending = 0U;
+    }
 
-	LogEvent_Record(s_log_record.flags.bits.Log_StartUp, BMS_START_UP, &su32_Interval_S_Tcnt);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp, VCELL_OVP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1BatOvp, VBUS_OVP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp, CHG_OCP);
 
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp, VCELL_OVP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1BatOvp, VBUS_OVP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp, CHG_OCP, &su32_Interval_S_Tcnt);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp, VCELL_UVP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1BatUvp, VBUS_UVP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp, DSG_OCP);
 
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp, VCELL_UVP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1BatUvp, VBUS_UVP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp, DSG_OCP, &su32_Interval_S_Tcnt);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp, CHG_UTP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp, DSG_UTP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp, CHG_OTP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp, DSG_OTP);
+	LogRecord_RecordState(g_stCellInfoReport.unMdlFault_Third.bits.b1VcellDeltaBig, VDELTA_OP);
 
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp, CHG_UTP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp, DSG_UTP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp, CHG_OTP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp, DSG_OTP, &su32_Interval_S_Tcnt);
-	LogEvent_Record(g_stCellInfoReport.unMdlFault_Third.bits.b1VcellDeltaBig, VDELTA_OP, &su32_Interval_S_Tcnt);
-
-    LogEvent_Record(SystemError_IsActive(ERROR_STATUS_AFE1), AFE1_ERR, &su32_Interval_S_Tcnt);
-	LogEvent_Record(System_ERROR_UserCallback(ERROR_STATUS_AFE2), AFE2_ERR, &su32_Interval_S_Tcnt);
+    LogRecord_RecordState(SystemError_IsActive(ERROR_STATUS_AFE1), AFE1_ERR);
+	LogRecord_RecordState(System_ERROR_UserCallback(ERROR_STATUS_AFE2), AFE2_ERR);
 	temp = System_ERROR_UserCallback(ERROR_STATUS_EEPROM_STORE) + System_ERROR_UserCallback(ERROR_STATUS_EEPROM_COM);
-	LogEvent_Record(temp, EEPROM_ERR, &su32_Interval_S_Tcnt);
-	LogEvent_Record(System_ERROR_UserCallback(ERROR_STATUS_CBC_DSG), CBC_ERR, &su32_Interval_S_Tcnt);
+	LogRecord_RecordState(temp, EEPROM_ERR);
+	LogRecord_RecordState(System_ERROR_UserCallback(ERROR_STATUS_CBC_DSG), CBC_ERR);
 }
 
 void Sci_ACK_0x03_ReadRegs_EventRecord(UINT8 t_u8BuffTemp[])
 {
-	UINT16 i = 0;
-	UINT16 j;
-	INT8 k;
-
-	for (j = 0; j < EVENT_RECORD_LENGTH; j++)
-	{
-		k = (INT8)(s_log_record.point - 1 - j);
-		if (k < 0)
-		{
-			k = EVENT_RECORD_LENGTH + k;
-		}
-		t_u8BuffTemp[i++] = s_log_record.records[k][0];
-		t_u8BuffTemp[i++] = s_log_record.records[k][1];
-	}
+    UINT16 i, index = s_log_record.ring.next;
+    for (i = 0U; i < FLASH_STORAGE_LOG_RECORD_COUNT; ++i)
+    {
+        if (!index)
+            index = FLASH_STORAGE_LOG_RECORD_COUNT;
+        --index;
+        t_u8BuffTemp[2U * i] = s_log_record.ring.records[index][0];
+        t_u8BuffTemp[2U * i + 1U] = s_log_record.ring.records[index][1];
+    }
 }
 
 void Sci_WrReg_0x06_Reset_EventRecord(struct RS485MSG *s)
@@ -236,7 +153,7 @@ void Sci_WrReg_0x06_Reset_EventRecord(struct RS485MSG *s)
 
 	if (0x0001 == u16SciRegData)
 	{
-		if (!EEPROM_ResetData_EventRecord_ToDefault())
+		if (!LogRecord_Clear())
 		{
 			s->AckType = RS485_ACK_NEG;
 			s->ErrorType = RS485_ERROR_CMD_INVALID;
@@ -247,31 +164,4 @@ void Sci_WrReg_0x06_Reset_EventRecord(struct RS485MSG *s)
 		s->AckType = RS485_ACK_NEG;
 		s->ErrorType = RS485_ERROR_DATA_INVALID;
 	}
-}
-
-UINT8 EEPROM_ResetData_EventRecord_ToDefault(void)
-{
-	UINT8 i;
-	if (!StorageFlash_ClearLog()) return 0U;
-
-	for (i = 0; i < EVENT_RECORD_LENGTH; ++i)
-	{
-		s_log_record.records[i][0] = 0;
-		s_log_record.records[i][1] = 0;
-	}
-	s_log_record.point = 0;
-    s_log_record.retryEvents=0U;
-
-	return 1U;
-}
-
-void ReadEEPROM_EventRecord_Parameters(void)
-{
-    UINT8 point;
-    if (StorageFlash_LoadLogData(&point,s_log_record.records))
-        s_log_record.point=point;
-    else {
-        s_log_record.point=0U;
-        memset(s_log_record.records,0,sizeof(s_log_record.records));
-    }
 }

@@ -57,7 +57,6 @@ static void fill(UINT8 *p,UINT8 value) { memset(p,value,SCI_TX_BUF_LEN); }
 static void Sci_ACK_0x03_ReadRegs_Data(struct RS485MSG *s,UINT8 *p) { fill(p,0xd0); }
 static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
 UINT16 StorageFlash_GetDiagnostics(void);
-UINT8 StorageFlash_IsLogReadable(void);
 static void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s,UINT8 *p) { fill(p,0x24); }
 static void Sci_ACK_0x03_RW_Data_OtherCanAdd(struct RS485MSG *s,UINT8 *p) { fill(p,0x23); }
 static void Sci_ACK_0x03_RW_Data_Other(struct RS485MSG *s,UINT8 *p) { fill(p,0x22); }
@@ -76,7 +75,6 @@ for sig in ['static void Sci_SetWrError(', 'static UINT8 Sci_RangeFits(', 'stati
             'void Sci_ModbusProcessFrame(']:code+=func(sci,sig)
 code+=r'''
 UINT16 StorageFlash_GetDiagnostics(void) { return 0U; }
-UINT8 StorageFlash_IsLogReadable(void) { return 1U; }
 UINT8 StorageFlash_ReadBatteryNumber(UINT8 *number) { memset(number,'0',11); return 1; }
 static int frame(struct RS485MSG *s, UINT8 slave,UINT8 function,UINT16 address,UINT16 value,int corrupt) {
  UINT8 p[8]; UINT16 crc; int i,complete=0;
@@ -166,7 +164,6 @@ static void Board_EnableIrq(const BoardIrqConfig *config) {
 combo=core[:cut]+fixtures+'\n'+core[cut:]
 combo=combo.replace(func(combo,'UINT8 StorageFlash_ReadBatteryNumber('),'')
 combo=combo.replace(func(combo,'UINT16 StorageFlash_GetDiagnostics('),'')
-combo=combo.replace(func(combo,'UINT8 StorageFlash_IsLogReadable('),'')
 combo=combo.replace('static void SleepDeal_RecordExternalComm(void) {}',
                     'static void SleepDeal_RecordExternalComm(void) { ++comm_activity; }')
 for name in ('struct SOC_CAL_ELEMENT_UPPER {','struct MDLCHGFAULT_BITS',
@@ -233,7 +230,6 @@ void Config_CaptureParameters(CONFIG_DATA *config) {}
 void Config_PackAfe(CONFIG_DATA *config,const UINT16 *words) {}
 void close_ctlc(void) {}
 UINT8 Fault_ApplyMosPermits(UINT8 charge, UINT8 discharge) { assert(!charge && !discharge); return 1U; }
-void ReadEEPROM_EventRecord_Parameters(void) {}
 '''
 combo+='\n'.join(line for line in (src/'ProductionID.c').read_text(encoding='utf-8').splitlines()
                 if not line.startswith('#include'))+'\n'
@@ -245,6 +241,13 @@ soc_source=(src/'SOC.c').read_text(encoding='utf-8')
 combo+='\n'.join(line for line in soc_source.splitlines() if line.startswith('#define SOC_TIME_'))+'\n'
 combo+=func(soc_source,'UINT16 SOC_GetRemainingMinutes(')
 
+# Use the real RAM log serializer and durable clear over Modbus.
+log = (src/'LogRecord.c').read_text(encoding='utf-8')
+combo = combo.replace('static void Sci_ACK_0x03_ReadRegs_EventRecord(UINT8 *p) {fill(p,0xe0);}',
+                      'void Sci_ACK_0x03_ReadRegs_EventRecord(UINT8 *p);')
+log_source = log[:log.index('void App_LogRecord(void)')] + log[log.index('void Sci_ACK_0x03_ReadRegs_EventRecord'):]
+combo += '\n'.join(line for line in log_source.splitlines() if not line.startswith('#include')) + '\n'
+
 # Execute real write dispatchers; only unrelated existing commands use stubs.
 dispatch=''
 for signature in ('void Sci_Deal_WrReg_0x06(', 'void Sci_Deal_WrRegs_0x10('):
@@ -255,14 +258,14 @@ for signature in ('void Sci_Deal_WrReg_0x06(', 'void Sci_Deal_WrRegs_0x10('):
                         'void Real_'+name+'(struct RS485MSG *s);\nstatic '+signature+
                         'struct RS485MSG *s) { ++writes; Real_'+name+'(s); }')
 known={'Sci_SetWrError','Sci_RequestBaudMode','Sci_GetWrRegNum','Sci_IsCalibPairStart',
-       'Sci_Deal_WrReg_0x06','Sci_Deal_WrRegs_0x10'}
+       'Sci_Deal_WrReg_0x06','Sci_Deal_WrRegs_0x10','Sci_WrReg_0x06_Reset_EventRecord'}
 combo+='static UINT8 iap_requests;\nstatic UINT8 AppUpgrade_RequestIap(void) { ++iap_requests; return 1U; }\n'
 for name in sorted(set(re.findall(r'\b(Sci_\w+)\(',dispatch))-known):
     if name in ('Sci_WrReg_0x06_BMS_FunctionON','Sci_WrRegs_0x10_FlashConnect'):
         combo+=func(sci,'void '+name+'(')
     elif name=='Sci_WrRegs_0x10_AFE_Parameters':
         combo+='static UINT8 '+name+'(UINT16 a,struct RS485MSG *s) { return 0; }\n'
-    elif name in ('Sci_WrReg_0x06_Reset_AFE_Parameters','Sci_WrReg_0x06_Reset_EventRecord'):
+    elif name=='Sci_WrReg_0x06_Reset_AFE_Parameters':
         combo+='static void '+name+'(struct RS485MSG *s) {}\n'
     else:
         signature=func(sci,'void '+name+'(').split('{',1)[0]

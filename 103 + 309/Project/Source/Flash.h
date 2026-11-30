@@ -56,9 +56,13 @@ UINT8 StorageFlash_ReadSerialNumber(UINT8 *serial, UINT16 length);
 UINT8 StorageFlash_WriteSerialNumber(const UINT8 *serial, UINT16 length);
 UINT8 StorageFlash_ReadBatteryNumber(UINT8 number[BATTERY_NUMBER_LENGTH]);
 UINT8 StorageFlash_WriteBatteryNumber(const UINT8 number[BATTERY_NUMBER_LENGTH]);
-UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta);
-UINT8 StorageFlash_ClearLog(void);
-UINT8 StorageFlash_IsLogReadable(void);
+typedef struct {
+    UINT16 next;
+    UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2];
+} STORAGE_FLASH_LOG_DATA;
+
+UINT8 StorageFlash_LoadLogData(STORAGE_FLASH_LOG_DATA *data);
+UINT8 StorageFlash_SaveLogData(const STORAGE_FLASH_LOG_DATA *data);
 #define FLASH_STATISTICS_COUNT 11U
 void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag);
 void StorageFlash_UpdateFaultStatistics(UINT16 active_faults);
@@ -73,7 +77,6 @@ UINT8 AppUpgrade_RequestIap(void);
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveAfeData(const UINT16 *values, UINT16 word_count);
-UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2]);
 
 void App_FlashUpdate(void);
 

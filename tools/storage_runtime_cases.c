@@ -78,7 +78,10 @@ static void test_storage_runtime(void)
     assert(samples==1U && uart_polls==2U && iap_polls==2U);
 
     assert(!StorageFlash_SetBaudMode(3U));
-    assert(!StorageFlash_AppendLog(7U,8U));
+    {
+        const STORAGE_FLASH_LOG_DATA log={1U, {{7U,8U}}};
+        assert(!StorageFlash_SaveLogData(&log));
+    }
     StorageFlash_ReportSocFailure();
     assert((StorageFlash_GetDiagnostics() & 15U)==15U);
     Runtime_RunOnce();

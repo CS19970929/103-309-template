@@ -31,27 +31,13 @@ typedef enum _LogEventArray {
 }LogEventArray;
 
 
-typedef union __LOG_RECORD_FLAG {
-    UINT8 all;
-    struct _LOG_RECORD_FLAG {
-		UINT8 Log_StartUp  		:1;
-		UINT8 Log_Sleep     	:1;
-		UINT8 BatOvp_Third      :1;
-		UINT8 BatUvp_Third      :1;
-		
-		UINT8 Rcv				:4;
-     }bits;
-}LOG_RECORD_FLAG;
-
-
-extern UINT32 su32_Interval_S_Tcnt ;
-
+void LogRecord_Init(void);
 void App_LogRecord(void);
 void LogRecord_RequestStartup(void);
-void LogRecord_RequestSleep(void);
+void LogRecord_RecordSleep(void);
+void LogRecord_AddElapsedSeconds(UINT32 seconds);
+void LogRecord_Save(void);
 void Sci_ACK_0x03_ReadRegs_EventRecord(UINT8 t_u8BuffTemp[]);
 void Sci_WrReg_0x06_Reset_EventRecord(struct RS485MSG *s);
-UINT8 EEPROM_ResetData_EventRecord_ToDefault(void);
-void ReadEEPROM_EventRecord_Parameters(void);
 
 #endif	/* LOG_RECORD_H */

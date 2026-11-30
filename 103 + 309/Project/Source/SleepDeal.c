@@ -129,7 +129,7 @@ void SleepDeal_Continue(UINT8 sleep_mode)
 		return;
 	}
 	BootFlag_Write(boot_flag);
-	LogRecord_RequestSleep();
+	LogRecord_RecordSleep();
 	MCU_RESET();
 }
 
