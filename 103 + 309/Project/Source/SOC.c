@@ -379,7 +379,7 @@ void App_SOC(UINT8 sample_valid, UINT8 fault_valid)
     UINT8 current_valid = (UINT8)(sample_valid && g_stLowPowerRtcStatus.mode != DEEP_MODE);
     if (s_soc.full_as10 != 0U && current_valid) soc_integrate_current(current_ma);
     if (s_soc.full_as10 != 0U && current_valid && fault_valid &&
-        !AFE_PARAM_WRITE_Flag && SOC_CellVoltagesValid()) {
+        AFE_ParametersApplied() && SOC_CellVoltagesValid()) {
         elapsed = soc_calibration_elapsed();
         /* Reuse the 10s confirmation to reject tiny positive noise pulses.
          * This only retires an old low reference; it never qualifies full. */

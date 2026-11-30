@@ -53,12 +53,13 @@ UINT8 AFE_RunSampleOk(void) { return sample_ok; }
 #define RS485_ERROR_CMD_INVALID 4U
 #define RS485_ERROR_DATA_INVALID 3U
 struct RS485MSG { UINT8 u16Buffer[80],AckType,ErrorType; };
-static UINT8 AFE_PARAM_WRITE_Flag,SeriesNum,parameter_failure;
+static UINT8 afe_config_pending,SeriesNum,parameter_failure;
+static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }
 static UINT32 g_u32CS_Res_AFE;
 UINT8 StorageFlash_SaveParameters(void) { return (UINT8)!parameter_failure; }
 static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
 static UINT8 AFE_PreflightSettings(UINT16 series,UINT16 shunt,UINT16 parallel) { (void)series; (void)shunt; (void)parallel; return 1U; }
-static void AFE_RequestParameterApply(void) { AFE_PARAM_WRITE_Flag=1U; }
+static void AFE_RequestParameterApply(void) { afe_config_pending=1U; }
 void StorageFlash_ReportSocFailure(void) { ++sleep_save_errors; }
 enum {NORMAL_MODE,HICCUP_MODE,DEEP_MODE,NO_SLEEP};
 static struct {UINT8 mode;} g_stLowPowerRtcStatus;
@@ -76,7 +77,7 @@ static void reset_case(UINT16 capacity_a10,UINT8 soc) {
     stored_valid=1U;write_failure=parameter_failure=0U;sample_ok=1U;host_current_ma=0;save_attempts=0U;host_tick=0;
     stored.basis_as10=(UINT32)capacity_a10*3600U;stored.remaining_as10=(UINT32)((uint64_t)stored.basis_as10*soc/100U);
     stored.cycles_x100=300U;
-    SeriesNum=7U;OtherElement.u16Sys_SeriesNum=7U;AFE_PARAM_WRITE_Flag=0U;
+    SeriesNum=7U;OtherElement.u16Sys_SeriesNum=7U;afe_config_pending=0U;
     g_stLowPowerRtcStatus.mode=NO_SLEEP;
     InitData_SOC();
 }

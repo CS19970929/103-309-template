@@ -396,7 +396,7 @@ UINT8 TwiRead(UINT8 SlaveID, UINT16 RdAddr, UINT8 Length, UINT8 *RdBuf)
 	TempBuf[2] = Length;
 	TempBuf[3] = SlaveID | 0x01;
 
-	if (Length > 0)
+	if (RdBuf && Length > 0U && Length <= sizeof(TempBuf) - 4U)
 	{
 		TwiStart();
 
@@ -520,22 +520,9 @@ UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf)
 // 这个返回值就不改了，和目前体系相反，别的函数返回来就行
 UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf)
 {
-	UINT8 result = 1;
+    UINT8 result;
 
-	Feed_IWatchDog;
-
-	/*
-	if(System_ErrFlag.u8ErrFlag_Com_AFE1) {
-		result = 0;
-	}
-	else {
-		result = TwiRead(AFE_ID, RdAddr, Length, RdBuf);
-		if(!result) {
-			result = TwiRead(AFE_ID, RdAddr, Length, RdBuf);
-		}
-	}
-	*/
-
+    Feed_IWatchDog;
 	result = TwiRead(AFE_ID, RdAddr, Length, RdBuf);
 	if (!result)
 	{
@@ -575,26 +562,10 @@ Others:
 *******************************************************************************/
 void InitAFE1(void)
 {
-	UINT8 ready;
-
-	initAFE1_IIC();
-	close_ctlc();
-
-	AFE_Reset();
-	ready = (UINT8)(AFE_IsReady() == 0U);
-	AFE_ApplyPendingConfiguration();
-	/*
-	 * Boot-zero calibration is self-gated by its status. It runs once after
-	 * every MCU reset (including deep-sleep reset) and returns immediately on
-	 * later AFE recovery/re-init within the same boot.
-	 */
-	AfeCurrent_StartupZeroCal();
-
-	/* Leave CTL closed until full RUN samples requalify communication. */
-    (void)ready;
+    initAFE1_IIC();
+    close_ctlc();
+    AFE_ApplyPendingConfiguration();
 }
-
-
 
 /* CELL is a signed 16-bit VADC result (SH367309 V0.9A, section 12.1.2).
  * A floating VC lead can produce negative codes: unsigned conversion

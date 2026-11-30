@@ -15,10 +15,11 @@ static struct {UINT8 mode;} g_stLowPowerRtcStatus;
 #define RS485_ERROR_CMD_INVALID 4U
 #define RS485_ERROR_DATA_INVALID 3U
 struct RS485MSG {UINT8 u16Buffer[80],AckType,ErrorType;};
-int AFE_PARAM_WRITE_Flag;
+static UINT8 afe_config_pending;
+static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }
 static UINT8 AFE_PreflightSettings(UINT16 a, UINT16 b, UINT16 c) { return 1U; }
 static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
-static void AFE_RequestParameterApply(void) { AFE_PARAM_WRITE_Flag=1; }
+static void AFE_RequestParameterApply(void) { afe_config_pending=1; }
 /* SOC_AND_PARAMETER_SOURCE */
 
 static void persistence_boot(void)
@@ -29,7 +30,7 @@ static void persistence_boot(void)
     persistence_sample_ok=1U;g_stLowPowerRtcStatus.mode=NO_SLEEP;
     assert(StorageFlash_InitParameters());
     InitData_SOC();
-    AFE_PARAM_WRITE_Flag=0;
+    afe_config_pending=0;
     g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCellMax=3300U;
     for(i=0;i<32;i++) g_stCellInfoReport.u16VCell[i]=i<SeriesNum ? 3300U : 61001U;
 }

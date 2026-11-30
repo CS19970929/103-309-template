@@ -143,7 +143,7 @@ void SleepDeal_UpdateOverdischarge(UINT8 active, UINT8 voltage_fresh)
         return;
     }
     if (!s_sleep.uv_soc_calibrated && voltage_fresh &&
-        !AFE_PARAM_WRITE_Flag &&
+        AFE_ParametersApplied() &&
         !SH367309_Reg_Store.REG_BSTATUS1.bits.PF &&
         SOC_CellVoltagesValid() &&
         g_stCellInfoReport.u16VCellMin <=

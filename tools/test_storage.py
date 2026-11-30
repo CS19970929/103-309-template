@@ -71,7 +71,7 @@ def main():
         raise ValueError(signature)
     afe = (SOURCE / 'SH367309_DataDeal.c').read_text(encoding='utf-8')
     afe_tables = afe[afe.index('static const UINT16 s_sh_afe_ocd1v_occv'):
-                     afe.index('AFE_ROM_PARAMETERS_TypeDef AFE_ROM_PARAMETERS_Struction')]
+                     afe.index('#define SH367309_EEPROM_PROFILE_BYTES')]
     config = '\n'.join(line for line in (SOURCE / 'Config.c').read_text(encoding='utf-8').splitlines()
                        if not line.startswith('#include'))
     code = code.replace('/* PRODUCTION_SOURCE */',

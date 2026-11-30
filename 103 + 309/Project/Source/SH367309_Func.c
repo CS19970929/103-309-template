@@ -28,27 +28,12 @@ UINT8 ucMTPBuffer[26] = {
 	BYTE_14H_UTCR, BYTE_15H_OTD, BYTE_16H_OTDR, BYTE_17H_UTD, BYTE_18H_UTDR,
 	BYTE_19H_TR};
 
-void AFE_Reset(void)
+UINT8 AFE_Reset(void)
 {
-	UINT8 WrBuf[2];
+    UINT8 reset = 0xC0U;
 
-	Fault_PauseMeasurements();
-
-	WrBuf[0] = 0xC0;
-	WrBuf[1] = 0xA5;
-
-	/*
-	if(!System_ErrFlag.u8ErrFlag_Com_AFE1) {
-		if(!MTPWrite(AFE_ID, 0xEA, 1, WrBuf)) {              //0xEA, 0xC0?A CRC
-			MTPWrite(AFE_ID, 0xEA, 1, WrBuf);
-		}
-	}
-	*/
-
-	if (!MTPWrite(0xEA, 1, WrBuf))
-	{ // 0xEA, 0xC0?A CRC
-		MTPWrite(0xEA, 1, WrBuf);
-	}
+    Fault_PauseMeasurements();
+    return MTPWrite(0xEAU, 1U, &reset);
 }
 
 UINT8 AFE_Sleep(void)
@@ -70,31 +55,14 @@ UINT8 AFE_Sleep(void)
 // 0，没问题
 UINT8 AFE_IsReady(void)
 {
-	UINT8 TempCnt = 0, result = 0;
-	UINT8 TempVar;
-
-	while (1)
-	{
-		Feed_IWatchDog;
-
-		TempVar = 0;
-		if (MTPRead(MTP_BFLAG2, 1, &TempVar))
-		{ // 读取BLFG2，查看VADC是否转换完成
-			if ((TempVar & 0x10) == 0x10)
-			{
-				break;
-			}
-		}
-
-		Delay1ms(20);
-		if (++TempCnt >= 50)
-		{
-			result = 1;
-			break;
-		}
-	}
-
-	return result;
+    UINT8 attempt, flags;
+    for (attempt = 0U; attempt < 50U; ++attempt)
+    {
+        if (MTPRead(MTP_BFLAG2, 1U, &flags) && (flags & 0x10U))
+            return 0U;
+        Delay1ms(20);
+    }
+    return 1U;
 }
 
 // 1：状态查询失败。0：成功
@@ -124,7 +92,7 @@ static UINT8 SH367309_WriteConfBits(UINT8 mask, UINT8 value, UINT8 allow_enable)
         return 0U;
     desired = (UINT8)((current & (UINT8)~mask) | (value & mask));
     /* An invalid RUN sample or unapplied profile can only remove permits. */
-    if (!allow_enable || AFE_PARAM_WRITE_Flag)
+    if (!allow_enable || !AFE_ParametersApplied())
         desired &= (UINT8)(current | (UINT8)~0x70U);
     if (desired != current)
     {

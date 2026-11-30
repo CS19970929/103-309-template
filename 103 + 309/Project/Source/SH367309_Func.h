@@ -240,14 +240,14 @@ typedef enum _FAULT_AFE_TO_MCU {
 extern SH367309_REG_STORE SH367309_Reg_Store;
 
 UINT8 AFE_IsReady(void);
-void AFE_Reset(void);
+UINT8 AFE_Reset(void);
 
 UINT8 AFE_Sleep(void);
 UINT32 AFE_CalcuVbat(void);
 
 UINT8 SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF);
 UINT8 SH367309_SetMosPermits(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_enable);
-bool SH367309_UpdataAfeConfig(void);
+UINT8 SH367309_ApplyConfig(void);
 void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void);
 
 

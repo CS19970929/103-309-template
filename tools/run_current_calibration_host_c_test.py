@@ -68,7 +68,7 @@ def main() -> int:
     types+=conf[conf.index('typedef union __MTP_REG_CONF'):conf.index('}MTP_REG_CONF;')+len('}MTP_REG_CONF;')]
     names=('DataLoad_CurrentRawToSigned','DataLoad_CurrentAbsI32','DataLoad_CurrentRawX4ToMilliAmpX4',
            'DataLoad_CurrentMilliAmpX4ToMilliAmp','DataLoad_CurrentReadCadcRaw','AfeCurrent_BootZeroFail',
-           'AfeCurrent_WaitFreshSample','AfeCurrent_PrepareBootZero','AfeCurrent_CheckBootZeroSafe',
+           'AfeCurrent_WaitBootCadc','AfeCurrent_PrepareBootZero','AfeCurrent_CheckBootZeroSafe',
            'AfeCurrent_StartupZeroCal','AfeCurrent_GetCurrent_mA','DataLoad_CurrentApplyCalibrationX4',
            'DataLoad_CurrentMilliAmpX4ToA10','DataLoad_Current')
     cases=(ROOT/'tools/current_sampling_cases.c').read_text(encoding='utf-8-sig')

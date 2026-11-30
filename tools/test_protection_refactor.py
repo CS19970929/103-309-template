@@ -168,7 +168,8 @@ static struct {
     } REG_MTP_CONF;
     struct { struct { UINT8 SC, PF; } bits; } REG_BSTATUS1;
 } SH367309_Reg_Store;
-static UINT8 hardware_conf=0x38, AFE_PARAM_WRITE_Flag;
+static UINT8 hardware_conf=0x38, afe_config_pending;
+static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }
 static UINT8 StorageFlash_ConfigRestartPending(void) { return 0U; }
 static int reads, writes, fail_read, fail_write, bad_verify;
 #define MTP_CONF 0x40
@@ -241,7 +242,7 @@ static void reset_case(void) {
     memset(&g_stCellInfoReport,0,sizeof(g_stCellInfoReport));
     memset(&SH367309_Reg_Store,0,sizeof(SH367309_Reg_Store));
     FaultPoint_Third2=0; reads=writes=fail_read=fail_write=bad_verify=0;
-    AFE_PARAM_WRITE_Flag=0; hardware_conf=0x38;
+    afe_config_pending=0; hardware_conf=0x38;
     AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue=120;
     AFE_Parameters_RS485_Struction.u16IdsgOcp_First.curValue=150;
     PRT_E2ROMParas.u16TmosOTp_Third=1350;
@@ -276,9 +277,9 @@ int main(void) {
         if(n==1) g_stCellInfoReport.u16IDischg=10;
         else g_stCellInfoReport.u16Ichg=10;
         Fault_UpdateCurrentProtection(0U);
-        AFE_PARAM_WRITE_Flag=1;
+        afe_config_pending=1;
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0U);
-        AFE_PARAM_WRITE_Flag=0; fail_write=1;
+        afe_config_pending=0; fail_write=1;
         assert(!Fault_ApplyMosPermits(1,1) && s_host_mos_off==n);
         fail_write=0;
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0x30);
@@ -370,9 +371,9 @@ int main(void) {
     reset_case(); fail_read=2; assert(!SH367309_SetMosPermits(0,0,0));
     reset_case(); bad_verify=1; assert(!SH367309_SetMosPermits(0,0,0));
     bad_verify=0; assert(SH367309_SetMosPermits(0,0,0));
-    reset_case(); hardware_conf=0x08; AFE_PARAM_WRITE_Flag=1;
+    reset_case(); hardware_conf=0x08; afe_config_pending=1;
     assert(SH367309_SetMosPermits(1,1,1) && hardware_conf==0x08);
-    AFE_PARAM_WRITE_Flag=0; assert(SH367309_SetMosPermits(1,1,1) && hardware_conf==0x38);
+    afe_config_pending=0; assert(SH367309_SetMosPermits(1,1,1) && hardware_conf==0x38);
     reset_case(); hardware_conf=0x08; SH367309_Reg_Store.REG_MTP_CONF.all=0x38;
     assert(AFE_Sleep() && hardware_conf==0x0a); /* Preserve the live MOS permits. */
     reset_case();
@@ -518,30 +519,43 @@ struct RS485MSG { UINT16 u16Buffer[160]; UINT8 AckType, ErrorType; };
 static struct { UINT16 TR_ResRef; } SH367309_Reg_Store;
 static struct { UINT16 u16Sys_CS_Res_Num, u16Sys_CS_Res; } OtherElement={2,2};
 static UINT32 g_u32CS_Res_AFE;
-static UINT8 SeriesNum=16, ucMTPBuffer[26], hardware_rom[25];
-static int MCUO_AFE_VPRO, ctl, resets, startup_calls, calibration_calls;
+static UINT8 SeriesNum=16, ucMTPBuffer[26], hardware_rom[26], active_rom[25];
+static int MCUO_AFE_VPRO, ctl, resets;
 static int parameter_apply_requests;
-static int tr_fail, ready_fail, rom_write_fail, permit_fail, heat_latched;
-static int rom_reads, rom_read_fail, saved, save_fail, rom_writes, permits;
+static int powered, tr_fail, ready_fail, write_fail_at, reset_fail, inhibit_failed;
+static int rom_reads, rom_read_fail, saved, save_fail, rom_writes;
 static int MTPRead(int addr,int len,UINT8 *p) {
-    if(addr==0x19) { if(tr_fail) return 0; *p=64; return 1; }
-    assert(addr==0 && len==25);
-    if(++rom_reads==rom_read_fail) return 0;
-    memcpy(p,hardware_rom,25); return 1;
+    if (!powered) return 0;
+    if (addr==0x19) { if(tr_fail) return 0; *p=hardware_rom[25]; return 1; }
+    assert(addr==0 && (len==25 || len==26));
+    if (++rom_reads==rom_read_fail) return 0;
+    memcpy(p,hardware_rom,len); return 1;
 }
 static int MTPWriteROM(UINT8 addr,int len,UINT8 *p) {
-    ++rom_writes; if(rom_write_fail) return 0; hardware_rom[addr]=*p; return 1;
+    assert(MCUO_AFE_VPRO && ctl==0 && addr<25U && len==1);
+    if (++rom_writes==write_fail_at) return 0;
+    hardware_rom[addr]=*p; return 1;
+}
+static UINT8 SH367309_SetMosPermits(UINT8 chg,UINT8 dsg,UINT8 allow) {
+    assert(!chg && !dsg && !allow && !ctl);
+    return (UINT8)!inhibit_failed;
 }
 static UINT8 StorageFlash_SaveAfeData(UINT16 *p,UINT16 len) { ++saved; return (UINT8)!save_fail; }
 static void Delay1ms(int ms) {}
-static void AFE_Reset(void) { ++resets; }
+static UINT8 AFE_Reset(void) {
+    assert(!ctl && !MCUO_AFE_VPRO);
+    ++resets;
+    if (reset_fail) return 0U;
+    memcpy(active_rom,hardware_rom,sizeof(active_rom));
+    return 1U;
+}
 static UINT8 AFE_IsReady(void) { return (UINT8)ready_fail; }
 static void close_ctlc(void) { ctl=0; }
 static void open_ctlc(void) { ctl=1; }
 static void initAFE1_IIC(void) {}
 static void SOC_ResetVoltageCalibration(void) {}
-static void AfeCurrent_StartupZeroCal(void) { ++calibration_calls; }
-static UINT8 App_SH367309_Monitor(void) { return 1U; }
+
+
 '''
 
 AFE_TESTS = r'''
@@ -550,20 +564,23 @@ static void reset_afe(void) {
     AFE_Parameters_RS485_Struction=defaults;
     OtherElement.u16Sys_CS_Res_Num=OtherElement.u16Sys_CS_Res=2;
     memset(hardware_rom,0,sizeof(hardware_rom));
-    AFE_PARAM_WRITE_Flag=1; tr_fail=ready_fail=rom_write_fail=permit_fail=heat_latched=0;
-    rom_reads=rom_read_fail=rom_writes=saved=save_fail=resets=startup_calls=calibration_calls=permits=0;
-    ctl=1;
+    hardware_rom[25]=64U;
+    memset(active_rom,0,sizeof(active_rom));
+    powered=1;
+    tr_fail=ready_fail=write_fail_at=reset_fail=inhibit_failed=0;
+    rom_reads=rom_read_fail=rom_writes=saved=save_fail=resets=0;
+    ctl=0;
     parameter_apply_requests=0;
 }
 int main(void) {
     struct RS485MSG request;
-    AFE_ROM_PARAMETERS_TypeDef previous;
+    AFE_ROM_PARAMETERS_TypeDef profile;
     UINT16 old;
     unsigned value;
-    reset_afe(); assert(sizeof(AFE_ROM_PARAMETERS_Struction)==26);
-    assert(Refresh_Parameters());
-    assert(s_sh_afe_ocd1t[AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1T]==600);
-    assert(s_sh_afe_occt_ocd2t[AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCT]==100);
+    reset_afe();
+    assert(AFE_BuildRomProfile(&profile,16U,2U,2U,64U));
+    assert(s_sh_afe_ocd1t[profile.m0CH_0DH.OCD1T]==600);
+    assert(s_sh_afe_occt_ocd2t[profile.m0EH_0FH.OCCT]==100);
     for(value=0;value<=500000;value+=10) {
         int index=Choose_Right_Value(value,s_sh_afe_ocd1t);
         assert(index>=0 && index<16);
@@ -571,15 +588,14 @@ int main(void) {
         if(index) assert(s_sh_afe_ocd1t[index-1]<value);
     }
     AFE_Parameters_RS485_Struction.u16IdsgOcp_Filter_Second.curValue=6554;
-    assert(!Refresh_Parameters()); /* Reject a value beyond the last hardware time bin. */
-    previous=AFE_ROM_PARAMETERS_Struction; tr_fail=1;
-    assert(!Refresh_Parameters() && memcmp(&previous,&AFE_ROM_PARAMETERS_Struction,26)==0);
-    tr_fail=0; OtherElement.u16Sys_CS_Res=0; assert(!Refresh_Parameters());
-    OtherElement.u16Sys_CS_Res=65535; OtherElement.u16Sys_CS_Res_Num=1;
-    assert(!Refresh_Parameters());
-    reset_afe(); AFE_Parameters_RS485_Struction.u16TChgOTp.curValue=2000;
-    assert(!Refresh_Parameters());
-    App_SH367309(); assert(AFE_PARAM_WRITE_Flag && rom_writes==0 && resets==0);
+    assert(!AFE_PreflightSettings(16U,2U,2U));
+    reset_afe(); tr_fail=1;
+    assert(!AFE_PreflightSettings(16U,2U,2U));
+    tr_fail=0; assert(!AFE_PreflightSettings(16U,0U,2U));
+    assert(!AFE_PreflightSettings(16U,65535U,1U));
+    AFE_Parameters_RS485_Struction.u16TChgOTp.curValue=2000;
+    assert(!AFE_PreflightSettings(16U,2U,2U));
+    assert(!SH367309_ApplyConfig() && rom_writes==0 && resets==0);
     reset_afe(); memset(&request,0,sizeof(request));
     request.u16Buffer[2]=0x24; request.u16Buffer[3]=14; /* Charge high-temperature register. */
     request.u16Buffer[5]=1; request.u16Buffer[6]=2;
@@ -594,21 +610,31 @@ int main(void) {
     request.u16Buffer[5]=1; request.u16Buffer[6]=1;
     Sci_WrRegs_0x10_AFE_Parameters(0,&request);
     assert(request.ErrorType==RS485_ERROR_CMD_INVALID && saved==0);
-    reset_afe(); rom_write_fail=1;
-    assert(!SH367309_UpdataAfeConfig());
-    assert(AFE_PARAM_WRITE_Flag && ctl==0 && resets==0);
-    /* Explicit parameter apply is not a normal communication recovery.
-       Readback failure retains a pending request and never reopens CTL. */
+    reset_afe(); powered=0;
+    assert(!SH367309_ApplyConfig() && !rom_writes && !resets && !MCUO_AFE_VPRO);
+    powered=1; write_fail_at=3;
+    assert(!SH367309_ApplyConfig() && rom_writes==3 && !resets && !MCUO_AFE_VPRO);
+    write_fail_at=0;
+    assert(SH367309_ApplyConfig() && resets==1 && !memcmp(active_rom,hardware_rom,25));
+    assert(hardware_rom[25]==64U && !ctl);
+    rom_writes=0;
+    assert(SH367309_ApplyConfig() && !rom_writes && resets==2); /* Already equal. */
+
+    reset_afe(); rom_read_fail=2; /* All bytes programmed, but verify could not be read. */
+    assert(!SH367309_ApplyConfig() && !resets && !MCUO_AFE_VPRO);
+    rom_read_fail=0; rom_writes=0;
+    assert(SH367309_ApplyConfig() && !rom_writes && resets==1);
+    assert(!memcmp(active_rom,hardware_rom,25) && !ctl);
     reset_afe(); rom_read_fail=3;
-    assert(!SH367309_UpdataAfeConfig());
-    assert(AFE_PARAM_WRITE_Flag && ctl==0 && resets==0);
-    rom_read_fail=0; heat_latched=1;
-    assert(SH367309_UpdataAfeConfig());
-    assert(!AFE_PARAM_WRITE_Flag && ctl==0 && startup_calls==0 && permits==0);
-    reset_afe(); ready_fail=1; InitAFE1(); assert(ctl==0);
-    reset_afe(); permit_fail=1; InitAFE1(); assert(ctl==0);
-    reset_afe(); heat_latched=1; InitAFE1(); assert(ctl==0);
-    puts("PASS AFE: NTC bounds, write/readback failures, no reset after failed ROM, closed CTL at boot");
+    assert(!SH367309_ApplyConfig() && resets==1 && !ctl);
+    reset_afe(); reset_fail=1;
+    assert(!SH367309_ApplyConfig() && !ctl && !MCUO_AFE_VPRO);
+    reset_afe(); ready_fail=1;
+    assert(!SH367309_ApplyConfig() && !ctl && !MCUO_AFE_VPRO);
+    reset_afe(); inhibit_failed=1;
+    assert(!SH367309_ApplyConfig() && !rom_writes && !resets);
+
+    puts("PASS AFE EEPROM: absent device, partial write, matching no-write, VPRO cleanup, reset and verified active profile");
     return 0;
 }
 '''
@@ -749,27 +775,18 @@ def main():
           fault + conversion + function(FAULT_TESTS, 'static void reset_case(') + ADC_MEASUREMENT_TESTS,
           output, env, compiler)
     afe = (SOURCE / 'SH367309_DataDeal.c').read_text(encoding='utf-8')
-    afe_prefix = afe[afe.index('int AFE_PARAM_WRITE_Flag'):afe.index('static void AFE_CopyCurValues')]
+    afe_prefix = afe[afe.index('static const UINT16 s_sh_afe_ocd1v_occv'):afe.index('static void AFE_CopyCurValues')]
     afe_source = ''.join(function(afe, sig) for sig in (
         'static void AFE_CopyCurValues(', 'static void AFE_RestoreCurValues(',
-        'static UINT8 AFE_SaveCurValuesToFlash(', 'bool Write_Parameters(',
-        'bool SH367309_UpdataAfeConfig(', 'UINT8 Sci_WrRegs_0x10_AFE_Parameters('))
+        'static UINT8 AFE_SaveCurValuesToFlash(', 'UINT8 SH367309_ApplyConfig(',
+        'UINT8 Sci_WrRegs_0x10_AFE_Parameters('))
     afe_header = (SOURCE / 'SH367309_DataDeal.h').read_text(encoding='utf-8').replace('#include "conf.h"', '')
     ntc = (SOURCE / 'SH367309_Func.c').read_text(encoding='utf-8')
     ntc = ntc[ntc.index('const UINT16 iSheldTemp_10K_NTC'):ntc.index('// 前26个')]
-    startup = function((SOURCE / 'I2C_AFE1.c').read_text(encoding='utf-8'), 'void InitAFE1(void)')
-    startup = startup.replace('AFE_ApplyPendingConfiguration()', 'SH367309_UpdataAfeConfig()')
-    app = function((SOURCE / 'SH367309_Func.c').read_text(encoding='utf-8'), 'UINT8 App_SH367309(void)')
-    permit_stub = '''UINT8 MosStartup_ApplyInitialState(void) {
-        ++startup_calls; if(permit_fail || AFE_PARAM_WRITE_Flag) return 0;
-        permits=heat_latched ? 0 : 3; return 1;
-    }\n'''
-    run_c('afe', ADC_STUBS + AFE_STUBS + afe_header +
-          'UINT8 MosStartup_ApplyInitialState(void);\n' + ntc + afe_prefix +
+    run_c('afe', ADC_STUBS + AFE_STUBS + afe_header + ntc + afe_prefix +
           'static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }\n' +
-          'static void AFE_RequestParameterApply(void) { ++parameter_apply_requests; AFE_PARAM_WRITE_Flag=1; ctl=0; }\n' +
-          afe_source +
-          permit_stub + startup + app + AFE_TESTS, output, env, compiler)
+          'static void AFE_RequestParameterApply(void) { ++parameter_apply_requests; ctl=0; }\n' +
+          afe_source + AFE_TESTS, output, env, compiler)
     rtc = function((SOURCE / 'rtc_sleep_afe_sh367309.c').read_text(encoding='utf-8'),
                    'UINT8 RtcSleep_AfePortUpdateRtcData(')
     restore = function((SOURCE / 'conf/conf.c').read_text(encoding='utf-8'),

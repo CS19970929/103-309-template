@@ -75,7 +75,7 @@ UINT8 Fault_SetHostMosOff(UINT8 mask)
     s_host_mos_off = mask;
     /* Keep the requested close on an I2C failure; normal arbitration retries.
      * Releasing the host request never releases a protection latch. */
-    if (AFE_PARAM_WRITE_Flag)
+    if (!AFE_ParametersApplied())
         return 0U;
     return Fault_ApplyMosPermits(1U, 1U);
 }
@@ -168,7 +168,7 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
         return 0U;
     }
 
-    if (StorageFlash_ConfigRestartPending() || AFE_PARAM_WRITE_Flag ||
+    if (StorageFlash_ConfigRestartPending() || !AFE_ParametersApplied() ||
         AFE_HasDataFault() || SH367309_Reg_Store.REG_BSTATUS1.bits.PF ||
         SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ||
         SystemError_IsActive(ERROR_STATUS_EEPROM_COM))

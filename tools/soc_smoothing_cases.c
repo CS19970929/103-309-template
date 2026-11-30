@@ -137,8 +137,8 @@ static void test_smooth_timing_and_invalid(void)
     assert(s_soc.now_as10==before);
     for(i=0;i<30;i++) smooth_tick(0,3300,3550,1,0);
     assert(s_soc.now_as10==before);
-    AFE_PARAM_WRITE_Flag=1;smooth_seconds(10,0,3300,3550);
-    assert(s_soc.now_as10==before);AFE_PARAM_WRITE_Flag=0;
+    afe_config_pending=1;smooth_seconds(10,0,3300,3550);
+    assert(s_soc.now_as10==before);afe_config_pending=0;
     set_voltages(0,3550);host_tick+=20;App_SOC(1,1);assert(s_soc.now_as10==before);
     SeriesNum=17;set_voltages(3300,3550);host_tick+=20;App_SOC(1,1);
     assert(s_soc.now_as10==before);

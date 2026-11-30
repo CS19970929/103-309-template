@@ -38,7 +38,7 @@ APP_STUBS = r'''
 #define DEEP_MODE 2U
 static UINT8 ctl, afe_status, sleep_mode, input_sample;
 static UINT8 MCUO_DEBUG_LED1, soc_data_ok, published_comm_fault;
-static unsigned published, config_calls, counter_calls;
+static unsigned published, config_calls, config_fails, counter_calls, calibration_calls;
 static void open_ctlc(void) { ctl=1U; }
 static void SystemRuntime_SetAfeStatus(UINT8 index, UINT8 ok) {
     assert(index==0U); afe_status=ok;
@@ -71,9 +71,8 @@ static UINT8 SleepDeal_NormalIdleExpired(UINT8 blocked) {
     assert(blocked); return 0U;
 }
 static void Sci_CustomerUpdateCounters(void) { ++counter_calls; }
-static UINT8 SH367309_UpdataAfeConfig(void) {
-    ++config_calls; AFE_PARAM_WRITE_Flag=0U; return 1U;
-}
+static UINT8 SH367309_ApplyConfig(void) { ++config_calls; return (UINT8)!config_fails; }
+static void AfeCurrent_StartupZeroCal(void) { ++calibration_calls; }
 '''
 
 CASES = r'''
@@ -83,11 +82,12 @@ static void reset_monitor(void) {
     memset(&g_stCellInfoReport,0,sizeof(g_stCellInfoReport));
     memset(&SH367309_Reg_Store,0,sizeof(SH367309_Reg_Store));
     memset(test_error_state,0,sizeof(test_error_state));
-    s_host_mos_off=0U; AFE_PARAM_WRITE_Flag=0U; s_afe_comm_failed=0U;
+    s_host_mos_off=0U; s_afe_comm_failed=0U;
     read_failures=write_failures=status_fail=fail_write=bad_verify=0;
     reads=writes=forced_ctl_close=0; input_sample=ctl=afe_status=sleep_mode=0U;
-    published=config_calls=counter_calls=0U; tick=s_last_200ms_dispatch=0U;
-    s_config_attempt_tick=s_config_attempts=s_config_attempted=0U;
+    published=config_calls=config_fails=counter_calls=calibration_calls=0U;
+    tick=s_last_200ms_dispatch=s_config_attempt_tick=0U;
+    s_config_attempts=AFE_CONFIG_VERIFIED;
     hardware_conf=0x38U; s_pack_sensor_fault=s_pack_sensor_ok_count=s_mos_sensor_fault=0U;
     AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue=120U;
     AFE_Parameters_RS485_Struction.u16IdsgOcp_First.curValue=150U;
@@ -215,9 +215,25 @@ int main(void) {
     assert(AFE_HasDataFault()); tick=s_afe_sample.fault_tick+30000U;
     App_AFEGet(); assert(sleep_mode==DEEP_MODE);
 
-    reset_monitor(); AFE_PARAM_WRITE_Flag=1U; cycles(1U);
-    assert(config_calls==1U && !ctl);
+    reset_monitor(); AFE_RequestParameterApply(); cycles(1U);
+    assert(config_calls==1U && calibration_calls==1U && !ctl);
     cycles(3U); assert(ctl && !SystemError_IsActive(ERROR_STATUS_AFE1));
+
+    /* AFE absent during a MCU-only boot. Be silent between retries and
+       reopen a bounded budget if power returns after the initial budget. */
+    reset_monitor(); AFE_RequestParameterApply(); status_fail=config_fails=1U;
+    assert(AFE_GetParameterApplyStatus()==1U);
+    cycles(1U); assert(config_calls==1U && !ctl && !calibration_calls);
+    cycles(24U); assert(config_calls==1U);
+    cycles(26U); assert(config_calls==3U && AFE_GetParameterApplyStatus()==3U);
+    cycles(30U); assert(config_calls==3U && !calibration_calls && !ctl);
+    config_fails=status_fail=0U; cycles(3U);
+    assert(config_calls==4U && calibration_calls==1U && AFE_GetParameterApplyStatus()==2U && !ctl);
+    cycles(3U); assert(ctl);
+
+    /* An EEPROM-only failure never continually retries on a healthy bus. */
+    reset_monitor(); AFE_RequestParameterApply(); config_fails=1U; cycles(100U);
+    assert(AFE_GetParameterApplyStatus()==3U && config_calls==3U && !ctl && !calibration_calls);
     puts("PASS AFE classification: boot/wake open wire, I2C/CRC retries, NTC/PF,");
     puts("     MOS/host/reverse arbitration, recovery, independent 5-minute sleep, STOP/wrap");
     return 0;
@@ -245,6 +261,9 @@ def main():
                           "UINT8 AFE_RunSampleOk(void);")
     stubs = stubs.replace("static UINT32 SysTime_Get200msTaskAge(void) { return tick - dispatch_tick; }",
                           "UINT32 SysTime_Get200msTaskAge(void);")
+    stubs = stubs.replace(
+        "static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }",
+        "UINT8 AFE_ParametersApplied(void);")
     timer = (SOURCE / "System_Init.c").read_text(encoding="utf-8")
     scheduler = "#define SYS_TIME_200MS_TICKS 20U\nstatic UINT32 s_last_200ms_dispatch;\n"
     scheduler += function(timer, "UINT32 SysTime_Take200msTaskPeriod(")
@@ -263,7 +282,9 @@ def main():
         "void AFE_PauseRunSampling(", "void AFE_ResumeRunAfterStop(",
         "UINT8 AFE_RunSampleOk(", "UINT8 AFE_RunReady(", "UINT8 AFE_HasDataFault(",
         "static void AFE_ConfirmFault(",
-        "void AFE_ApplyPendingConfiguration(", "void App_AFEGet("))
+        "UINT8 AFE_ParametersApplied(", "void AFE_RequestParameterApply(",
+        "UINT16 AFE_GetParameterApplyStatus(", "void AFE_ApplyPendingConfiguration(",
+        "void App_AFEGet("))
     fault = (SOURCE / "Fault.c").read_text(encoding="utf-8").replace('#include "main.h"', "")
     # The same CTL variable is shared by real arbitration and App_AFEGet.
     app = APP_STUBS.replace("static UINT8 ctl,", "static UINT8")

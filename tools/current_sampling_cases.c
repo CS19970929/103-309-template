@@ -82,6 +82,11 @@ int main(void) {
     g_u16CalibCoefK[MDL_ICHG]=2048U;DataLoad_Current();assert(AfeCurrent_GetCurrent_mA()==40000);
     g_u16CalibCoefK[MDL_ICHG]=1024U;g_i16CalibCoefB[MDL_ICHG]=1024;
     DataLoad_Current();assert(AfeCurrent_GetCurrent_mA()==21000);
+    reset_case(); g_u32CS_Res_AFE=10000000U;
+    SH367309_Read_AFE1.u16Current=0x7000U; DataLoad_Current();
+    assert(AfeCurrent_GetCurrent_mA()>0 && g_stCellInfoReport.u16Ichg==0xFFFFU);
+    SH367309_Read_AFE1.u16Current=0x9000U; DataLoad_Current();
+    assert(AfeCurrent_GetCurrent_mA()<0 && g_stCellInfoReport.u16IDischg==0xFFFFU);
     reset_case();sys_time.isdebugenable=1U;sys_time.CHG=17U;sys_time.DSG=0U;
     SH367309_Read_AFE1.u16Current=2147U;DataLoad_Current();
 #ifdef __VIRTURE_CURRENT__

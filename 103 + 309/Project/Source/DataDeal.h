@@ -200,6 +200,7 @@ UINT8 AFE_RunSampleOk(void);
 UINT8 AFE_HasDataFault(void);
 void AFE_PauseRunSampling(void);
 void AFE_ResumeRunAfterStop(void);
+UINT8 AFE_ParametersApplied(void);
 void AFE_RequestParameterApply(void);
 void AFE_ApplyPendingConfiguration(void);
 UINT16 AFE_GetParameterApplyStatus(void);

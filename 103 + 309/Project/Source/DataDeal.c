@@ -26,6 +26,7 @@ const unsigned char SeriesSelect_AFE1[16][16] = {
 #define AFE_RECOVERY_MAX_STEP_TICKS 50U
 #define AFE_CONFIG_RETRY_TICKS 500U
 #define AFE_CONFIG_MAX_ATTEMPTS 3U
+#define AFE_CONFIG_VERIFIED 0xFFU
 #define AFE_CURRENT_ADC_FULL_SCALE_MV ((UINT32)200U)
 #define AFE_CURRENT_ADC_DENOMINATOR ((UINT32)21470U)
 #define BOOT_CURRENT_ZERO_SAMPLE_INTERVAL_MS ((UINT16)300U)
@@ -59,7 +60,6 @@ static AFE_FAULT s_afe_comm;
 static AFE_FAULT s_afe_sample;
 static UINT32 s_config_attempt_tick;
 static UINT8 s_config_attempts;
-static UINT8 s_config_attempted;
 
 UINT16 g_u16CalibCoefK[KB_NUM];
 INT16 g_i16CalibCoefB[KB_NUM];
@@ -300,9 +300,10 @@ static UINT32 DataLoad_CurrentRawX4ToMilliAmpX4(UINT32 raw_abs_x4)
     current_mA_x4 = (current_mA_x4 + ((uint64_t)AFE_CURRENT_ADC_DENOMINATOR / 2U)) /
                     (uint64_t)AFE_CURRENT_ADC_DENOMINATOR;
 
-    if (current_mA_x4 > 0xFFFFFFFFULL)
+    /* The caller restores the signed CADC direction after scaling. */
+    if (current_mA_x4 > 0x7FFFFFFFULL)
     {
-        return 0xFFFFFFFFU;
+        return 0x7FFFFFFFU;
     }
 
     return (UINT32)current_mA_x4;
@@ -339,7 +340,7 @@ static void AfeCurrent_BootZeroFail(UINT8 status)
     s_current.zeroStatus = status;
 }
 
-static void AfeCurrent_WaitFreshSample(void)
+static void AfeCurrent_WaitBootCadc(void)
 {
     /*
      * SH367309 CADC is 4 Hz. 300 ms guarantees that two reads cannot merely
@@ -421,7 +422,7 @@ void AfeCurrent_StartupZeroCal(void)
         return;
     }
 
-    AfeCurrent_WaitFreshSample();
+    AfeCurrent_WaitBootCadc();
     if ((!AfeCurrent_CheckBootZeroSafe()) ||
         (!DataLoad_CurrentReadCadcRaw(&raw_code)) ||
         (!AfeCurrent_CheckBootZeroSafe()))
@@ -430,7 +431,7 @@ void AfeCurrent_StartupZeroCal(void)
     }
     raw1 = DataLoad_CurrentRawToSigned(raw_code);
 
-    AfeCurrent_WaitFreshSample();
+    AfeCurrent_WaitBootCadc();
     if ((!AfeCurrent_CheckBootZeroSafe()) ||
         (!DataLoad_CurrentReadCadcRaw(&raw_code)) ||
         (!AfeCurrent_CheckBootZeroSafe()))
@@ -614,13 +615,13 @@ void AFE_ResumeRunAfterStop(void)
 UINT8 AFE_RunSampleOk(void)
 {
     return (UINT8)(s_afe_comm.streak > 0 && s_afe_sample.streak > 0 &&
-        !s_afe_comm.fault && !AFE_PARAM_WRITE_Flag);
+        !s_afe_comm.fault && AFE_ParametersApplied());
 }
 
 UINT8 AFE_RunReady(void)
 {
     return (UINT8)(s_afe_comm.streak == AFE_CONFIRM_SAMPLES &&
-        s_afe_sample.streak == AFE_CONFIRM_SAMPLES && !AFE_PARAM_WRITE_Flag);
+        s_afe_sample.streak == AFE_CONFIRM_SAMPLES && AFE_ParametersApplied());
 }
 
 UINT8 AFE_HasDataFault(void)
@@ -648,11 +649,14 @@ static void AFE_ConfirmFault(AFE_FAULT *state, UINT8 ok, UINT32 now)
     }
 }
 
+UINT8 AFE_ParametersApplied(void)
+{
+    return (UINT8)(s_config_attempts == AFE_CONFIG_VERIFIED);
+}
+
 void AFE_RequestParameterApply(void)
 {
     s_config_attempts = 0U;
-    s_config_attempted = 0U;
-    AFE_PARAM_WRITE_Flag = 1;
     close_ctlc();
     AFE_PauseRunSampling();
     AfeCell_InvalidatePairHistory();
@@ -662,7 +666,7 @@ void AFE_RequestParameterApply(void)
 UINT16 AFE_GetParameterApplyStatus(void)
 {
     if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) return 0U;
-    if (!AFE_PARAM_WRITE_Flag)
+    if (AFE_ParametersApplied())
         return SystemError_IsActive(ERROR_STATUS_EEPROM_COM) ? 3U : 2U;
     return s_config_attempts >= AFE_CONFIG_MAX_ATTEMPTS ? 3U : 1U;
 }
@@ -671,24 +675,21 @@ void AFE_ApplyPendingConfiguration(void)
 {
     UINT32 now = SysTime_Get10msTickCount();
 
-    if (!AFE_PARAM_WRITE_Flag)
-    {
-        s_config_attempts = 0U;
-        s_config_attempted = 0U;
-        return;
-    }
-    if (s_config_attempts >= AFE_CONFIG_MAX_ATTEMPTS)
-        return;
-    if (s_config_attempted &&
-        (UINT32)(now - s_config_attempt_tick) < AFE_CONFIG_RETRY_TICKS)
+    if (s_config_attempts >= AFE_CONFIG_MAX_ATTEMPTS ||
+        (s_config_attempts && now - s_config_attempt_tick < AFE_CONFIG_RETRY_TICKS))
         return;
 
-    s_config_attempted = 1U;
     s_config_attempt_tick = now;
     ++s_config_attempts;
     close_ctlc();
-    if (SH367309_UpdataAfeConfig())
-        AFE_PauseRunSampling(); /* Require fresh frames after any configuration. */
+    if (SH367309_ApplyConfig())
+    {
+        /* Also covers the first successful apply if the AFE was off at boot. */
+        AfeCurrent_StartupZeroCal();
+        s_config_attempts = AFE_CONFIG_VERIFIED;
+        AFE_PauseRunSampling();
+        AfeCell_InvalidatePairHistory();
+    }
 }
 
 void open_ctlc(void)
@@ -705,6 +706,7 @@ void App_AFEGet(void)
     UINT32 elapsed = SysTime_Take200msTaskPeriod();
     UINT32 now;
     UINT8 sample_result, status_ok, comm_ok, data_ok, was_usable, mos_ok;
+    UINT8 comm_was_faulted = s_afe_comm.fault;
 
     if (!elapsed)
         return;
@@ -725,6 +727,10 @@ void App_AFEGet(void)
 
     now = SysTime_Get10msTickCount();
     AFE_ConfirmFault(&s_afe_comm, comm_ok, now);
+    /* A newly recovered connection can verify a profile left pending while
+     * the AFE was unpowered. An EEPROM-only failure has a fixed retry budget. */
+    if (comm_was_faulted && !s_afe_comm.fault && s_config_attempts == AFE_CONFIG_MAX_ATTEMPTS)
+        s_config_attempts = 0U;
     AFE_ConfirmFault(&s_afe_sample, data_ok, now);
     SystemError_SetActive(ERROR_AFE1, s_afe_comm.fault);
     SystemRuntime_SetAfeStatus(0U, (UINT8)(s_afe_comm.streak == AFE_CONFIRM_SAMPLES));

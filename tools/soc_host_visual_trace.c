@@ -16,7 +16,7 @@ struct HOST_AFE_PARAMETERS AFE_Parameters_RS485_Struction;
 volatile struct SYSTEM_ERROR System_ErrFlag;
 
 UINT8 SeriesNum = 10U;
-int AFE_PARAM_WRITE_Flag;
+UINT8 AFE_ParametersApplied(void) { return 1U; }
 struct HOST_LOW_POWER_STATUS g_stLowPowerRtcStatus = {NO_SLEEP};
 static UINT16 s_host_typec_out_current_mA;
 static UINT32 s_host_vbat_mV;

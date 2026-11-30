@@ -2,8 +2,6 @@
 #include "SH367309_DataDeal.h"
 #include "string.h"
 
-int AFE_PARAM_WRITE_Flag = 1;
-
 static const UINT16 s_sh_afe_ocd1v_occv[16] = {20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 160, 180, 200};
 const UINT16 g_u16ShAfeScvTable[16] = {50, 80, 110, 140, 170, 200, 230, 260, 290, 320, 350, 400, 500, 600, 800, 1000};
 static const UINT16 s_sh_afe_ovt_uvt[16] = {100, 200, 300, 400, 600, 800, 1000, 2000, 3000, 4000, 6000, 8000, 10000, 20000, 30000, 40000};
@@ -11,7 +9,9 @@ const UINT16 g_u16ShAfeSctTable[16] = {0, 64, 128, 192, 256, 320, 384, 448, 512,
 static const UINT16 s_sh_afe_ocd1t[16] = {50, 100, 200, 400, 600, 800, 1000, 2000, 4000, 6000, 8000, 10000, 15000, 20000, 30000, 40000};
 static const UINT16 s_sh_afe_occt_ocd2t[16] = {10, 20, 40, 60, 80, 100, 200, 400, 600, 800, 1000, 2000, 4000, 8000, 10000, 20000};
 
-AFE_ROM_PARAMETERS_TypeDef AFE_ROM_PARAMETERS_Struction = {0};
+#define SH367309_EEPROM_PROFILE_BYTES 25U
+typedef char AfeRomSizeCheck[(sizeof(AFE_ROM_PARAMETERS_TypeDef) == SH367309_EEPROM_PROFILE_BYTES + 1U) ? 1 : -1];
+
 AFE_Parameters_RS485_Typedef AFE_Parameters_RS485_Struction = AFE_PARAMETERS_RS485_STRUCTION_DEFAULT;
 
 extern UINT8 ucMTPBuffer[26];
@@ -61,7 +61,7 @@ UINT8 AFE_ValidateSettings(const UINT16 values[AFE_PARAMETES_TOTAL_LENGTH],
 }
 
 static UINT8 AFE_BuildRomProfile(AFE_ROM_PARAMETERS_TypeDef *profile, UINT16 series,
-                                 UINT16 shunt, UINT16 parallel, UINT8 *tr)
+                                 UINT16 shunt, UINT16 parallel, UINT8 tr)
 {
     UINT16 values[AFE_PARAMETES_TOTAL_LENGTH];
     const AFE_Value_Typedef *parameters = &AFE_Parameters_RS485_Struction.u16VcellOvp;
@@ -70,13 +70,11 @@ static UINT8 AFE_BuildRomProfile(AFE_ROM_PARAMETERS_TypeDef *profile, UINT16 ser
     UINT16 i;
 
     for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i) values[i]=parameters[i].curValue;
-    if (!AFE_ValidateSettings(values,series,shunt,parallel) || !MTPRead(0x19,1,tr))
+    if (!AFE_ValidateSettings(values,series,shunt,parallel))
         return 0U;
-    *tr &= 0x7FU;
-    tr_res = 680U + 5U * (*tr);
+    tr_res = 680U + 5U * (tr & 0x7FU);
     shunt_factor = ((UINT32)parallel * 1000U) / shunt;
     memcpy(profile,ucMTPBuffer,sizeof(*profile));
-    ((UINT8 *)profile)[25] = *tr;
 
 	profile->m00H_01H.CN = series;
 	profile->m00H_01H.CTLC = 3;
@@ -153,19 +151,8 @@ UINT8 AFE_PreflightSettings(UINT16 series, UINT16 shunt, UINT16 parallel)
 {
     AFE_ROM_PARAMETERS_TypeDef profile;
     UINT8 tr;
-    return AFE_BuildRomProfile(&profile,series,shunt,parallel,&tr);
-}
-
-static UINT8 Refresh_Parameters(void)
-{
-    AFE_ROM_PARAMETERS_TypeDef profile;
-    UINT8 tr;
-    if (!AFE_BuildRomProfile(&profile,SeriesNum,OtherElement.u16Sys_CS_Res,
-                            OtherElement.u16Sys_CS_Res_Num,&tr)) return 0U;
-    AFE_ROM_PARAMETERS_Struction = profile;
-    SH367309_Reg_Store.TR_ResRef = 680U + 5U * tr;
-    g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num*1000U) / OtherElement.u16Sys_CS_Res;
-    return 1U;
+    return (UINT8)(MTPRead(0x19U, 1U, &tr) &&
+        AFE_BuildRomProfile(&profile, series, shunt, parallel, tr));
 }
 
 static void AFE_CopyCurValues(UINT16 *values)
@@ -198,117 +185,48 @@ static UINT8 AFE_SaveCurValuesToFlash(void)
 	return StorageFlash_SaveAfeData(values, AFE_PARAMETES_TOTAL_LENGTH);
 }
 
-bool Write_Parameters(void)
+UINT8 SH367309_ApplyConfig(void)
 {
-	int i = 0;
-	UINT8 temp[26] = {0};
-	UINT8 verify[26] = {0};
-	UINT8 *P = (UINT8 *)&AFE_ROM_PARAMETERS_Struction;
+    AFE_ROM_PARAMETERS_TypeDef profile;
+    UINT8 *target = (UINT8 *)&profile;
+    UINT8 actual[SH367309_EEPROM_PROFILE_BYTES + 1U];
+    UINT8 i;
 
-	if (!MTPRead(0x00, 25, temp))
-	{
-		return false;
-	}
+    if (!MTPRead(0U, sizeof(actual), actual) ||
+        !AFE_BuildRomProfile(&profile, SeriesNum, OtherElement.u16Sys_CS_Res,
+                            OtherElement.u16Sys_CS_Res_Num, actual[SH367309_EEPROM_PROFILE_BYTES]) ||
+        !SH367309_SetMosPermits(0U, 0U, 0U))
+        return 0U;
 
-	for (i = 0; i < 25; i++)
-	{
-		if ((temp[i] != P[i]) && !MTPWriteROM((UINT8)i, 1, P + i))
-		{
-			return false;
-		}
-	}
+    /* Use the factory TR trim, which is outside the programmable profile. */
+    SH367309_Reg_Store.TR_ResRef = 680U + 5U * (actual[SH367309_EEPROM_PROFILE_BYTES] & 0x7FU);
+    g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000U) / OtherElement.u16Sys_CS_Res;
+    if (memcmp(actual, target, SH367309_EEPROM_PROFILE_BYTES) != 0)
+    {
+        UINT8 verified;
+        MCUO_AFE_VPRO = 1;
+        Delay1ms(20);
+        for (i = 0U; i < SH367309_EEPROM_PROFILE_BYTES; ++i)
+            if (actual[i] != target[i] && !MTPWriteROM(i, 1U, &target[i]))
+                break;
+        /* Verify before leaving programming mode, even on a resumed write. */
+        verified = (UINT8)(i == SH367309_EEPROM_PROFILE_BYTES &&
+            MTPRead(0U, SH367309_EEPROM_PROFILE_BYTES, actual) &&
+            memcmp(actual, target, SH367309_EEPROM_PROFILE_BYTES) == 0);
+        MCUO_AFE_VPRO = 0;
+        Delay1ms(1);
+        if (!verified)
+            return 0U;
+    }
 
-	if (!MTPRead(0x00, 25, verify))
-	{
-		return false;
-	}
-
-	for (i = 0; i < 25; i++)
-	{
-		if (verify[i] != P[i])
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-bool SH367309_UpdataAfeConfig(void)
-{
-	bool ret = false;
-	UINT8 isdiff = 0;
-	UINT8 can_compare = 0;
-    UINT8 temp[25];
-
-	if (AFE_PARAM_WRITE_Flag)
-	{
-		AFE_PARAM_WRITE_Flag = 0;
-		if (!Refresh_Parameters())
-		{
-			AFE_PARAM_WRITE_Flag = 1;
-			return false;
-		}
-		{
-			int i = 0;
-			UINT8 *P = (UINT8 *)&AFE_ROM_PARAMETERS_Struction;
-
-			if (MTPRead(0x00, 25, temp))
-			{
-				can_compare = 1;
-				for (i = 0; i < 25; i++)
-				{
-					if (temp[i] != P[i])
-					{
-						isdiff = 1;
-						break;
-					}
-				}
-			}
-		}
-
-		if (!can_compare)
-		{
-			AFE_PARAM_WRITE_Flag = 1;
-			return false;
-		}
-
-		if (isdiff)
-		{
-			MCUO_AFE_VPRO = 1;
-			Delay1ms(20);
-			Feed_IWatchDog;
-
-			ret = Write_Parameters();
-
-			Feed_IWatchDog;
-			MCUO_AFE_VPRO = 0;
-			Delay1ms(1);
-
-			/* No reset on failed/partial EEPROM programming. */
-			close_ctlc();
-			if (ret)
-			{
-				AFE_Reset();
-				Delay1ms(5);
-				if (AFE_IsReady() != 0U || !MTPRead(0x00,25,temp) ||
-                    memcmp(temp,&AFE_ROM_PARAMETERS_Struction,25U)!=0)
-                    ret = false;
-			}
-			if (!ret)
-			{
-				AFE_PARAM_WRITE_Flag = 1;
-			}
-		}
-		else
-		{
-			ret = (AFE_IsReady() == 0U);
-			if (!ret)
-				AFE_PARAM_WRITE_Flag = 1;
-		}
-	}
-
-	return ret;
+    /* Reset loads EEPROM into the working registers (SH367309 12.3.5.4).
+     * An equal read may follow a power cut after programming but before reset. */
+    if (!AFE_Reset())
+        return 0U;
+    Delay1ms(5);
+    return (UINT8)(AFE_IsReady() == 0U &&
+        MTPRead(0U, SH367309_EEPROM_PROFILE_BYTES, actual) &&
+        memcmp(actual, target, SH367309_EEPROM_PROFILE_BYTES) == 0);
 }
 
 UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
