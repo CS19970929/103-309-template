@@ -504,6 +504,7 @@ int main(void)
     Sci_CustomerUpdateCounters(); assert(StorageFlash_ReadStatistics(counters) && counters[0]==70001);
     request(&s_port2,counters_request,7); Sci_ServicePort(&s_port2);
     assert(transmit(&s_port2,b)==29 && b[4]==0xFF && b[5]==0xFF);
+    StorageFlash_FlushStatistics(); /* Controlled sleep/upgrade save. */
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     request(&s_port2,counters_request,7); Sci_ServicePort(&s_port2);
     assert(transmit(&s_port2,b)==29 && b[4]==0xFF && b[5]==0xFF && b[25]==1);

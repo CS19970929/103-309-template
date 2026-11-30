@@ -3,6 +3,10 @@
 
 #include "Project_Config.h"
 
+#if PROJECT_CFG_DEFAULTS_REVISION < 1 || PROJECT_CFG_DEFAULTS_REVISION > 65535
+#error "Invalid CONFIG defaults revision"
+#endif
+
 #if (PROJECT_CFG_BAT_CHEMISTRY != 0) && (PROJECT_CFG_BAT_CHEMISTRY != 1)
 #error "Invalid PROJECT_CFG_BAT_CHEMISTRY"
 #endif

@@ -217,6 +217,8 @@ vendor=(ROOT/'103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0/drivers/stm32f10x
 flash_stub=flash_stub.replace('/* RESET_FLAGS */','\n'.join(line for line in vendor.splitlines()
     if line.lstrip().startswith('#define') and 'RCC_CSR_' in line))
 flash=(src/'Flash.c').read_text(encoding='utf-8').split('/* App-to-IAP mailbox. */')[0]
+combo+=next(line for line in (src/'conf/Project_Config.h').read_text(encoding='utf-8').splitlines()
+            if line.startswith('#define PROJECT_CFG_DEFAULTS_REVISION '))+'\n'
 combo+=flash_stub+'\nvoid close_ctlc(void);\nUINT8 Fault_ApplyMosPermits(UINT8,UINT8);\nUINT8 SOC_SaveSnapshotWithLowContext(UINT16);\n'+'\n'.join(line for line in flash.splitlines() if not line.startswith('#include'))
 # The storage suite runs the real Config.c validators. This fixture isolates UART.
 combo+=r'''

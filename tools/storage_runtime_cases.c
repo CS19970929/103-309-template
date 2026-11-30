@@ -83,6 +83,7 @@ static void test_storage_runtime(void)
     cut_after=mutations; /* Statistics failure must not prevent entering RUN. */
     Runtime_Boot();
     assert(s_runtime_mode==RUNTIME_RUN && afe_initialized && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    StorageFlash_FlushStatistics();
     assert(StorageFlash_GetDiagnostics() & STORAGE_ERROR_STATS);
     Runtime_RunOnce();
     assert(samples==1U && uart_polls==2U && iap_polls==2U);

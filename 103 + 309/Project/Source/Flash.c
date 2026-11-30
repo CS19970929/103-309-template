@@ -485,7 +485,8 @@ static UINT8 Storage_SaveStatistics(const STORAGE_STATS_DATA *data)
     UINT32 latest = Storage_FindSnapshot(&s_stats_area, 0);
     UINT8 saved = (UINT8)(Storage_SaveSnapshot(&s_stats_area, latest, data) != 0U);
 
-    s_statistics.state = saved ? STATS_SAVED : STATS_DIRTY;
+    if (saved)
+        s_statistics.state = STATS_SAVED;
     Storage_RecordResult(STORAGE_ERROR_STATS, saved);
     return saved;
 }
@@ -512,7 +513,7 @@ void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag)
     if ((!latest || !sleep_reset) && *boots != 0xFFFFFFFFUL)
     {
         ++*boots;
-        (void)Storage_SaveStatistics(&s_statistics.data);
+        s_statistics.state = STATS_DIRTY;
     }
 }
 
@@ -530,15 +531,15 @@ void StorageFlash_UpdateFaultStatistics(UINT16 active_faults)
         if ((rising & (1U << i)) && s_statistics.data.count[i] != 0xFFFFFFFFUL)
             ++s_statistics.data.count[i];
 
-    /* Persist both edges so boot can distinguish a continuing fault. */
+    /* Keep both edges in RAM. The next snapshot includes the active mask. */
     s_statistics.data.active_faults = active_faults;
-    if (s_statistics.state == STATS_SAVED)
-        (void)Storage_SaveStatistics(&s_statistics.data);
+    s_statistics.state = STATS_DIRTY;
 }
 
 UINT8 StorageFlash_ReadStatistics(UINT32 counts[FLASH_STATISTICS_COUNT])
 {
-    if (!counts || s_statistics.state != STATS_SAVED)
+    if (!counts || s_statistics.state == STATS_UNAVAILABLE ||
+        (s_storage_error_domains & STORAGE_ERROR_STATS))
         return 0U;
     memcpy(counts, s_statistics.data.count, sizeof(s_statistics.data.count));
     return 1U;
@@ -560,7 +561,8 @@ UINT8 StorageFlash_ClearFaultStatistics(void)
 
 void StorageFlash_FlushStatistics(void)
 {
-    if (s_statistics.state == STATS_DIRTY)
+    if (s_statistics.state == STATS_DIRTY &&
+        !Storage_SaveStatistics(&s_statistics.data))
         (void)Storage_SaveStatistics(&s_statistics.data);
 }
 
@@ -582,20 +584,28 @@ UINT8 StorageFlash_ConfigRestartPending(void)
     return s_config_restart_pending;
 }
 
+static void Storage_ConfigDefaults(CONFIG_DATA *config)
+{
+    Config_BuildDefaults(config);
+    if (!s_config_ready)
+        return;
+
+    config->chg_k_q10 = s_config_current.chg_k_q10;
+    config->chg_b_q10_a = s_config_current.chg_b_q10_a;
+    config->dsg_k_q10 = s_config_current.dsg_k_q10;
+    config->dsg_b_q10_a = s_config_current.dsg_b_q10_a;
+    config->identity_flags = s_config_current.identity_flags;
+    config->baud_mode = s_config_current.baud_mode;
+    if (config->defaults_revision < s_config_current.defaults_revision)
+        config->defaults_revision = s_config_current.defaults_revision;
+    memcpy(config->serial, s_config_current.serial, sizeof(config->serial));
+    memcpy(config->battery_number, s_config_current.battery_number, sizeof(config->battery_number));
+}
+
 UINT8 StorageFlash_ResetConfig(void)
 {
     CONFIG_DATA config;
-    Config_BuildDefaults(&config);
-    if (s_config_ready) {
-        config.chg_k_q10 = s_config_current.chg_k_q10;
-        config.chg_b_q10_a = s_config_current.chg_b_q10_a;
-        config.dsg_k_q10 = s_config_current.dsg_k_q10;
-        config.dsg_b_q10_a = s_config_current.dsg_b_q10_a;
-        config.identity_flags = s_config_current.identity_flags;
-        config.baud_mode = s_config_current.baud_mode;
-        memcpy(config.serial, s_config_current.serial, sizeof(config.serial));
-        memcpy(config.battery_number, s_config_current.battery_number, sizeof(config.battery_number));
-    }
+    Storage_ConfigDefaults(&config);
     if (!Storage_SaveConfig(&config)) return 0U;
     s_config_restart_pending=1U;
     close_ctlc();
@@ -615,9 +625,9 @@ UINT8 StorageFlash_InitParameters(void)
         memcpy(&s_config_current, (const void *)(latest + sizeof(STORAGE_RECORD)),
                sizeof(s_config_current));
     }
-    else
+    if (!latest || s_config_current.defaults_revision < PROJECT_CFG_DEFAULTS_REVISION)
     {
-        Config_BuildDefaults(&defaults);
+        Storage_ConfigDefaults(&defaults);
         if (!Storage_SaveConfig(&defaults))
             return 0U;
     }

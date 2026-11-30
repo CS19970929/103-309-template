@@ -25,8 +25,6 @@ typedef struct {
     UINT16 idle_deep_min, low_sleep_mv, low_sleep_min;
     UINT16 capacity_deci_ah, soc_full_mv, soc_low_mv;
     UINT16 series_count, shunt_mohm, parallel_shunt_count;
-    UINT16 heat_on_offset_dc, heat_off_offset_dc, heat_min_deci_a;
-    UINT16 cool_on_offset_dc, cool_off_offset_dc;
     UINT16 chg_k_q10;
     int16_t chg_b_q10_a;
     UINT16 dsg_k_q10;
@@ -35,6 +33,7 @@ typedef struct {
     UINT8 battery_number[BATTERY_NUMBER_LENGTH];
     UINT8 identity_flags;
     UINT16 baud_mode;
+    UINT16 defaults_revision;
 } CONFIG_DATA;
 
 void Config_BuildDefaults(CONFIG_DATA *config);

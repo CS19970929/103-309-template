@@ -17,6 +17,11 @@
 // <q> Enable host write registers
 #define PROJECT_CFG_HOST_WRITE_ENABLE 1
 
+// Raise once to load this APP's CONFIG defaults while retaining identity, K/B and baud rate.
+#ifndef PROJECT_CFG_DEFAULTS_REVISION
+#define PROJECT_CFG_DEFAULTS_REVISION 1U
+#endif
+
 // <o> APP system clock source (8 MHz)
 //   <0=> HSI internal oscillator
 //   <1=> HSE external crystal

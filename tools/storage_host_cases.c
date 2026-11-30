@@ -182,29 +182,38 @@ static void test_statistics(void) {
     memset((void *)FLASH_STATS_A,0xFF,2048);
     mutations=0;
     StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
+    assert(!mutations && s_statistics.state==STATS_DIRTY);
+    StorageFlash_FlushStatistics();
     writes=mutations;
     for(cut=0;cut<=writes;++cut) {
         memset((void *)FLASH_STATS_A,0xFF,2048); mutations=0; cut_after=cut;
-        StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE); cut_after=-1;
+        StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
+        StorageFlash_FlushStatistics(); cut_after=-1;
         StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
-        assert(StorageFlash_ReadStatistics(counts) && (counts[10]==1 || counts[10]==2) && s_statistics.state==STATS_SAVED);
+        assert(StorageFlash_ReadStatistics(counts) &&
+               (counts[10]==1 || counts[10]==2) && s_statistics.state==STATS_DIRTY);
     }
     memset((void *)FLASH_STATS_A,0xFF,2048);
+    mutations=0;
     StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[10]==1);
     StorageFlash_UpdateFaultStatistics(0x3FF);
     StorageFlash_UpdateFaultStatistics(0x3FF);
     assert(StorageFlash_ReadStatistics(counts));
     for(i=0;i<10;++i) assert(counts[i]==1);
+    assert(!mutations);
+    StorageFlash_FlushStatistics();
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
     StorageFlash_UpdateFaultStatistics(0x3FF);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==1 && counts[10]==2);
+    StorageFlash_FlushStatistics();
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[10]==2);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_UNDERVOLTAGE_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[10]==2);
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF|RCC_CSR_IWDGRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[10]==3);
+    StorageFlash_FlushStatistics();
     StorageFlash_InitStatistics(RCC_CSR_WWDGRSTF,FLASH_NORMAL_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[10]==4);
     assert(StorageFlash_ClearFaultStatistics());
@@ -212,15 +221,20 @@ static void test_statistics(void) {
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==0 && counts[10]==4);
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(0x3FF);
     assert(StorageFlash_ReadStatistics(counts) && counts[9]==1);
-    /* More than two page capacities of self-contained snapshots. */
+    /* Many fault transitions accumulate in RAM with no peripheral writes. */
+    mutations=0;
     for(i=0;i<300;++i) { StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1); }
+    assert(!mutations);
+    StorageFlash_FlushStatistics();
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_NORMAL_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==301 && counts[9]==1 && counts[10]==4);
     save_flash(); mutations=0;
-    StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE); writes=mutations;
+    StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
+    StorageFlash_FlushStatistics(); writes=mutations;
     for(cut=0;cut<=writes;++cut) {
         restore_flash(); StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
-        cut_after=cut; StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE); cut_after=-1;
+        cut_after=cut; StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,BOOT_FLAG_RESET_VALUE);
+        StorageFlash_FlushStatistics(); cut_after=-1;
         StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
         assert(StorageFlash_ReadStatistics(counts) && counts[0]==301 && (counts[10]==4 || counts[10]==5));
     }
@@ -231,15 +245,18 @@ static void test_statistics(void) {
         if ((slot & (FLASH_STORAGE_PAGE_SIZE-1U)) + span >= FLASH_STORAGE_PAGE_SIZE)
             break;
         StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0U : 1U);
+        StorageFlash_FlushStatistics();
     }
     assert(i<s_stats_area.slots);
     assert(StorageFlash_ReadStatistics(counts)); old_count=counts[0];
     save_flash(); mutations=0;
     StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0 : 1);
+    StorageFlash_FlushStatistics();
     assert(StorageFlash_ReadStatistics(counts)); new_count=counts[0]; writes=mutations;
     for(cut=0;cut<=writes;++cut) {
         restore_flash(); StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
-        cut_after=cut; StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0 : 1); cut_after=-1;
+        cut_after=cut; StorageFlash_UpdateFaultStatistics(s_statistics.data.active_faults ? 0 : 1);
+        StorageFlash_FlushStatistics(); cut_after=-1;
         StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
         assert(StorageFlash_ReadStatistics(counts) && (counts[0]==old_count || counts[0]==new_count) && counts[10]==4);
     }
@@ -248,6 +265,8 @@ static void test_statistics(void) {
     tick=UINT32_MAX-10; mutations=0; cut_after=0;
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1);
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(1);
+    assert(!mutations && StorageFlash_ReadStatistics(counts));
+    StorageFlash_FlushStatistics();
     assert(s_statistics.state==STATS_DIRTY && !StorageFlash_ReadStatistics(counts));
     new_count=s_statistics.data.count[0];
     cut_after=-1; mutations=0;
@@ -266,10 +285,12 @@ static void test_statistics(void) {
     s_statistics.data.count[0]=0xFFFFFFFFUL; s_statistics.data.count[1]=70000;
     s_statistics.state=STATS_DIRTY; StorageFlash_FlushStatistics();
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(3);
+    StorageFlash_FlushStatistics();
     StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==0xFFFFFFFFUL && counts[1]==70001);
     error_after_commit=1; assert(StorageFlash_ClearFaultStatistics()); error_after_commit=0;
     StorageFlash_UpdateFaultStatistics(0); StorageFlash_UpdateFaultStatistics(2);
+    StorageFlash_FlushStatistics();
     assert(LogRecord_Clear());
     assert(StorageFlash_InitParameters());
     assert(OtherElement.u16Sleep_TimeNormal==10080);
@@ -290,7 +311,7 @@ static void test_statistics(void) {
     *(UINT16 *)(FLASH_STATS_A+14U)=STORAGE_RECORD_COMMIT;
     StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==0U && counts[10]==1U);
-    puts("PASS statistics: 32-bit counts, both edges, boot/STOP/watchdog, power cuts, deferred retry, isolation and CRC error");
+    puts("PASS statistics: no RUN writes, live 32-bit counts, boot/STOP/watchdog, power cuts, retry, isolation and CRC error");
 }
 static void test_config(void)
 {
@@ -407,6 +428,29 @@ static void test_config(void)
     assert(StorageFlash_InitParameters() && StorageFlash_GetBaudMode()==2U);
 
     printf("PASS config: %d cut points, old/nonblank defaults, bounds, readback errors, sequence wrap, fallback and reset\n",writes+1);
+
+#if PROJECT_CFG_DEFAULTS_REVISION > 1
+    assert(Storage_LoadConfig(&actual));
+    previous=actual;
+    previous.defaults_revision=PROJECT_CFG_DEFAULTS_REVISION-1U;
+    previous.low_sleep_min=77U;
+    assert(Storage_SaveConfig(&previous));
+    save_flash(); mutations=0;
+    assert(StorageFlash_InitParameters()); writes=mutations;
+    for (cut=0;cut<=writes;++cut) {
+        restore_flash(); cut_after=cut;
+        (void)StorageFlash_InitParameters(); cut_after=-1;
+        assert(StorageFlash_InitParameters() && Storage_LoadConfig(&actual));
+        assert(actual.defaults_revision==PROJECT_CFG_DEFAULTS_REVISION &&
+               actual.low_sleep_min==defaults.low_sleep_min &&
+               actual.baud_mode==previous.baud_mode &&
+               actual.chg_b_q10_a==previous.chg_b_q10_a &&
+               !memcmp(actual.serial,previous.serial,sizeof(actual.serial)));
+        mutations=0;
+        assert(StorageFlash_InitParameters() && !mutations);
+    }
+    puts("PASS config defaults revision: each cut recovers, preserves calibration and identity, no repeated erase");
+#endif
 }
 
 static void test_state_rotation(void)
