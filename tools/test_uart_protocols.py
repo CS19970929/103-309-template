@@ -45,7 +45,6 @@ pre+=r'''
 #define FLASH_STORAGE_LOG_RECORD_COUNT 100
 #define Record_len 10
 static UINT8 g_u8SCITxBuff[SCI_TX_BUF_LEN];
-static UINT16 Fault_record_Third[Record_len];
 static UINT8 FaultPoint_Third;
 PRODUCTION_ID_INFO ProductionInfor;
 void Sci_Deal_ReadRegs_0x03(struct RS485MSG *s);
@@ -206,8 +205,7 @@ combo+='\n'.join(line for line in (src/'main.h').read_text(encoding='utf-8').spl
                 if line.startswith('#define U16_SwapEndian'))+'\n'
 combo+='\n'.join(line for line in afe.splitlines() if line.startswith('#define AFE_CELL_MAX_MV'))+'\n'
 combo+=func(afe,'UINT8 AfeCell_DecodeMv(')
-start=data.index('const unsigned char SeriesSelect_AFE1')
-combo+=data[start:data.index('};',start)+2]+'\n'+func(data,'void DataLoad_CellVolt(')
+combo+=func(data,'void DataLoad_CellVolt(')
 combo+='static unsigned stop_requests;\nstatic void Power_RequestStop(void) { ++stop_requests; }\n'
 
 # Use the real statistics storage as well as the real UART/protocol code.

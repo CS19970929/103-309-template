@@ -27,16 +27,8 @@ def run() -> None:
     driver = (SOURCE / "I2C_AFE1.c").read_text(encoding="utf-8")
     i2c_header = (SOURCE / "I2C_AFE1.h").read_text(encoding="utf-8")
     mapping = (SOURCE / "DataDeal.c").read_text(encoding="utf-8")
-    mapping_header = (SOURCE / "DataDeal.h").read_text(encoding="utf-8")
-    main_header = (SOURCE / "main.h").read_text(encoding="utf-8")
-    # This guard catches the real ARMCC5 failure: the table existed in
-    # DataDeal.c but was invisible in the I2C_AFE1.c translation unit.
-    declaration = "extern const unsigned char SeriesSelect_AFE1[16][16];"
-    if declaration not in mapping_header or '#include "DataDeal.h"' not in main_header:
-        raise RuntimeError("AFE channel mapping must be declared in DataDeal.h and reached by main.h")
     if 'UINT8 AfeCell_DecodeMv(UINT16 raw_word, UINT16 *voltage_mv);' not in i2c_header:
         raise RuntimeError("The report decoder must be declared for the DataDeal.c translation unit")
-    tables = mapping[mapping.index("const unsigned char SeriesSelect_AFE1[16][16]"):mapping.index("};", mapping.index("const unsigned char SeriesSelect_AFE1[16][16]")) + 2]
     defines = "\n".join(line for line in driver.splitlines() if
                          line.startswith("#define AFE_CELL_"))
     ntc_start = driver.index('#define LENGTH_TBLTEMP_AFE_10K')
@@ -47,7 +39,7 @@ def run() -> None:
                   function((SOURCE / 'PubFunc.c').read_text(encoding='utf-8'), 'UINT16 GetEndValue(') +
                   function(driver, "UINT8 AfeCell_DecodeMv(") +
                   function(driver, "static UINT8 AfeCell_SuspiciousPair(") +
-                  tables + '\nstatic UINT8 s_cell_pair_history_valid;\n' +
+                  '\nstatic UINT8 s_cell_pair_history_valid;\n' +
                   function(driver, 'void AfeCell_InvalidatePairHistory(') +
                   function(driver, 'UINT8 UpdateVoltageFromBqMaximo(') +
                   function(mapping, 'void DataLoad_CellVolt(') +
@@ -90,30 +82,32 @@ static UINT8 MTPRead(UINT8 addr, UINT8 len, UINT8 *p) {
 '''
     cases = """
 int main(void) {
-    UINT16 mv=0;unsigned n,i;UINT16 mask;UINT8 channel;
+    UINT16 mv=0;unsigned n,i;
     assert(AfeCell_DecodeMv(from_be(0x5000U),&mv) && mv==3200U);
     assert(AfeCell_DecodeMv(from_be(0x7D00U),&mv) && mv==5000U);
     assert(!AfeCell_DecodeMv(from_be(0xE000U),&mv) && mv==0U); /* no unsigned 8960mV */
     assert(!AfeCell_DecodeMv(from_be(0xF000U),&mv)); /* unsigned used to show 9600mV */
     assert(!AfeCell_DecodeMv(from_be(0xFA00U),&mv)); /* unsigned used to show 10000mV */
     assert(!AfeCell_DecodeMv(from_be(0x0000U),&mv));
+    assert(!AfeCell_DecodeMv(from_be(0x0001U),&mv) && mv==0U);
     assert(!AfeCell_DecodeMv(from_be(0x7FFFU),&mv) && mv==5119U);
     assert(AfeCell_SuspiciousPair(3300,3300,2200,4400));
     assert(AfeCell_SuspiciousPair(3300,3300,4400,2200));
     assert(!AfeCell_SuspiciousPair(3300,3300,3200,3400));
     assert(!AfeCell_SuspiciousPair(3300,3300,2200,3900));
-    for(n=5;n<=16;n++) {
-        mask=0U;
-        for(i=0;i<n;i++) {
-            channel=SeriesSelect_AFE1[n-1U][i];
-            assert(channel<16U && !(mask & (1U<<channel)));
-            mask|=(UINT16)(1U<<channel);
-        }
-    }
-    assert(SeriesSelect_AFE1[12][8]==8 && SeriesSelect_AFE1[12][9]==9);
-
-    /* Boot while one lead is open: healthy cells still publish immediately. */
     next_frame.Temp1=next_frame.Temp2=from_be(16000U);
+    for(i=0;i<16;i++) next_frame.Cell[i]=from_be((UINT16)(20000U+64U*i));
+    for(n=5;n<=16;n++) {
+        SeriesNum=(UINT8)n;
+        AfeCell_InvalidatePairHistory();
+        assert(UpdateVoltageFromBqMaximo()==AFE_SAMPLE_OK);
+        DataLoad_CellVolt(); DataLoad_CellVoltMaxMinFind();
+        for(i=0;i<n;i++) assert(g_stCellInfoReport.u16VCell[i]==3125U+10U*i);
+        for(;i<32;i++) assert(g_stCellInfoReport.u16VCell[i]==61001U);
+    }
+    SeriesNum=7U;
+    AfeCell_InvalidatePairHistory();
+    /* Boot while one lead is open: healthy cells still publish immediately. */
     next_frame.Cadc=(INT16)from_be(100U);
     for(i=0;i<16U;++i) next_frame.Cell[i]=from_be(21120U); /* 3300mV */
     next_frame.Cell[0]=from_be(0x7FFFU);

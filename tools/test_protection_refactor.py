@@ -147,13 +147,16 @@ FAULT_STUBS = r'''
 static UINT8 afe_sample_ok=1U;
 static UINT32 dispatch_tick;
 static UINT8 AFE_RunSampleOk(void) { return (UINT8)(afe_sample_ok && tick - dispatch_tick <= 50U); }
+static UINT8 AFE_RunReady(void) { return 1U; }
 enum { AFE_SAMPLE_OK, AFE_SAMPLE_IO_ERROR, AFE_SAMPLE_NTC_ERROR, AFE_SAMPLE_CELL_ERROR };
 static UINT8 AFE_HasDataFault(void) { return 0U; }
 static UINT8 product_off;
 static UINT8 Power_MosBlocked(void) { return product_off; }
 static void SOC_PauseCalibration(void) {}
 static int forced_ctl_close;
+static int ctl_open;
 static void close_ctlc(void) { ++forced_ctl_close; }
+static void open_ctlc(void) { ++ctl_open; }
 static struct {
     union MDLCHGFAULT_REG unMdlFault_Second, unMdlFault_Third;
     UINT16 u16Ichg, u16IDischg;
@@ -250,7 +253,8 @@ static void reset_case(void) {
     PRT_E2ROMParas.u16TmosOTp_Rcv=1200;
     PRT_E2ROMParas.u16TmosOTp_Filter=100;
     s_charge_recovery_ticks=s_discharge_recovery_ticks=0;
-    s_host_mos_off=0; tick=dispatch_tick=0; afe_sample_ok=1U; forced_ctl_close=0;
+    s_host_mos_off=0; tick=dispatch_tick=0; afe_sample_ok=1U; forced_ctl_close=ctl_open=0;
+    product_off=0U;
     s_mos_sensor_fault=s_pack_sensor_fault=s_pack_sensor_ok_count=0U;
     memset(test_error_state,0,sizeof(test_error_state));
     Fault_PauseMeasurements();
@@ -435,14 +439,20 @@ int main(void) {
     assert(SystemError_IsActive(ERROR_STATUS_TEMP_BREAK));
     for(i=0;i<3;++i) Fault_UpdatePackTemperatureResult(0U);
     assert(!SystemError_IsActive(ERROR_STATUS_TEMP_BREAK));
-    assert(Fault_CanOpenCtl());
+    dispatch_tick=tick;
+    ctl_open=0;
+    assert(Fault_ApplyMosPermits(1,1) && ctl_open==1);
     g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp=1U;
-    assert(!Fault_CanOpenCtl());
+    assert(Fault_ApplyMosPermits(1,1) && ctl_open==1 && !(hardware_conf&0x30));
+    reset_case(); product_off=1U;
+    g_stCellInfoReport.u16Ichg=20U;
+    assert(Fault_SetHostMosOff(2U) && !(hardware_conf&0x30) && !ctl_open);
+    product_off=0U;
+    assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0x30 && ctl_open==1);
     reset_case();
     g_stCellInfoReport.u16Ichg=20U;
     Fault_UpdateCurrentProtection(0U);
     SystemError_SetActive(ERROR_EEPROM_STORE,1U);
-    assert(!Fault_CanOpenCtl());
     assert(Fault_ApplyMosPermits(1U,1U) && !(hardware_conf&0x30) && forced_ctl_close);
     forced_ctl_close=0; hardware_conf|=0x30; fail_write=1;
     assert(!Fault_ApplyMosPermits(1U,1U) && forced_ctl_close && test_error_state[ERROR_RESERVED_21]);

@@ -21,7 +21,6 @@
 #include "SH367309_DataDeal.h"
 #include "LogRecord.h"
 #include "Runtime.h"
-#include "MosStartup.h"
 
 #include "conf.h"
 #include "Power.h"

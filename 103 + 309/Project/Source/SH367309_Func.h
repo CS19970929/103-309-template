@@ -245,7 +245,6 @@ UINT8 AFE_Reset(void);
 UINT8 AFE_Sleep(void);
 UINT32 AFE_CalcuVbat(void);
 
-UINT8 SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF);
 UINT8 SH367309_SetMosPermits(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_enable);
 UINT8 SH367309_ApplyConfig(void);
 

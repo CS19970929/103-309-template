@@ -401,9 +401,10 @@ def check_bms(reporter):
     for token in required:
         if token not in code:
             reporter.fail("Required retained behavior missing: " + token)
-    if not (SOURCE / "Heat_Cool.c").exists() or not (SOURCE / "Heat_Cool.h").exists():
-        reporter.fail("Retained heating source/parameter header missing")
-    for path in ("EEPROM.c", "EEPROM.h", "IrqDebug.c", "IrqDebug.h", "FlashSelfTest.h", "StartupDefaultHandler.c", "ShortFunc.c", "ShortFunc.h"):
+    for path in ("EEPROM.c", "EEPROM.h", "IrqDebug.c", "IrqDebug.h", "FlashSelfTest.h",
+                 "StartupDefaultHandler.c", "ShortFunc.c", "ShortFunc.h",
+                 "Heat_Cool.c", "Heat_Cool.h", "MosStartup.c", "MosStartup.h",
+                 "SleepDeal.c", "LowPowerSleep.c", "rtc_sleep.c"):
         if (SOURCE / path).exists():
             reporter.fail("Removed source still exists: " + path)
     flash = (SOURCE / "Flash.h").read_text(encoding="utf-8")

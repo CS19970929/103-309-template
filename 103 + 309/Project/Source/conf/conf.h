@@ -94,44 +94,14 @@
 #define AFE_ODC2       		(450) 
 #endif	
 
-typedef enum GPIO_TYPE {
-	GPIO_PreCHG = 0,
-	GPIO_CHG,
-	GPIO_DSG,
-	GPIO_MAIN,
-}GPIO_Type;
-
 typedef struct
 {
-  uint32_t    can_rcv_cnt_test;
-  uint32_t    last_ext_comm_cnt_can;
-  volatile uint32_t can_rcv_cnt;
-  uint64_t    test_main_cycle;
-  uint32_t    App_AFEGet_cnt;
-  uint32_t    App_SH367309_Monitor_cnt;
-  uint16_t    test_mos_temp;
-
-
-  uint16_t    pec_err_cnt;
-
-  uint16_t    CHG;
-  uint16_t    DSG;
-
-  uint16_t    cnt_enter_chg_open;
-  uint16_t    cnt_enter_dsg_open;
-
-  uint8_t     wakeup_reason;
-  uint8_t     time_enter_rtc;
-  bool        power_on;
-
-  uint16_t    enter_rtc_delay;
-  uint32_t    rtc_sleep_cnt;
-  uint32_t    rtc_sec_cnt;
-
-  uint8_t     isdebugenable;
-  bool        typec_curr_sim;
-  uint16_t    typc_curr;
-}Time_T;
+    uint32_t last_ext_comm_cnt_can;
+    volatile uint32_t can_rcv_cnt;
+    uint16_t CHG;
+    uint16_t DSG;
+    uint8_t isdebugenable;
+} Time_T;
 
 extern Time_T  sys_time;
 

@@ -2,15 +2,7 @@
 
 struct PRT_E2ROM_PARAS PRT_E2ROMParas;
 
-union FAULT_FLAG_FIRST Fault_Flag_Fisrt;
-union FAULT_FLAG_SECOND Fault_Flag_Second;
-union FAULT_FLAG_THIRD Fault_Flag_Third;
-
-UINT16 Fault_record_Third[Record_len];
-
 UINT16 Fault_record_Third2[Record_len];
-
-UINT8 FaultPoint_Third;
 
 UINT8 FaultPoint_Third2;
 
@@ -136,20 +128,9 @@ static UINT8 Fault_WriteMos(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_ena
     SystemError_SetActive(ERROR_RESERVED_21, (UINT8)!ok);
     if (!ok && (!charge_on || !discharge_on))
         close_ctlc(); /* CTLC=3 safety fallback, subject to board validation. */
+    else if (ok && allow_enable && (charge_on || discharge_on) && AFE_RunReady())
+        open_ctlc();
     return ok;
-}
-
-UINT8 Fault_CanOpenCtl(void)
-{
-    return (UINT8)(!Power_MosBlocked() && s_host_mos_off != 3U &&
-        !g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp &&
-        !SystemError_IsActive(ERROR_STATUS_TEMP_BREAK) &&
-        !StorageFlash_ConfigRestartPending() &&
-        !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) &&
-        !SystemError_IsActive(ERROR_STATUS_EEPROM_COM) &&
-        !SystemError_IsActive(ERROR_STATUS_AFE1) &&
-        !AFE_HasDataFault() &&
-        !SH367309_Reg_Store.REG_BSTATUS1.bits.PF);
 }
 
 UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
@@ -177,7 +158,10 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
     if (Power_MosBlocked() || g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp ||
         SystemError_IsActive(ERROR_STATUS_TEMP_BREAK) ||
         s_host_mos_off == 3U || (!charge_on && !discharge_on))
+    {
+        close_ctlc();
         return Fault_WriteMos(0U, 0U, 0U);
+    }
 
     /* Common-port reverse conduction releases a directional request temporarily;
      * keep the request/latch so it applies again when reverse current stops. */

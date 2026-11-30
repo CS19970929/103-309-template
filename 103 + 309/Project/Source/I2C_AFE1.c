@@ -577,7 +577,7 @@ UINT8 AfeCell_DecodeMv(UINT16 raw_word, UINT16 *voltage_mv)
     /* Preserve the reading for publication even when quality is invalid.
        Negative mV cannot be represented by the existing unsigned protocol. */
     *voltage_mv = (UINT16)(mv > 0 ? mv : 0);
-    return (UINT8)(raw > 0 && mv <= (INT32)AFE_CELL_MAX_MV);
+    return (UINT8)(mv > 0 && mv <= (INT32)AFE_CELL_MAX_MV);
 }
 
 /* A floating shared node often shifts two adjacent cells in opposite
@@ -599,8 +599,6 @@ static UINT8 AfeCell_SuspiciousPair(UINT16 old_a, UINT16 old_b,
 UINT8 UpdateVoltageFromBqMaximo(void)
 {
     UINT8 i, result = AFE_SAMPLE_OK;
-    UINT8 mapped;
-    UINT16 used = 0U;
     UINT16 cell_mv[16] = {0U};
     UINT16 temp_raw;
     UINT32 resistance;
@@ -632,22 +630,15 @@ UINT8 UpdateVoltageFromBqMaximo(void)
     if (SeriesNum < 5U || SeriesNum > 16U)
         return AFE_SAMPLE_CELL_ERROR;
     for (i = 0U; i < SeriesNum; ++i)
-    {
-        mapped = SeriesSelect_AFE1[SeriesNum - 1U][i];
-        if (mapped >= 16U || (used & (UINT16)(1U << mapped)) != 0U ||
-            !AfeCell_DecodeMv(Registers_AFE1.Cell[mapped], &cell_mv[mapped]))
+        if (!AfeCell_DecodeMv(Registers_AFE1.Cell[i], &cell_mv[i]))
             return AFE_SAMPLE_CELL_ERROR;
-        used |= (UINT16)(1U << mapped);
-    }
     if (s_cell_pair_history_valid)
     {
         for (i = 1U; i < SeriesNum; ++i)
         {
-            UINT8 a = SeriesSelect_AFE1[SeriesNum - 1U][i - 1U];
-            UINT8 b = SeriesSelect_AFE1[SeriesNum - 1U][i];
-            if (AfeCell_SuspiciousPair(SH367309_Read_AFE1.u16VCell[a],
-                                      SH367309_Read_AFE1.u16VCell[b],
-                                      cell_mv[a], cell_mv[b]))
+            if (AfeCell_SuspiciousPair(SH367309_Read_AFE1.u16VCell[i - 1U],
+                                      SH367309_Read_AFE1.u16VCell[i],
+                                      cell_mv[i - 1U], cell_mv[i]))
                 return AFE_SAMPLE_CELL_ERROR;
         }
     }

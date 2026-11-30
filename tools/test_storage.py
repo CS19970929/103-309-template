@@ -44,7 +44,7 @@ def main():
     data = (SOURCE / 'DataDeal.h').read_text(encoding='utf-8')
     headers = (SOURCE / 'conf/Project_Config.h').read_text(encoding='utf-8') + '\n'
     headers += '#if PROJECT_CFG_BAT_CHEMISTRY == 1\n#define LIFEPO\n#else\n#define TERNARYLI\n#endif\n'
-    headers += conf[conf.index('#define   CURR_10A'):conf.index('typedef enum GPIO_TYPE')]
+    headers += conf[conf.index('#define   CURR_10A'):conf.index('typedef struct')]
     headers += data[data.index('enum tagInfoForKBArray {'):data.index('enum AFE_CURRENT_ZERO_STATUS_E')]
     for name in ('Fault.h','SH367309_DataDeal.h'):
         text = (SOURCE / name).read_text(encoding='utf-8',errors='replace')

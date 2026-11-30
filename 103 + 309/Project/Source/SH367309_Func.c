@@ -91,88 +91,31 @@ UINT8 SH367309_SetMosPermits(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_en
     return SH367309_WriteConfBits(0x38U, value, allow_enable);
 }
 
-UINT8 SH367309_DriverMos_Ctrl(GPIO_Type type, UINT8 on)
+static void Fault_ChangeToMCU(void)
 {
-    UINT8 mask;
-    switch (type)
-    {
-    case GPIO_PreCHG: mask = 0x40U; break;
-    case GPIO_CHG: mask = 0x10U; break;
-    case GPIO_DSG: mask = 0x20U; break;
-    default: return 0U;
-    }
-    return SH367309_WriteConfBits(mask, on ? mask : 0U, AFE_RunSampleOk());
-}
+    union MDLCHGFAULT_REG *fault = &g_stCellInfoReport.unMdlFault_Third;
+    union MDLCHGFAULT_REG rising = *fault;
 
-static void SH367309_RecordFaultOnActive(UINT8 *latched, UINT8 active, enum FaultFlag fault)
-{
-	if (active)
-	{
-		if (*latched == 0U)
-		{
-			FaultWarnRecord2(fault);
-			*latched = 1U;
-		}
-	}
-	else
-	{
-		*latched = 0U;
-	}
-}
+    fault->bits.b1CellOvp = SH367309_Reg_Store.REG_BSTATUS1.bits.OV;
+    fault->bits.b1CellUvp = SH367309_Reg_Store.REG_BSTATUS1.bits.UV;
+    fault->bits.b1IdischgOcp = SH367309_Reg_Store.REG_BSTATUS1.bits.OCD1 ||
+                             SH367309_Reg_Store.REG_BSTATUS1.bits.OCD2;
+    fault->bits.b1IchgOcp = SH367309_Reg_Store.REG_BSTATUS1.bits.OCC;
+    fault->bits.b1CellChgUtp = SH367309_Reg_Store.REG_BSTATUS2.bits.UTC;
+    fault->bits.b1CellChgOtp = SH367309_Reg_Store.REG_BSTATUS2.bits.OTC;
+    fault->bits.b1CellDischgUtp = SH367309_Reg_Store.REG_BSTATUS2.bits.UTD;
+    fault->bits.b1CellDischgOtp = SH367309_Reg_Store.REG_BSTATUS2.bits.OTD;
+    SystemError_SetActive(ERROR_CBC_DSG, SH367309_Reg_Store.REG_BSTATUS1.bits.SC);
 
-void Fault_ChangeToMCU(void)
-{
-	static UINT8 su8_CellOvp_Flag = 0;
-	static UINT8 su8_CellUvp_Flag = 0;
-	static UINT8 su8_IdischgOcp1_Flag = 0;
-	static UINT8 su8_IchgOcp_Flag = 0;
-	static UINT8 su8_CellChgUtp_Flag = 0;
-	static UINT8 su8_CellChgOtp_Flag = 0;
-	static UINT8 su8_CellDsgUtp_Flag = 0;
-	static UINT8 su8_CellDsgOtp_Flag = 0;
-
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp = SH367309_Reg_Store.REG_BSTATUS1.bits.OV;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp = SH367309_Reg_Store.REG_BSTATUS1.bits.UV;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp = SH367309_Reg_Store.REG_BSTATUS1.bits.OCD1 || SH367309_Reg_Store.REG_BSTATUS1.bits.OCD2;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp = SH367309_Reg_Store.REG_BSTATUS1.bits.OCC;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp = SH367309_Reg_Store.REG_BSTATUS2.bits.UTC;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp = SH367309_Reg_Store.REG_BSTATUS2.bits.OTC;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp = SH367309_Reg_Store.REG_BSTATUS2.bits.UTD;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp = SH367309_Reg_Store.REG_BSTATUS2.bits.OTD;
-	if (SH367309_Reg_Store.REG_BSTATUS1.bits.SC)
-		System_ErrFlag.u8ErrFlag_CBC_DSG = 1;
-	else
-		System_ErrFlag.u8ErrFlag_CBC_DSG = 0;
-
-	SH367309_RecordFaultOnActive(&su8_CellOvp_Flag, SH367309_Reg_Store.REG_BSTATUS1.bits.OV, CellOvp_Third);
-	switch (su8_CellUvp_Flag)
-	{
-	case 0:
-		if (SH367309_Reg_Store.REG_BSTATUS1.bits.UV)
-		{
-			FaultWarnRecord2(CellUvp_Third);
-			su8_CellUvp_Flag = 1;
-		}
-		break;
-	case 1:
-		if (!SH367309_Reg_Store.REG_BSTATUS1.bits.UV)
-		{
-			su8_CellUvp_Flag = 0;
-		}
-		break;
-	default:
-		break;
-	}
-
-	SH367309_RecordFaultOnActive(&su8_IdischgOcp1_Flag,
-								 SH367309_Reg_Store.REG_BSTATUS1.bits.OCD1 || SH367309_Reg_Store.REG_BSTATUS1.bits.OCD2,
-								 IdischgOcp_Third);
-
-	SH367309_RecordFaultOnActive(&su8_IchgOcp_Flag, SH367309_Reg_Store.REG_BSTATUS1.bits.OCC, IchgOcp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellChgUtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.UTC, CellChgUTp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellChgOtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.OTC, CellChgOTp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellDsgUtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.UTD, CellDsgUTp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellDsgOtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.OTD, CellDsgOTp_Third);
+    rising.all = (UINT16)(fault->all & ~rising.all);
+    if (rising.bits.b1CellOvp) FaultWarnRecord2(CellOvp_Third);
+    if (rising.bits.b1CellUvp) FaultWarnRecord2(CellUvp_Third);
+    if (rising.bits.b1IdischgOcp) FaultWarnRecord2(IdischgOcp_Third);
+    if (rising.bits.b1IchgOcp) FaultWarnRecord2(IchgOcp_Third);
+    if (rising.bits.b1CellChgUtp) FaultWarnRecord2(CellChgUTp_Third);
+    if (rising.bits.b1CellChgOtp) FaultWarnRecord2(CellChgOTp_Third);
+    if (rising.bits.b1CellDischgUtp) FaultWarnRecord2(CellDsgUTp_Third);
+    if (rising.bits.b1CellDischgOtp) FaultWarnRecord2(CellDsgOTp_Third);
 }
 
 UINT8 App_SH367309(void)

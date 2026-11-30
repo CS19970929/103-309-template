@@ -460,10 +460,8 @@ void Sci_Deal_WrRegs_0x10(struct RS485MSG *s)
 
 void Sci_ACK_0x03_ReadRegs_LCD(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 {
-	UINT16 u16SciTemp;
-	UINT16 i, j;
+	UINT16 i;
 	UINT16 u16SourceOffset = 0U;
-	INT8 k;
 
 	i = 0;
 	if ((s->u16RdRegStartAddr >= (UINT16)(RS485_ADDR_EVENT_RECORD - RS485_ADDR_RO_LCD)) &&
@@ -485,14 +483,8 @@ void Sci_ACK_0x03_ReadRegs_LCD(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 		case 0: // LCD
 			Sci_PutZeroWordsBE(t_u8BuffTemp, &i, 5U);
 			break;
-		case 1: // 上位机�三级保护�60+10=70�
-			for (j = 0; j < Record_len; j++)
-			{
-				k = (INT8)Sci_RecordBackIndex(FaultPoint_Third, j);
-				u16SciTemp = Fault_record_Third[k];
-				Sci_PutWordBE(t_u8BuffTemp, &i, u16SciTemp);
-				Sci_PutZeroWordsBE(t_u8BuffTemp, &i, 6U);
-			}
+		case 1: /* C001 reserved protection records retain their 70-word reply. */
+			Sci_PutZeroWordsBE(t_u8BuffTemp, &i, 7U * Record_len);
 			break;
 
 		case 2: /* C002: serial, hardware and software, 32 bytes each. */
@@ -1362,9 +1354,6 @@ void Sci_WrReg_0x06_Reset_ProtectRecord(struct RS485MSG *s)
 			Fault_record_Third2[i] = 0;
 		}
 		FaultPoint_Third2 = 0;
-		Fault_Flag_Fisrt.all = 0;
-		Fault_Flag_Second.all = 0;
-		Fault_Flag_Third.all = 0;
 	}
 	else
 	{

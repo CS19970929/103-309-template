@@ -184,7 +184,6 @@ enum AFE_CURRENT_ZERO_STATUS_E {
 
 /* Physical AFE cell-channel mapping shared with I2C_AFE1.c.
  * Definition is owned by DataDeal.c; keep both translation units in sync. */
-extern const unsigned char SeriesSelect_AFE1[16][16];
 
 extern UINT16 g_u16CalibCoefK[KB_NUM];
 extern INT16  g_i16CalibCoefB[KB_NUM];

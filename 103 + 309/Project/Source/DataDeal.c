@@ -2,25 +2,6 @@
 #include "Sci_Protocol.h"
 #include "CurrentCalibration.h"
 
-const unsigned char SeriesSelect_AFE1[16][16] = {
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 1´®
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 2´®
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 3
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 4
-    {0, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 5
-    {0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 6
-    {0, 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 7
-    {0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0},      // 8
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0},      // 9
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0, 0, 0, 0, 0},      // 10
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 0, 0, 0, 0},     // 11
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0},    // 12
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0},   // 13
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 0},  // 14
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0}, // 15
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15} // 16
-};
-
 #define AFE_CONFIRM_SAMPLES 3
 #define AFE_MAX_CYCLE_GAP_TICKS 50U
 #define AFE_CONFIG_RETRY_TICKS 500U
@@ -66,38 +47,9 @@ UINT32 g_u32CS_Res_AFE;
 
 struct OTHER_ELEMENT OtherElement;
 
-void Init_Registers(UINT8 num)
-{
-    UINT8 j;
-    switch (num)
-    {
-    case 0:
-        for (j = 0; j < 21; j++)
-        {
-            *(&(Registers_AFE1.Temp1) + j) = 0;
-        }
-        break;
-
-    case 1:
-        break;
-
-    default:
-        break;
-    }
-    // CHG_OFF;
-    // DSG_OFF;
-}
-
-// 这里排列好就行，不需要电池位号映射表。>61000为不用
-// 经过验算，AFE1校准一次，然后本身再校准一次叠加是可以的。不需要确定某一个KB值的做法。
-// 假设先确定用AFE1还是本身的KB的话，会出现问题。如下：
-// 假设需要整体校准，行，AFE1先行，然后发现某几串出问题，继续使用本身KB值，然后本身KB值需要同步前面AFE1的KB值一起算才行
-// 如果又变成单独使用本身KB值校准，出现错误。
-
 void DataLoad_CellVolt(void)
 {
     UINT8 i;
-    UINT8 channel;
     UINT8 comm_fault = SystemError_IsActive(ERROR_STATUS_AFE1);
 
     for (i = 0U; i < 32U; ++i)
@@ -106,15 +58,8 @@ void DataLoad_CellVolt(void)
             g_stCellInfoReport.u16VCell[i] = 61001U;
         else if (comm_fault || SeriesNum < 5U || SeriesNum > 16U)
             g_stCellInfoReport.u16VCell[i] = 0U;
-        else
-        {
-            channel = SeriesSelect_AFE1[SeriesNum - 1U][i];
-            if (channel < 16U)
-                (void)AfeCell_DecodeMv(Registers_AFE1.Cell[channel],
-                                     &g_stCellInfoReport.u16VCell[i]);
-            else
-                g_stCellInfoReport.u16VCell[i] = 0U;
-        }
+        else /* The C073 CN profile returns logical cells in ascending order. */
+            (void)AfeCell_DecodeMv(Registers_AFE1.Cell[i], &g_stCellInfoReport.u16VCell[i]);
     }
 }
 
@@ -707,7 +652,7 @@ void close_ctlc(void)
 void App_AFEGet(void)
 {
     UINT32 elapsed = SysTime_Take200msTaskPeriod();
-    UINT8 sample_result, status_ok, comm_ok, data_ok, was_usable, mos_ok;
+    UINT8 sample_result, status_ok, comm_ok, data_ok, was_usable;
     UINT8 comm_was_faulted = s_afe_comm.fault;
 
     if (!elapsed)
@@ -728,6 +673,8 @@ void App_AFEGet(void)
         AfeCell_InvalidatePairHistory();
 
     AFE_ConfirmFault(&s_afe_comm, comm_ok);
+    if (!comm_was_faulted && s_afe_comm.fault && AFE_ParametersApplied())
+        s_config_attempts = AFE_CONFIG_MAX_ATTEMPTS;
     /* A newly recovered connection can verify a profile left pending while
      * the AFE was unpowered. An EEPROM-only failure has a fixed retry budget. */
     if (comm_was_faulted && !s_afe_comm.fault && s_config_attempts == AFE_CONFIG_MAX_ATTEMPTS)
@@ -755,9 +702,7 @@ void App_AFEGet(void)
     data_ok = AFE_RunSampleOk();
     if (data_ok)
         Fault_UpdateCurrentProtection(was_usable && elapsed <= AFE_MAX_CYCLE_GAP_TICKS ? elapsed : 0U);
-    mos_ok = Fault_ApplyMosPermits(1U, 1U);
-    if (mos_ok && data_ok && AFE_RunReady() && Fault_CanOpenCtl())
-        open_ctlc();
+    (void)Fault_ApplyMosPermits(1U, 1U);
     App_SOC(data_ok);
     Power_ObserveUv(status_ok, data_ok);
     if (data_ok)

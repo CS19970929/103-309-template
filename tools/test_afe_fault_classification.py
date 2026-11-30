@@ -38,7 +38,6 @@ APP_STUBS = r'''
 static UINT8 ctl, afe_status, input_sample;
 static UINT8 MCUO_DEBUG_LED1, soc_data_ok, published_comm_fault;
 static unsigned published, config_calls, config_fails, counter_calls, calibration_calls;
-static void open_ctlc(void) { ctl=1U; }
 static void SystemRuntime_SetAfeStatus(UINT8 index, UINT8 ok) {
     assert(index==0U); afe_status=ok;
 }
@@ -96,12 +95,11 @@ int main(void) {
     assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && afe_status);
     assert(AFE_HasDataFault() && !AFE_RunReady() && !AFE_RunSampleOk());
     assert(!ctl && !(hardware_conf&0x30U) && published==3U && !soc_data_ok);
-    assert(!Fault_CanOpenCtl());
     for(i=0;i<4U;i++) {
         g_stCellInfoReport.u16Ichg=20U; g_stCellInfoReport.u16IDischg=20U;
         Fault_UpdateCurrentProtection(1U);
         assert(Fault_SetHostMosOff((UINT8)i));
-        assert(!(hardware_conf&0x30U) && !ctl && !Fault_CanOpenCtl());
+        assert(!(hardware_conf&0x30U) && !ctl);
     }
     /* Recovery cannot erase the host request or a separate protection. */
     input_sample=0U; cycles(2U); assert(AFE_HasDataFault() && !ctl);
@@ -139,8 +137,9 @@ int main(void) {
     assert(SystemError_IsActive(ERROR_STATUS_AFE1) && published_comm_fault);
     cycles(2U); assert(SystemError_IsActive(ERROR_STATUS_AFE1) && !soc_data_ok);
     assert(published_comm_fault && !AFE_RunSampleOk());
-    cycles(1U); assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && ctl);
-    assert(!published_comm_fault && soc_data_ok);
+    cycles(1U); assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && !ctl);
+    assert(!published_comm_fault && !soc_data_ok && config_calls==1U);
+    cycles(3U); assert(ctl && soc_data_ok);
 
     /* MTP retries: only final failure is latched, and success cannot erase it. */
     reset_monitor(); read_failures=1; assert(MTPRead(0x46U,1U,&value));
@@ -228,6 +227,8 @@ def main():
         stubs = stubs.replace(function(stubs, signature), "")
     stubs = stubs.replace("static int forced_ctl_close;", "static int forced_ctl_close;\nstatic UINT8 ctl;")
     stubs = stubs.replace("++forced_ctl_close;", "++forced_ctl_close; ctl=0U;")
+    stubs = stubs.replace("++ctl_open;", "++ctl_open; ctl=1U;")
+    stubs = stubs.replace("static UINT8 AFE_RunReady(void) { return 1U; }", "UINT8 AFE_RunReady(void);")
     stubs = stubs.replace("struct { UINT8 SC, PF; }", "struct { UINT8 SC, PF, UV; }")
     stubs = stubs.replace("} REG_BSTATUS1;", "} REG_BSTATUS1;\n"
                          "    struct { struct { UINT8 EEPR_WR; } bits; } REG_BSTATUS3;")
