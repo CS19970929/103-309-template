@@ -15,7 +15,6 @@
 #define FLASH_STORAGE_AFE_WORD_COUNT     ((UINT16)24)
 #define FLASH_STORAGE_LOG_RECORD_COUNT   ((UINT16)100)
 #include "Config.h"
-#define SOC_SNAPSHOT_MANUAL_OVERRIDE 1U
 #define FLASH_NORMAL_SLEEP_VALUE         ((UINT16)0x1234)
 #define FLASH_DEEP_SLEEP_VALUE           ((UINT16)0x1235)
 #define FLASH_HICCUP_SLEEP_VALUE         ((UINT16)0x1236)
@@ -27,9 +26,6 @@
 
 typedef struct {
     UINT32 remaining_as10, basis_as10, cycles_x100, discharged_remainder_as10;
-    UINT32 low_entry_as10;
-    UINT16 low_context_start_mv, low_context_afe_uv_mv, low_context_series_count;
-    UINT16 flags;
 } STORAGE_FLASH_SOC_DATA;
 
 /* STM32F103CB: eight 1 KiB pages. Statistics are outside parameter resets. */

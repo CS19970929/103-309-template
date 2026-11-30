@@ -36,7 +36,7 @@ void StorageFlash_ReportSocFailure(void)
 #define STORAGE_RECORD_COMMIT 0xA55AU
 #define STORAGE_CONFIG_MAGIC  0x43464732UL
 #define STORAGE_SNAPSHOT_FORMAT 0x5303U
-#define STORAGE_SOC_MAGIC     0x534F4332UL
+#define STORAGE_SOC_MAGIC     0x534F4333UL
 
 typedef struct {
     UINT32 magic;
@@ -49,8 +49,7 @@ typedef struct {
 
 typedef char StorageRecordSizeCheck[(sizeof(STORAGE_RECORD)==16U &&
                                     offsetof(STORAGE_RECORD,commit)==14U) ? 1 : -1];
-typedef char StorageSocLayoutCheck[(sizeof(STORAGE_FLASH_SOC_DATA)==28U &&
-    offsetof(STORAGE_FLASH_SOC_DATA,flags)==26U) ? 1 : -1];
+typedef char StorageSocLayoutCheck[(sizeof(STORAGE_FLASH_SOC_DATA) == 16U) ? 1 : -1];
 
 static UINT16 Storage_CrcUpdate(UINT16 crc, const UINT8 *data, UINT16 length)
 {
@@ -348,17 +347,10 @@ UINT8 StorageFlash_WriteBatteryNumber(const UINT8 number[BATTERY_NUMBER_LENGTH])
 static UINT8 Storage_SocValid(const void *payload)
 {
     const STORAGE_FLASH_SOC_DATA *data = (const STORAGE_FLASH_SOC_DATA *)payload;
-    if (!data || !data->basis_as10 || data->basis_as10>65000UL*3600UL ||
-        data->basis_as10%3600U || data->remaining_as10>data->basis_as10 ||
-        data->discharged_remainder_as10>=data->basis_as10/100U ||
-        data->low_entry_as10>data->basis_as10 ||
-        (data->flags & ~SOC_SNAPSHOT_MANUAL_OVERRIDE)) return 0U;
-    if (!data->low_entry_as10)
-        return (UINT8)(!data->low_context_start_mv && !data->low_context_afe_uv_mv &&
-                       !data->low_context_series_count);
-    return (UINT8)(data->low_context_series_count>=5U && data->low_context_series_count<=16U &&
-        data->low_context_start_mv<=5000U &&
-        data->low_context_afe_uv_mv<data->low_context_start_mv);
+    return (UINT8)(data && data->basis_as10 &&
+        data->basis_as10 <= 65000UL * 3600UL && data->basis_as10 % 3600U == 0U &&
+        data->remaining_as10 <= data->basis_as10 &&
+        data->discharged_remainder_as10 < data->basis_as10 / 100U);
 }
 
 static const STORAGE_AREA s_soc_area = {
@@ -574,7 +566,7 @@ UINT8 StorageFlash_SaveParameters(void)
     /* Commit the running SOC before changing its capacity basis. Boot can
      * rescale this snapshot with either CONFIG after an interrupted write. */
     if (config.capacity_deci_ah != s_config_current.capacity_deci_ah &&
-        (!Config_IsValid(&config) || !SOC_SaveSnapshotWithLowContext(s_config_current.soc_low_mv)))
+        (!Config_IsValid(&config) || !SOC_SaveSnapshot()))
         return 0U;
     return Storage_SaveConfig(&config);
 }

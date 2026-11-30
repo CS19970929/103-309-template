@@ -145,7 +145,7 @@ void SleepDeal_UpdateOverdischarge(UINT8 active, UINT8 voltage_fresh)
     if (!s_sleep.uv_soc_calibrated && voltage_fresh &&
         AFE_ParametersApplied() &&
         !SH367309_Reg_Store.REG_BSTATUS1.bits.PF &&
-        SOC_CellVoltagesValid() &&
+        g_stCellInfoReport.u16VCellMin != 0U &&
         g_stCellInfoReport.u16VCellMin <=
             (UINT32)AFE_Parameters_RS485_Struction.u16VcellUvp.curValue + 20U) {
         SOC_NotifyOverdischarge();

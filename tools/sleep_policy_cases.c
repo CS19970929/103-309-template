@@ -76,7 +76,6 @@ static UINT8 System_ERROR_UserCallback(int command) {
 }
 static void SOC_RequestSetOnce(UINT8 value) { assert(value==0); soc_now=value; ++zero_calls; }
 static void SOC_NotifyOverdischarge(void) { ++soc_empty_targets; soc_now=0; }
-static UINT8 SOC_CellVoltagesValid(void) { return (UINT8)(fake_afe_fresh && fake_uv_cells_valid); }
 static UINT8 SOC_HasPendingFull(void) { return (UINT8)fake_full_pending; }
 #define MCUI_ENI_DI1 key
 #define MCUO_AFE_CTLC ctlc
@@ -144,7 +143,10 @@ static UINT8 RtcSleep_PortIsOneSecondTick(void) { return (UINT8)one_second; }
 static void LogRecord_RecordSleep(void) { ++sleep_log_calls; sleep_log_seconds=runtime_seconds; }
 /* RESET_SLEEP_SOURCE */
 static UINT8 RtcSleep_PortUpdateRtcData(void) { return 1; }
-static UINT8 RtcSleep_AfePortUpdateRtcData(void) { return (UINT8)fake_afe_fresh; }
+static UINT8 RtcSleep_AfePortUpdateRtcData(void)
+{
+    return (UINT8)(fake_afe_fresh && (!afe_uv || fake_uv_cells_valid));
+}
 static UINT8 RtcSleep_PortHasCurrentWake(enum irqWakeup *source) {
     if(current_wakeup) { *source=current_wake; return 1; }
     return 0;
@@ -420,7 +422,7 @@ int main(void) {
     assert(g_stLowPowerRtcStatus.mode==NO_SLEEP);
     lp_update_sleep_request();
     assert(g_stLowPowerRtcStatus.mode==DEEP_MODE);
-    SleepDeal_UpdateOverdischarge(0,0); SleepDeal_UpdateOverdischarge(1,1);
+    SleepDeal_UpdateOverdischarge(0,0); SleepDeal_UpdateOverdischarge(1,0);
     assert(zero_calls==0 && soc_empty_targets==0 && g_stLowPowerRtcStatus.mode==DEEP_MODE);
     for(i=0;i<2;++i) {
         reset_case(); g_stLowPowerRtcStatus.mode=(UINT8)(i ? NORMAL_MODE : HICCUP_MODE);

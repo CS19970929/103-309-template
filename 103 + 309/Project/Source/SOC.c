@@ -9,19 +9,13 @@
 #define SOC_TIME_UNKNOWN_MINUTES 0xFFFFU
 #define SOC_TIME_MAX_MINUTES 0xFFFEU
 #define SOC_CELL_MAX_MV 5000U
-#define SOC_CELL_MAX_DELTA_MV 800U /* SOC endpoint evidence requires plausible spread. */
-#define SOC_FULL_REST_MARGIN_MV 50U /* Whole-pack near SOC100: zero tail current. */
-#define SOC_FULL_PREPARE_MV 50U /* Preconfirm near endpoint before charger stops. */
-#define SOC_CONFIRM_TICKS 1000U /* 10 s, in real 10 ms RUN ticks. */
-#define SOC_MAX_SAMPLE_GAP_TICKS 50U
-#define SOC_SMOOTH_DENOMINATOR 100000U /* Low-end: 1% per 10 seconds. */
-#define SOC_FULL_SMOOTH_DENOMINATOR 10000U /* Confirmed full: 1% per second. */
-#define SOC_CHARGE_EVIDENCE_MA 100L /* Positive current seen before the terminal. */
+#define SOC_ENDPOINT_CURRENT_MA 100L
+#define SOC_FULL_STEP_DIVISOR 500U  /* 1% per second at five samples per second. */
+#define SOC_EMPTY_STEP_DIVISOR 5000U /* 1% per ten seconds. */
 enum {
-    SOC_TARGET_FULL = 1U,
-    SOC_FULL_LATCHED = 2U,
-    SOC_CHARGE_SEEN = 8U,
-    SOC_MANUAL_OVERRIDE = 16U, /* Manual SOC stays authoritative until real current. */
+    SOC_FULL_IDLE,
+    SOC_FULL_SEEN,
+    SOC_FULL_CONFIRMED
 };
 
 /* Capacity uses 0.1 A*s; only this module owns the integrator and remainder. */
@@ -31,44 +25,28 @@ typedef struct {
     UINT32 cycle_x100;
     UINT32 passed_as10;
     int32_t remainder_mams;
-    UINT32 low_entry_as10;
-    UINT16 calibration_flags;
+    UINT8 full_state;
 } SOC_STATE;
 static SOC_STATE s_soc;
-/* Timers and fractional correction credit never include STOP or invalid reads. */
-static struct {
-    UINT32 tick;
-    UINT32 remainder;
-    UINT16 full_ticks;
-    UINT16 low_ticks;
-    UINT16 charge_ticks;
-    UINT8 clock_valid;
-} s_cal;
 static void soc_publish_report(void);
 
 void SOC_PauseCalibration(void)
 {
-    memset(&s_cal, 0, sizeof(s_cal));
+    if (s_soc.full_state == SOC_FULL_SEEN)
+        s_soc.full_state = SOC_FULL_IDLE;
 }
 
 void SOC_ResetVoltageCalibration(void)
 {
-    s_soc.low_entry_as10 = 0U;
-    s_soc.calibration_flags = 0U;
-    SOC_PauseCalibration();
+    s_soc.full_state = SOC_FULL_IDLE;
 }
 
 void SOC_NotifyOverdischarge(void)
 {
-    /* Called only after fresh, plausible cell data and a verified AFE UV bit.
-     * Protective MOS shutdown/DEEP entry must not depend on this calibration. */
-    if (s_soc.now_as10 == 0U && s_soc.calibration_flags == 0U)
-        return;
+    /* Hardware protection is independent of this confirmed capacity anchor. */
     s_soc.now_as10 = 0U;
     s_soc.remainder_mams = 0;
-    s_soc.low_entry_as10 = 0U;
-    s_soc.calibration_flags = 0U;
-    SOC_PauseCalibration();
+    SOC_ResetVoltageCalibration();
     soc_publish_report();
 }
 
@@ -100,26 +78,12 @@ static void soc_publish_report(void)
 
 UINT8 SOC_SaveSnapshot(void)
 {
-    return SOC_SaveSnapshotWithLowContext(OtherElement.u16Soc_V_0);
-}
-
-UINT8 SOC_SaveSnapshotWithLowContext(UINT16 low_start_mv)
-{
     STORAGE_FLASH_SOC_DATA data;
     if (!s_soc.full_as10) return 0U;
-    memset(&data,0,sizeof(data));
     data.remaining_as10=s_soc.now_as10;
     data.basis_as10=s_soc.full_as10;
     data.cycles_x100=s_soc.cycle_x100;
     data.discharged_remainder_as10=s_soc.passed_as10;
-    if (s_soc.low_entry_as10) {
-        data.low_entry_as10=s_soc.low_entry_as10;
-        data.low_context_start_mv=low_start_mv;
-        data.low_context_afe_uv_mv=AFE_Parameters_RS485_Struction.u16VcellUvp.curValue;
-        data.low_context_series_count=SeriesNum;
-    }
-    if (s_soc.calibration_flags & SOC_MANUAL_OVERRIDE)
-        data.flags=SOC_SNAPSHOT_MANUAL_OVERRIDE;
     return StorageFlash_SaveSocData(&data);
 }
 
@@ -127,7 +91,6 @@ void InitData_SOC(void)
 {
     STORAGE_FLASH_SOC_DATA data;
     memset(&s_soc,0,sizeof(s_soc));
-    SOC_PauseCalibration();
     s_soc.full_as10=(UINT32)OtherElement.u16Soc_Ah*3600U;
 #if defined(LIFEPO)
     s_soc.cycle_x100=300U;
@@ -140,11 +103,6 @@ void InitData_SOC(void)
         s_soc.cycle_x100=data.cycles_x100;
         s_soc.passed_as10=(UINT32)(((uint64_t)data.discharged_remainder_as10*
             s_soc.full_as10/data.basis_as10) % (s_soc.full_as10/100U));
-        if (data.low_context_start_mv==OtherElement.u16Soc_V_0 &&
-            data.low_context_afe_uv_mv==AFE_Parameters_RS485_Struction.u16VcellUvp.curValue &&
-            data.low_context_series_count==SeriesNum)
-            s_soc.low_entry_as10=(UINT32)((uint64_t)data.low_entry_as10*s_soc.full_as10/data.basis_as10);
-        if (data.flags & SOC_SNAPSHOT_MANUAL_OVERRIDE) s_soc.calibration_flags=SOC_MANUAL_OVERRIDE;
     }
     soc_publish_report();
 }
@@ -172,13 +130,11 @@ UINT8 SOC_RequestSetOnce(UINT8 percent)
      * Only acknowledge when the new precise capacity has been committed. */
     s_soc.now_as10 = (UINT32)((uint64_t)s_soc.full_as10 * percent / 100U);
     s_soc.remainder_mams = 0;
-    s_soc.low_entry_as10 = 0U;
-    s_soc.calibration_flags = SOC_MANUAL_OVERRIDE;
+    SOC_ResetVoltageCalibration();
     if (!SOC_SaveSnapshot()) {
         s_soc = previous;
         return 0U;
     }
-    SOC_PauseCalibration();
     soc_publish_report();
     return 1U;
 }
@@ -190,7 +146,6 @@ void SOC_ApplyCapacity(void)
     if (s_soc.full_as10 != 0U) {
         s_soc.now_as10 = (UINT32)((uint64_t)s_soc.now_as10 * full / s_soc.full_as10);
         s_soc.passed_as10 = (UINT32)((uint64_t)s_soc.passed_as10 * full / s_soc.full_as10);
-        s_soc.low_entry_as10 = (UINT32)((uint64_t)s_soc.low_entry_as10 * full / s_soc.full_as10);
     } else {
         s_soc.now_as10 = (UINT32)((uint64_t)full * SOC_DEFAULT_PERCENT / 100U);
     }
@@ -227,176 +182,67 @@ static void soc_integrate_current(int32_t current_ma)
     s_soc.now_as10 = (UINT32)capacity;
 }
 
-static UINT16 soc_confirm_ticks(UINT16 ticks, UINT32 elapsed)
-{
-    return elapsed >= SOC_CONFIRM_TICKS - ticks ? SOC_CONFIRM_TICKS : (UINT16)(ticks + elapsed);
-}
-
 UINT8 SOC_HasPendingFull(void)
 {
-    return (UINT8)((s_soc.calibration_flags & SOC_TARGET_FULL) != 0U &&
-                   s_soc.now_as10 < s_soc.full_as10);
-}
-
-UINT8 SOC_CellVoltagesValid(void)
-{
-    UINT8 i;
-    if (SeriesNum < 5U || SeriesNum > 16U ||
-        g_stCellInfoReport.u16VCellMin == 0U ||
-        g_stCellInfoReport.u16VCellMin > g_stCellInfoReport.u16VCellMax ||
-        g_stCellInfoReport.u16VCellMax > SOC_CELL_MAX_MV ||
-        (UINT32)g_stCellInfoReport.u16VCellMax -
-            g_stCellInfoReport.u16VCellMin > SOC_CELL_MAX_DELTA_MV) return 0U;
-    for (i = 0U; i < SeriesNum; ++i)
-        if (g_stCellInfoReport.u16VCell[i] == 0U ||
-            g_stCellInfoReport.u16VCell[i] > SOC_CELL_MAX_MV) return 0U;
-    return 1U;
-}
-
-static UINT32 soc_calibration_elapsed(void)
-{
-    UINT32 tick = SysTime_Get10msTickCount();
-    UINT32 elapsed = tick - s_cal.tick;
-    if (!s_cal.clock_valid || elapsed > SOC_MAX_SAMPLE_GAP_TICKS) {
-        SOC_PauseCalibration();
-        elapsed = 0U;
-    }
-    s_cal.tick = tick;
-    s_cal.clock_valid = 1U;
-    return elapsed;
-}
-
-static void soc_smooth_towards(UINT32 target, UINT32 elapsed, UINT32 denominator)
-{
-    uint64_t credit;
-    UINT32 step;
-    if (elapsed > SOC_TICK_MS / 10U) elapsed = SOC_TICK_MS / 10U;
-    credit = (uint64_t)s_soc.full_as10 * elapsed + s_cal.remainder;
-    step = (UINT32)(credit / denominator);
-    s_cal.remainder = (UINT32)(credit % denominator);
-    if (target > s_soc.now_as10) {
-        if (step > target - s_soc.now_as10) step = target - s_soc.now_as10;
-        s_soc.now_as10 += step;
-    } else {
-        if (step > s_soc.now_as10 - target) step = s_soc.now_as10 - target;
-        s_soc.now_as10 -= step;
-    }
-    if (s_soc.now_as10 == target) s_cal.remainder = 0U;
-}
-
-static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
-{
-    UINT16 flags = s_soc.calibration_flags;
-    UINT16 full_mv = OtherElement.u16Soc_V_100;
-    UINT16 low_mv = OtherElement.u16Soc_V_0;
-    UINT16 empty_mv = AFE_Parameters_RS485_Struction.u16VcellUvp.curValue;
-    UINT16 min_mv = g_stCellInfoReport.u16VCellMin;
-    UINT16 max_mv = g_stCellInfoReport.u16VCellMax;
-    UINT32 target;
-
-    /* No charger-specific tail current. Prior charging OR all cells near
-     * SOC100 qualifies. Manual setting blocks static full until real current. */
-    if (current_ma >= SOC_CHARGE_EVIDENCE_MA) {
-        flags &= (UINT16)~SOC_MANUAL_OVERRIDE;
-        if (!(flags & SOC_TARGET_FULL) && s_soc.now_as10 < s_soc.full_as10)
-            flags |= SOC_CHARGE_SEEN;
-    } else if (current_ma <= -SOC_CHARGE_EVIDENCE_MA) {
-        flags &= (UINT16)~(SOC_MANUAL_OVERRIDE | SOC_CHARGE_SEEN |
-                           SOC_TARGET_FULL | SOC_FULL_LATCHED);
-        s_cal.full_ticks = 0U;
-        s_cal.remainder = 0U;
-    }
-
-    /* Preconfirm at SOC100-50mV; after 10s near the endpoint one brief
-     * crossing of SOC100 is sufficient to catch a fast-cutoff charger.
-     * This retains the original no-tail-current and no-jump requirements. */
-    if (full_mv > low_mv && full_mv <= SOC_CELL_MAX_MV &&
-        !(flags & (SOC_TARGET_FULL | SOC_MANUAL_OVERRIDE)) &&
-        current_ma > -SOC_CHARGE_EVIDENCE_MA &&
-        ((flags & SOC_CHARGE_SEEN) ||
-         min_mv >= (UINT16)(full_mv - SOC_FULL_REST_MARGIN_MV)) &&
-        max_mv >= (UINT16)(full_mv - SOC_FULL_PREPARE_MV) &&
-        min_mv > empty_mv) {
-        s_cal.full_ticks = soc_confirm_ticks(s_cal.full_ticks, elapsed);
-        if (s_cal.full_ticks == SOC_CONFIRM_TICKS && max_mv >= full_mv) {
-            flags = (UINT16)((flags & (UINT16)~SOC_CHARGE_SEEN) |
-                SOC_TARGET_FULL | SOC_FULL_LATCHED);
-            s_soc.low_entry_as10 = 0U;
-            s_cal.full_ticks = 0U;
-            s_cal.remainder = 0U;
-        }
-    } else if (!(flags & SOC_TARGET_FULL)) {
-        s_cal.full_ticks = 0U;
-    }
-    if (full_mv <= low_mv || full_mv > SOC_CELL_MAX_MV ||
-        ((flags & SOC_TARGET_FULL) && min_mv <= low_mv)) {
-        /* Relaxation at normal voltage is fine. A collapse into the
-         * low-SOC window invalidates an unfinished upper calibration. */
-        flags &= (UINT16)~(SOC_TARGET_FULL | SOC_FULL_LATCHED | SOC_CHARGE_SEEN);
-        s_cal.remainder = 0U;
-    }
-
-    s_soc.calibration_flags = flags;
-
-    /* After a trustworthy full confirmation, keep the 100% target through
-     * charger stop and voltage relaxation, tolerating zero-current noise.
-     * Ordinary rest has no upward SOC correction. */
-    if (flags & SOC_TARGET_FULL) {
-        s_cal.low_ticks = 0U;
-        if (current_ma > -SOC_CHARGE_EVIDENCE_MA) {
-            soc_smooth_towards(s_soc.full_as10, elapsed,
-                               SOC_FULL_SMOOTH_DENOMINATOR);
-            if (s_soc.now_as10 == s_soc.full_as10) {
-                s_soc.calibration_flags &= (UINT16)~(SOC_TARGET_FULL |
-                    SOC_FULL_LATCHED | SOC_CHARGE_SEEN);
-            }
-        } else s_cal.remainder = 0U;
-        return;
-    }
-
-    /* Only discharging cells may receive a low-end correction. SOC_V_0 is
-     * the start of the smoothing window; the actual AFE UV is the end. */
-    if (low_mv > empty_mv && low_mv <= SOC_CELL_MAX_MV &&
-        current_ma < 0 && min_mv <= low_mv) {
-        s_cal.low_ticks = soc_confirm_ticks(s_cal.low_ticks, elapsed);
-        if (s_cal.low_ticks == SOC_CONFIRM_TICKS) {
-            if (s_soc.low_entry_as10 == 0U && s_soc.now_as10 != 0U) {
-                s_soc.low_entry_as10 = s_soc.now_as10;
-            }
-            target = 0U;
-            if (min_mv > empty_mv)
-                target = (UINT32)((uint64_t)s_soc.low_entry_as10 *
-                                  (min_mv - empty_mv) / (low_mv - empty_mv));
-            if (s_soc.now_as10 > target) {
-                soc_smooth_towards(target, elapsed, SOC_SMOOTH_DENOMINATOR);
-                return;
-            }
-        }
-    } else s_cal.low_ticks = 0U;
-    s_cal.remainder = 0U;
+    return (UINT8)(s_soc.full_state == SOC_FULL_CONFIRMED);
 }
 
 void App_SOC(UINT8 sample_valid)
 {
-    INT32 current_ma = AfeCurrent_GetCurrent_mA();
-    UINT32 elapsed;
-    UINT8 current_valid = (UINT8)(sample_valid && g_stLowPowerRtcStatus.mode != DEEP_MODE);
-    if (s_soc.full_as10 != 0U && current_valid) soc_integrate_current(current_ma);
-    if (s_soc.full_as10 != 0U && current_valid && SOC_CellVoltagesValid()) {
-        elapsed = soc_calibration_elapsed();
-        /* Reuse the 10s confirmation to reject tiny positive noise pulses.
-         * This only retires an old low reference; it never qualifies full. */
-        if (current_ma >= SOC_CHARGE_EVIDENCE_MA && s_soc.low_entry_as10) {
-            s_cal.charge_ticks = soc_confirm_ticks(s_cal.charge_ticks, elapsed);
-            if (s_cal.charge_ticks == SOC_CONFIRM_TICKS) {
-                s_soc.low_entry_as10 = 0U;
+    INT32 current_ma;
+    UINT32 step;
+    UINT16 min_mv = g_stCellInfoReport.u16VCellMin;
+    UINT16 max_mv = g_stCellInfoReport.u16VCellMax;
+
+    if (!sample_valid || !s_soc.full_as10)
+    {
+        SOC_PauseCalibration();
+        return;
+    }
+    current_ma = AfeCurrent_GetCurrent_mA();
+    soc_integrate_current(current_ma);
+
+    if (!min_mv || min_mv > max_mv || max_mv > SOC_CELL_MAX_MV)
+        SOC_PauseCalibration();
+    else if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp)
+        SOC_ResetVoltageCalibration();
+    else
+    {
+        if (current_ma <= -SOC_ENDPOINT_CURRENT_MA || min_mv <= OtherElement.u16Soc_V_0)
+            SOC_ResetVoltageCalibration();
+        else if (s_soc.full_state != SOC_FULL_CONFIRMED)
+        {
+            /* Both samples must reach SOC100. A valid charge on the first
+             * sample is sufficient if the charger stops on the second. */
+            if (max_mv < OtherElement.u16Soc_V_100)
+                s_soc.full_state = SOC_FULL_IDLE;
+            else if (s_soc.full_state == SOC_FULL_SEEN)
+                s_soc.full_state = SOC_FULL_CONFIRMED;
+            else if (current_ma >= SOC_ENDPOINT_CURRENT_MA)
+                s_soc.full_state = SOC_FULL_SEEN;
+        }
+
+        if (s_soc.full_state == SOC_FULL_CONFIRMED)
+        {
+            step = (s_soc.full_as10 + SOC_FULL_STEP_DIVISOR - 1U) / SOC_FULL_STEP_DIVISOR;
+            if (s_soc.full_as10 - s_soc.now_as10 <= step)
+            {
+                s_soc.now_as10 = s_soc.full_as10;
+                s_soc.remainder_mams = 0;
+                SOC_ResetVoltageCalibration();
             }
-        } else s_cal.charge_ticks = 0U;
-        if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp) {
-            s_cal.full_ticks = s_cal.low_ticks = 0U;
-            s_cal.remainder = 0U;
-        } else soc_update_calibration(current_ma, elapsed);
-    } else SOC_PauseCalibration();
+            else
+                s_soc.now_as10 += step;
+        }
+        else if (current_ma <= -SOC_ENDPOINT_CURRENT_MA && min_mv <= OtherElement.u16Soc_V_0)
+        {
+            step = (s_soc.full_as10 + SOC_EMPTY_STEP_DIVISOR - 1U) / SOC_EMPTY_STEP_DIVISOR;
+            if (s_soc.now_as10 <= step)
+                s_soc.now_as10 = 0U;
+            else
+                s_soc.now_as10 -= step;
+        }
+    }
     soc_publish_report();
 }
 

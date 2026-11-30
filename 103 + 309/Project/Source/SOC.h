@@ -14,11 +14,9 @@ void SOC_ResetVoltageCalibration(void);
 /* Verified UV forces precise zero immediately; protection may not wait for Flash. */
 /* Call only after a fresh, plausible UV frame is confirmed by SleepDeal. */
 void SOC_NotifyOverdischarge(void);
-uint8_t SOC_CellVoltagesValid(void);
 uint8_t SOC_HasPendingFull(void);
 uint8_t SOC_SaveSnapshot(void);
 /* Staged capacity writes save the running SOC with its original low threshold. */
-uint8_t SOC_SaveSnapshotWithLowContext(uint16_t low_start_mv);
 void SOC_ApplyCapacity(void);
 uint8_t SOC_SetCycles(uint16_t whole_cycles);
 /* Explicit host request jumps to percentage immediately; ACK only after durable save. */

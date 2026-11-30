@@ -465,7 +465,7 @@ static void test_state_rotation(void)
     *(UINT16 *)(FLASH_STATE_A+14U)=STORAGE_RECORD_COMMIT;
     mutations=0;
     assert(!StorageFlash_LoadSocData(&actual) && !mutations);
-    for(i=0;i<23;i++) {
+    for(i=0;i<s_soc_area.slots;i++) {
         soc.remaining_as10=(UINT32)i;
         assert(StorageFlash_SaveSocData(&soc));
     }

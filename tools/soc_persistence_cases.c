@@ -56,13 +56,13 @@ static void test_soc_persistence(void)
     struct RS485MSG msg;
     int cut,writes,ok;
     unsigned i;
-    UINT32 before,entry;
+    UINT32 before;
     memset((void *)FLASH_STORAGE_BEGIN,0xFF,8192U);
     persistence_boot();
     assert(!StorageFlash_LoadSocData(&data));
     assert(SOC_RequestSetOnce(80U));
-    assert(StorageFlash_LoadSocData(&old) && old.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
-    assert(sizeof(old)==28U && offsetof(STORAGE_FLASH_SOC_DATA,flags)==26U);
+    assert(StorageFlash_LoadSocData(&old) && old.remaining_as10==old.basis_as10*80U/100U);
+    assert(sizeof(old)==16U);
     save_flash();mutations=0;
     assert(SOC_RequestSetOnce(35U));writes=mutations;
     for(cut=0;cut<=writes;cut++) {
@@ -71,7 +71,6 @@ static void test_soc_persistence(void)
         assert(StorageFlash_LoadSocData(&data));
         assert(data.remaining_as10==(ok ? old.basis_as10*35U/100U : old.remaining_as10));
         assert(s_soc.now_as10==data.remaining_as10);
-        assert(data.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
     }
 
     restore_flash();persistence_boot();mutations=0;
@@ -110,17 +109,18 @@ static void test_soc_persistence(void)
         assert(s_soc.cycle_x100==1700U);
     }
 
+    before=s_soc.now_as10;
     persistence_current_ma=-100; mutations=0;
     g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCell[1]=3040U;
     for(i=0;i<150U;i++) {tick+=20U;App_SOC(1);}
-    assert(!mutations && s_soc.low_entry_as10);
-    entry=s_soc.low_entry_as10;
+    assert(!mutations && s_soc.now_as10<before);
+    before=s_soc.now_as10;
     assert(SOC_SaveSnapshot());
-    persistence_boot();assert(s_soc.low_entry_as10==entry);
-    assert(StorageFlash_LoadSocData(&data) && data.low_entry_as10==entry);
+    persistence_boot();assert(s_soc.now_as10==before);
+    assert(StorageFlash_LoadSocData(&data) && data.remaining_as10==before);
     persistence_write(0x231BU,1U,3060U,0U,&msg);
-    assert(msg.AckType==RS485_ACK_POS && !s_soc.low_entry_as10);
-    persistence_boot();assert(!s_soc.low_entry_as10);
+    assert(msg.AckType==RS485_ACK_POS && s_soc.now_as10==before);
+    persistence_boot();assert(s_soc.now_as10==before);
 
     persistence_current_ma=200;
     g_stCellInfoReport.u16VCellMax=g_stCellInfoReport.u16VCell[0]=3550U;
@@ -129,5 +129,5 @@ static void test_soc_persistence(void)
     before=s_soc.now_as10;
     persistence_boot();
     assert(!SOC_HasPendingFull() && s_soc.now_as10==before);
-    puts("PASS SOC: manual and cycle cut points, mixed write rejection, ordered capacity change cuts, RAM integration and low-voltage context");
+    puts("PASS SOC: manual and cycle cut points, mixed write rejection, capacity change cuts, exact restore without endpoint context");
 }

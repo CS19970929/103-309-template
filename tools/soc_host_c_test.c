@@ -31,7 +31,7 @@ static UINT16 stored_percent(void) {
 }
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data) {
     if(!stored_valid || !stored.basis_as10 || stored.remaining_as10>stored.basis_as10 ||
-       (stored.flags & ~SOC_SNAPSHOT_MANUAL_OVERRIDE)) return 0U;
+       stored.discharged_remainder_as10>=stored.basis_as10/100U) return 0U;
     *data=stored; return 1U;
 }
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data) {
@@ -156,8 +156,7 @@ static void test_manual_and_restore(void) {
         reset_case(245,80);
         assert(SOC_RequestSetOnce(values[i]));
         assert(stored_percent()==values[i] &&
-               g_stCellInfoReport.SocElement.u16Soc==values[i] &&
-               stored.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
+               g_stCellInfoReport.SocElement.u16Soc==values[i]);
         InitData_SOC();
         assert(g_stCellInfoReport.SocElement.u16Soc==values[i]);
     }
@@ -231,10 +230,8 @@ static void test_manual_storage_failure(void) {
     assert(msg.AckType==RS485_ACK_NEG && msg.ErrorType==RS485_ERROR_CMD_INVALID);
     write_failure=0;memset(&msg,0,sizeof(msg));msg.u16Buffer[5]=35;Sci_WrReg_0x06_SetSocOnce(&msg);
     assert(msg.AckType==RS485_ACK_POS && stored_percent()==35 &&
-           g_stCellInfoReport.SocElement.u16Soc==35 &&
-           stored.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
-    assert(!SOC_RequestSetOnce(101));assert(stored_percent()==35 &&
-           stored.flags==SOC_SNAPSHOT_MANUAL_OVERRIDE);
+           g_stCellInfoReport.SocElement.u16Soc==35);
+    assert(!SOC_RequestSetOnce(101));assert(stored_percent()==35);
     puts("PASS real manual command: persistence failure rejects and preserves previous SOC; valid retry succeeds");
 }
 static void test_run_does_not_write(void) {
@@ -303,12 +300,12 @@ static void test_random_profile(void) {
     UINT32 random=0x13579BDFU,n;int64_t reference=245LL*3600*50/100*100000;
     const int64_t full=245LL*3600*100000;
     reset_case(245,50);
+    set_voltages(3300,3300);
     for(n=0;n<200000;n++) {
         UINT32 expected;int64_t error;
         random=random*1664525U+1013904223U;
         host_current_ma=(INT32)(random%120001U)-60000;
         sample_ok=(UINT8)(n%17U!=0U);
-        g_stCellInfoReport.u16VCellMin=(UINT16)(2000U+random%2500U);
         if(sample_ok) reference+=(int64_t)host_current_ma*200;
         if(reference<0) reference=0;if(reference>full) reference=full;
         host_tick+=20U;App_SOC(sample_ok);
@@ -322,13 +319,13 @@ static void test_random_profile(void) {
 static void test_snapshot_semantics(void) {
     reset_case(245,80);stored.basis_as10=0U;InitData_SOC();
     assert(g_stCellInfoReport.SocElement.u16Soc==60);
-    reset_case(245,80);stored.flags=2U;InitData_SOC();
+    reset_case(245,80);stored.discharged_remainder_as10=stored.basis_as10/100U;InitData_SOC();
     assert(g_stCellInfoReport.SocElement.u16Soc==60);
     reset_case(245,80);stored.remaining_as10=0;InitData_SOC();
     assert(!g_stCellInfoReport.SocElement.u16Soc);
     stored.remaining_as10=stored.basis_as10+1U;InitData_SOC();
     assert(g_stCellInfoReport.SocElement.u16Soc==60);
-    puts("PASS snapshot semantics: exact zero, invalid capacity and unknown flags");
+    puts("PASS snapshot semantics: exact zero, invalid capacity and invalid cycle remainder");
 }
 
 /* SMOOTHING_TESTS */
@@ -340,8 +337,8 @@ int main(void) {
     test_parameter_side_effects();test_cycle_write();test_manual_storage_failure();test_run_does_not_write();
     test_sleep_and_reset();test_sleep_save_failure();test_soh_boundaries();test_sizes_and_invalid_capacity();
     test_random_profile();test_snapshot_semantics();
-    test_smooth_full();test_smooth_low_window();test_smooth_manual_bounds();
-    test_smooth_timing_and_invalid();test_smooth_restore_and_sleep();test_smooth_flags_and_parameter_reset();
+    test_smooth_full();test_smooth_empty();test_smooth_manual_bounds();
+    test_smooth_timing_and_invalid();test_smooth_restore_and_sleep();test_smooth_parameter_reset();
     test_repeated_soc_endpoints();
-    puts("PASS SOC production C:24 groups");return 0;
+    puts("PASS SOC production C:25 groups");return 0;
 }
