@@ -127,13 +127,13 @@ static void test_iap_snapshots(void)
     LogRecord_Append(BMS_START_UP);
     cut_after=mutations; StorageFlash_UpdateFaultStatistics(1U); cut_after=-1;
     assert(s_statistics.state==STATS_DIRTY);
-    assert(AppUpgrade_RequestIap() && AppUpgrade_IsIapRequested());
+    assert(AppUpgrade_RequestIap() && AppUpgrade_MailboxMatches(0U));
     resets=ctl_low=0U; mutations=0;
     App_FlashUpdate();
-    assert(!resets && !mutations); /* Mailbox request alone waits for its UART ACK. */
+    assert(!resets && !mutations && !AppUpgrade_MailboxMatches(APP_UPGRADE_MAILBOX_MAGIC));
     u8FlashUpdateFlag=APP_RESTART_IAP;
     App_FlashUpdate();
-    assert(resets==1U && AppUpgrade_IsIapRequested());
+    assert(resets==1U && AppUpgrade_MailboxMatches(APP_UPGRADE_MAILBOX_MAGIC));
     assert(StorageFlash_LoadSocData(&soc) && soc.remaining_as10==running_capacity);
     reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(events);
     assert(events[0]==BMS_START_UP && events[1]==0U);
@@ -143,17 +143,24 @@ static void test_iap_snapshots(void)
     /* A storage failure cannot strand the product in RUN or erase the old image. */
     persistence_current_ma=-5000; tick+=20U; App_SOC(1U);
     LogRecord_Append(CHG_OTP);
+    assert(AppUpgrade_RequestIap());
     cut_after=mutations; u8FlashUpdateFlag=APP_RESTART_IAP; App_FlashUpdate(); cut_after=-1;
-    assert(resets==2U && AppUpgrade_IsIapRequested());
+    assert(resets==2U && AppUpgrade_MailboxMatches(APP_UPGRADE_MAILBOX_MAGIC));
     assert(StorageFlash_LoadSocData(&soc) && soc.remaining_as10==running_capacity);
     assert((StorageFlash_GetDiagnostics() & (STORAGE_ERROR_SOC | STORAGE_ERROR_LOG)) ==
            (STORAGE_ERROR_SOC | STORAGE_ERROR_LOG));
 
     assert(StorageFlash_ResetConfig() && StorageFlash_ConfigRestartPending());
     u8FlashUpdateFlag=APP_RESTART_CONFIG; App_FlashUpdate();
-    assert(resets==3U && !AppUpgrade_IsIapRequested());
+    assert(resets==3U && !AppUpgrade_MailboxMatches(APP_UPGRADE_MAILBOX_MAGIC));
     assert(StorageFlash_LoadSocData(&soc) && soc.remaining_as10==s_soc.now_as10);
     reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(events);
     assert(events[0]==CHG_OTP);
-    puts("PASS IAP/config reset: retained mailbox, committed SOC/log/stats, bounded error path");
+    assert(AppUpgrade_RequestIap());
+    AppUpgrade_Mailbox()->request_inv^=1U;
+    u8FlashUpdateFlag=APP_RESTART_IAP;
+    App_FlashUpdate();
+    assert(resets==3U && !u8FlashUpdateFlag &&
+           !AppUpgrade_MailboxMatches(APP_UPGRADE_MAILBOX_MAGIC) && SystemError_IsActive(ERROR_APP));
+    puts("PASS IAP/config reset: ACK-gated mail, SOC/log/stats first, aborted and corrupt mail stay in APP");
 }

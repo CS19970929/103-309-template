@@ -660,12 +660,12 @@ static UINT32 AppUpgrade_MailboxCrc(UINT32 magic, UINT32 request)
 	return magic ^ request ^ 0xA5A55A5A;
 }
 
-static UINT8 AppUpgrade_IsIapRequested(void)
+static UINT8 AppUpgrade_MailboxMatches(UINT32 magic)
 {
 	volatile APP_UPGRADE_MAILBOX *mailbox;
 
 	mailbox = AppUpgrade_Mailbox();
-	if ((mailbox->magic != APP_UPGRADE_MAILBOX_MAGIC) ||
+	if ((mailbox->magic != magic) ||
 		(mailbox->magic_inv != (UINT32)~APP_UPGRADE_MAILBOX_MAGIC) ||
 		(mailbox->request != APP_UPGRADE_MAILBOX_REQUEST) ||
 		(mailbox->request_inv != (UINT32)~APP_UPGRADE_MAILBOX_REQUEST) ||
@@ -682,13 +682,15 @@ UINT8 AppUpgrade_RequestIap(void)
 	volatile APP_UPGRADE_MAILBOX *mailbox;
 
 	mailbox = AppUpgrade_Mailbox();
-	mailbox->magic = APP_UPGRADE_MAILBOX_MAGIC;
+    /* Prepare and verify the body while the Boot request is invalid.
+     * A lost UART ACK or an intervening reset must leave the APP bootable. */
+	mailbox->magic = 0U;
 	mailbox->magic_inv = (UINT32)~APP_UPGRADE_MAILBOX_MAGIC;
 	mailbox->request = APP_UPGRADE_MAILBOX_REQUEST;
 	mailbox->request_inv = (UINT32)~APP_UPGRADE_MAILBOX_REQUEST;
 	mailbox->crc = AppUpgrade_MailboxCrc(APP_UPGRADE_MAILBOX_MAGIC, APP_UPGRADE_MAILBOX_REQUEST);
 
-	return AppUpgrade_IsIapRequested();
+	return AppUpgrade_MailboxMatches(0U);
 }
 
 void App_FlashUpdate(void)
@@ -708,6 +710,19 @@ void App_FlashUpdate(void)
     Feed_IWatchDog;
     __delay_ms(10);
     u8FlashUpdateFlag = 0U;
+    if (restart == APP_RESTART_IAP)
+    {
+        if (AppUpgrade_MailboxMatches(0U))
+            AppUpgrade_Mailbox()->magic = APP_UPGRADE_MAILBOX_MAGIC;
+        else
+            AppUpgrade_Mailbox()->magic = 0U;
+        if (!AppUpgrade_MailboxMatches(APP_UPGRADE_MAILBOX_MAGIC))
+        {
+            AppUpgrade_Mailbox()->magic = 0U;
+            SystemError_SetActive(ERROR_APP, 1U);
+            return;
+        }
+    }
     __disable_fault_irq();
     MCU_RESET();
 }
