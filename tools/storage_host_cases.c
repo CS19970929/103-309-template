@@ -285,8 +285,16 @@ static void test_config(void)
     assert(StorageFlash_InitParameters()); /* Torn first magic half-word. */
     *(UINT16 *)(FLASH_CONFIG_A+14U)=(UINT16)(STORAGE_RECORD_COMMIT|0x0080U);
     assert(StorageFlash_InitParameters()); /* Torn commit, CRC proves the body. */
-    *(UINT16 *)(FLASH_CONFIG_A+12U)=STORAGE_RECORD_FORMAT;
-    mutations=0; assert(!StorageFlash_InitParameters() && !mutations);
+    memset((void *)FLASH_CONFIG_A,0x5A,2048U);
+    *(UINT32 *)FLASH_CONFIG_A=0x43464731UL; /* Previous CONFIG format. */
+    *(UINT16 *)(FLASH_CONFIG_A+12U)=STORAGE_CORE_FORMAT;
+    mutations=0; cut_after=0;
+    assert(!StorageFlash_InitParameters() && !mutations &&
+           SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    cut_after=-1;
+    assert(StorageFlash_InitParameters() && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert(Storage_LoadConfig(&actual) && !memcmp(&actual,&defaults,sizeof(actual)));
+    assert(*(const UINT8 *)FLASH_CONFIG_B==0x5AU); /* Only the destination page was erased. */
     assert(StorageFlash_ResetConfig() && StorageFlash_ConfigRestartPending());
     assert(StorageFlash_InitParameters());
     assert(Storage_LoadConfig(&previous));
@@ -329,6 +337,12 @@ static void test_config(void)
     }
     assert(!Storage_Erase(0x08004800U) && !Storage_Erase(0x0801C000U));
     assert(!Storage_AddressValid(FLASH_CONFIG_B-2U,4U));
+    *(UINT16 *)0x1FFFF7E0U=64U;
+    assert(!StorageFlash_InitParameters() && !Storage_Erase(FLASH_CONFIG_A));
+    *(UINT16 *)0x1FFFF7E0U=256U;
+    assert(!StorageFlash_InitParameters() && !Storage_Erase(FLASH_CONFIG_A));
+    *(UINT16 *)0x1FFFF7E0U=128U;
+    assert(StorageFlash_InitParameters());
     for(i=0;i<8192;i++) assert(((const UINT8 *)0x0801C000U)[i]==0xB7U);
     {
         CONFIG_DATA trusted;
@@ -336,11 +350,11 @@ static void test_config(void)
         assert(Storage_LoadConfig(&trusted));
         *(UINT8 *)(active+sizeof(STORAGE_RECORD))^=1U;
         assert(Storage_LoadConfig(&actual) && !memcmp(&actual,&trusted,sizeof(actual)));
-        assert(Storage_ConfigPageValid(previous_page));
+        assert(Storage_FindSnapshot(&s_config_area)==previous_page);
         assert(StorageFlash_SetBaudMode(3U) && s_config_address==active);
-        assert(Storage_ConfigPageValid(previous_page));
+        assert(Storage_RecordValid(previous_page,STORAGE_CONFIG_MAGIC,sizeof(CONFIG_DATA)));
     }
-    printf("PASS config: %d cut points, torn first write, validated fallback, no-op, revision rejection, explicit config-only reset\n",writes+1);
+    printf("PASS config: %d cut points, old/nonblank defaults, capacity guard, fallback, no-op and config-only reset\n",writes+1);
 }
 
 static void test_state_rotation(void)

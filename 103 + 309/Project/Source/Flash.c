@@ -128,7 +128,8 @@ static UINT8 StorageFlash_IsAreaBlank(uint32_t addr, UINT16 length);
 /* A record becomes visible only after its final half-word is committed. */
 #define STORAGE_RECORD_FORMAT 0x5301U
 #define STORAGE_RECORD_COMMIT 0xA55AU
-#define STORAGE_CONFIG_MAGIC  0x43464731UL
+#define STORAGE_CONFIG_MAGIC  0x43464732UL
+#define STORAGE_SNAPSHOT_FORMAT 0x5303U
 #define STORAGE_STATE_MAGIC   0x53544131UL
 #define STORAGE_CORE_FORMAT   0x5302U
 
@@ -148,8 +149,8 @@ typedef char StorageSocLayoutCheck[(sizeof(STORAGE_FLASH_SOC_DATA)==28U &&
 
 static UINT16 Storage_Format(UINT32 magic)
 {
-    return (magic==STORAGE_CONFIG_MAGIC || magic==STORAGE_STATE_MAGIC) ?
-        STORAGE_CORE_FORMAT : STORAGE_RECORD_FORMAT;
+    if (magic==STORAGE_CONFIG_MAGIC) return STORAGE_SNAPSHOT_FORMAT;
+    return magic==STORAGE_STATE_MAGIC ? STORAGE_CORE_FORMAT : STORAGE_RECORD_FORMAT;
 }
 
 static UINT16 Storage_CrcUpdate(UINT16 crc, const UINT8 *data, UINT16 length)
@@ -175,9 +176,14 @@ static UINT8 Storage_Newer(UINT32 a, UINT32 b)
     return (UINT8)((INT32)(a-b)>0);
 }
 
+static UINT8 Storage_HasCapacity(void)
+{
+    return (UINT8)(*((volatile const UINT16 *)FLASH_SIZE_REG_ADDR) == 128U);
+}
+
 static UINT8 Storage_AddressValid(UINT32 address, UINT32 length)
 {
-    return (UINT8)(*((volatile UINT16 *)FLASH_SIZE_REG_ADDR)>=128U &&
+    return (UINT8)(Storage_HasCapacity() &&
                    address>=FLASH_STORAGE_BEGIN && address<FLASH_STORAGE_END &&
                    length<=FLASH_STORAGE_PAGE_SIZE-(address & (FLASH_STORAGE_PAGE_SIZE-1U)) &&
                    (address & 1U)==0U);
@@ -186,7 +192,7 @@ static UINT8 Storage_AddressValid(UINT32 address, UINT32 length)
 static UINT8 Storage_Erase(UINT32 address)
 {
     FLASH_Status result;
-    if (*((volatile UINT16 *)FLASH_SIZE_REG_ADDR)<128U ||
+    if (!Storage_HasCapacity() ||
         address<FLASH_STORAGE_BEGIN || address>FLASH_STORAGE_END-FLASH_STORAGE_PAGE_SIZE ||
         (address & (FLASH_STORAGE_PAGE_SIZE-1U))!=0U)
         return 0U;
@@ -249,11 +255,76 @@ static UINT32 Storage_SelectPair(UINT32 a, UINT32 b, UINT32 magic, UINT16 length
                          ((const STORAGE_RECORD *)a)->sequence) ? b : a;
 }
 
-static UINT8 Storage_ConfigPageValid(UINT32 address)
+/* Four product-owned areas store complete, fixed-size snapshots. Each
+ * slot starts on a 32-bit boundary for safe mapped reads of the payload. */
+typedef struct {
+    UINT32 page_a;
+    UINT32 magic;
+    UINT16 length;
+    UINT8 slots;
+    UINT8 (*valid_payload)(const void *payload);
+} STORAGE_AREA;
+
+#define STORAGE_SLOT_SIZE(length) ((sizeof(STORAGE_RECORD) + (length) + 3U) & ~3U)
+#define STORAGE_SLOTS_PER_PAGE(length) (FLASH_STORAGE_PAGE_SIZE / STORAGE_SLOT_SIZE(length))
+
+static UINT32 Storage_FindSnapshot(const STORAGE_AREA *area)
 {
-    return (UINT8)(Storage_RecordValid(address,STORAGE_CONFIG_MAGIC,sizeof(CONFIG_DATA)) &&
-        Config_IsValid((const CONFIG_DATA *)(address+sizeof(STORAGE_RECORD))));
+    UINT32 page, slot, latest = 0U;
+    UINT32 span = STORAGE_SLOT_SIZE(area->length);
+
+    for (page = area->page_a; page < area->page_a + 2U * FLASH_STORAGE_PAGE_SIZE;
+         page += FLASH_STORAGE_PAGE_SIZE)
+    {
+        for (slot = page; slot < page + area->slots * span; slot += span)
+        {
+            if (Storage_RecordValid(slot, area->magic, area->length) &&
+                area->valid_payload((const void *)(slot + sizeof(STORAGE_RECORD))) &&
+                (!latest || Storage_Newer(((const STORAGE_RECORD *)slot)->sequence,
+                                          ((const STORAGE_RECORD *)latest)->sequence)))
+                latest = slot;
+        }
+    }
+    return latest;
 }
+
+static UINT32 Storage_SaveSnapshot(const STORAGE_AREA *area, UINT32 latest, const void *payload)
+{
+    UINT32 span = STORAGE_SLOT_SIZE(area->length);
+    UINT32 page, slot, sequence = 1U;
+
+    if (!Storage_AddressValid(area->page_a, span))
+        return 0U;
+    if (latest)
+    {
+        if (!memcmp((const void *)(latest + sizeof(STORAGE_RECORD)), payload, area->length))
+            return latest;
+        sequence = ((const STORAGE_RECORD *)latest)->sequence + 1U;
+        page = latest & ~(FLASH_STORAGE_PAGE_SIZE - 1U);
+        for (slot = latest + span; slot < page + area->slots * span; slot += span)
+        {
+            if (StorageFlash_IsAreaBlank(slot, (UINT16)span))
+                return Storage_WriteRecord(slot, area->magic, sequence, payload, area->length) ? slot : 0U;
+        }
+        /* Keep the last committed snapshot while preparing the other page. */
+        page = page == area->page_a ? page + FLASH_STORAGE_PAGE_SIZE : area->page_a;
+    }
+    else
+        page = area->page_a;
+
+    if (!StorageFlash_IsAreaBlank(page, FLASH_STORAGE_PAGE_SIZE) && !Storage_Erase(page))
+        return 0U;
+    return Storage_WriteRecord(page, area->magic, sequence, payload, area->length) ? page : 0U;
+}
+
+static UINT8 Storage_ConfigValid(const void *payload)
+{
+    return Config_IsValid((const CONFIG_DATA *)payload);
+}
+
+static const STORAGE_AREA s_config_area = {
+    FLASH_CONFIG_A, STORAGE_CONFIG_MAGIC, sizeof(CONFIG_DATA), 1U, Storage_ConfigValid
+};
 
 static UINT8 Storage_LoadConfig(CONFIG_DATA *data)
 {
@@ -264,35 +335,34 @@ static UINT8 Storage_LoadConfig(CONFIG_DATA *data)
 
 static UINT8 Storage_SaveConfig(const CONFIG_DATA *data)
 {
-    UINT32 address=s_config_address, target, sequence=1U;
-    UINT8 success;
-    if (!Config_IsValid(data)) return 0U;
-    if (address && !memcmp(&s_config_current,data,sizeof(*data))) return 1U;
-    /* Retain the last valid Flash page if the active record was damaged
-     * after boot. Candidate parameters always come from the trusted RAM copy. */
-    if (address && !Storage_ConfigPageValid(address)) {
-        UINT32 other=address==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
-        address=Storage_ConfigPageValid(other) ? other : 0U;
+    UINT32 previous, saved;
+
+    if (!Config_IsValid(data))
+        return 0U;
+
+    previous = Storage_FindSnapshot(&s_config_area);
+    saved = Storage_SaveSnapshot(&s_config_area, previous, data);
+    Storage_RecordResult(STORAGE_ERROR_CONFIG, (UINT8)(saved != 0U));
+    if (saved)
+    {
+        s_config_address = saved;
+        s_config_current = *data;
+        return 1U;
     }
-    if (address) sequence=((const STORAGE_RECORD *)address)->sequence+1U;
-    target=address==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
-    success=(UINT8)(Storage_Erase(target) &&
-                    Storage_WriteRecord(target,STORAGE_CONFIG_MAGIC,sequence,data,sizeof(*data)));
-    Storage_RecordResult(STORAGE_ERROR_CONFIG,success);
-    if (success) {
-        s_config_address=target;
-        s_config_current=*data;
-    } else if (!address || address!=s_config_address || !Storage_ConfigPageValid(address)) {
-        s_config_address=0U;
+
+    /* Keep operating only if Flash still backs the parameters running in RAM. */
+    if (!previous || !s_config_address ||
+        memcmp((const void *)(previous + sizeof(STORAGE_RECORD)), &s_config_current, sizeof(*data)))
+    {
+        s_config_address = 0U;
         SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
     }
-    return success;
+    return 0U;
 }
 
 UINT16 StorageFlash_GetBaudMode(void)
 {
-    CONFIG_DATA config;
-    return Storage_LoadConfig(&config) ? config.baud_mode : 1U;
+    return s_config_address ? s_config_current.baud_mode : 1U;
 }
 
 UINT8 StorageFlash_SetBaudMode(UINT16 mode)
@@ -305,10 +375,9 @@ UINT8 StorageFlash_SetBaudMode(UINT16 mode)
 
 UINT8 StorageFlash_ReadSerialNumber(UINT8 *serial, UINT16 length)
 {
-    CONFIG_DATA config;
-    if (!serial || length!=sizeof(config.serial) || !Storage_LoadConfig(&config) ||
-        !config.identity_flags) return 0U;
-    memcpy(serial,config.serial,length);
+    if (!serial || length != sizeof(s_config_current.serial) || !s_config_address ||
+        !s_config_current.identity_flags) return 0U;
+    memcpy(serial, s_config_current.serial, length);
     return 1U;
 }
 
@@ -323,9 +392,8 @@ UINT8 StorageFlash_WriteSerialNumber(const UINT8 *serial, UINT16 length)
 
 UINT8 StorageFlash_ReadBatteryNumber(UINT8 number[BATTERY_NUMBER_LENGTH])
 {
-    CONFIG_DATA config;
-    if (!number || !Storage_LoadConfig(&config)) return 0U;
-    memcpy(number,config.battery_number,BATTERY_NUMBER_LENGTH);
+    if (!number || !s_config_address) return 0U;
+    memcpy(number, s_config_current.battery_number, BATTERY_NUMBER_LENGTH);
     return 1U;
 }
 
@@ -341,6 +409,9 @@ static UINT8 StorageFlash_IsAreaBlank(uint32_t addr, UINT16 length)
 {
 	UINT16 offset;
 
+	if (!Storage_HasCapacity() || addr < FLASH_STORAGE_BEGIN ||
+	    addr >= FLASH_STORAGE_END || length > FLASH_STORAGE_END - addr)
+		return 0U;
 	for (offset = 0; offset < length; offset += 2)
 	{
 		if (FlashReadOneHalfWord(addr + offset) != 0xFFFF)
@@ -739,7 +810,7 @@ void StorageFlash_InitStatistics(UINT32 reset_cause, UINT16 sleep_flag)
          sleep_flag==FLASH_DEEP_SLEEP_VALUE || sleep_flag==FLASH_SLEEP_CHARGER_WAKE_VALUE ||
          sleep_flag==FLASH_UNDERVOLTAGE_SLEEP_VALUE));
     memset(&s_statistics,0,sizeof(s_statistics));
-    if (*((volatile UINT16 *)FLASH_SIZE_REG_ADDR)<128U) goto damaged;
+    if (!Storage_HasCapacity()) goto damaged;
     page=Storage_StatsPage();
     if (page) {
         UINT32 other=page==FLASH_STATS_A ? FLASH_STATS_B : FLASH_STATS_A;
@@ -811,17 +882,17 @@ UINT8 StorageFlash_ConfigRestartPending(void)
 
 UINT8 StorageFlash_ResetConfig(void)
 {
-    CONFIG_DATA config, previous;
+    CONFIG_DATA config;
     Config_BuildDefaults(&config);
-    if (Storage_LoadConfig(&previous)) {
-        config.chg_k_q10=previous.chg_k_q10;
-        config.chg_b_q10_a=previous.chg_b_q10_a;
-        config.dsg_k_q10=previous.dsg_k_q10;
-        config.dsg_b_q10_a=previous.dsg_b_q10_a;
-        config.identity_flags=previous.identity_flags;
-        config.baud_mode=previous.baud_mode;
-        memcpy(config.serial,previous.serial,sizeof(config.serial));
-        memcpy(config.battery_number,previous.battery_number,sizeof(config.battery_number));
+    if (s_config_address) {
+        config.chg_k_q10 = s_config_current.chg_k_q10;
+        config.chg_b_q10_a = s_config_current.chg_b_q10_a;
+        config.dsg_k_q10 = s_config_current.dsg_k_q10;
+        config.dsg_b_q10_a = s_config_current.dsg_b_q10_a;
+        config.identity_flags = s_config_current.identity_flags;
+        config.baud_mode = s_config_current.baud_mode;
+        memcpy(config.serial, s_config_current.serial, sizeof(config.serial));
+        memcpy(config.battery_number, s_config_current.battery_number, sizeof(config.battery_number));
     }
     if (!Storage_SaveConfig(&config)) return 0U;
     s_config_restart_pending=1U;
@@ -832,34 +903,26 @@ UINT8 StorageFlash_ResetConfig(void)
 
 UINT8 StorageFlash_InitParameters(void)
 {
-    CONFIG_DATA config;
-    UINT8 a, b;
-    s_config_address=0U;
-    s_config_restart_pending=0U;
-    if (*((volatile UINT16 *)FLASH_SIZE_REG_ADDR)<128U) goto failed;
-    a=Storage_ConfigPageValid(FLASH_CONFIG_A);
-    b=Storage_ConfigPageValid(FLASH_CONFIG_B);
-    if (a && b)
-        s_config_address=Storage_SelectPair(FLASH_CONFIG_A,FLASH_CONFIG_B,STORAGE_CONFIG_MAGIC,sizeof(config));
-    else if (a || b) s_config_address=a ? FLASH_CONFIG_A : FLASH_CONFIG_B;
+    CONFIG_DATA defaults;
+
+    s_config_restart_pending = 0U;
+    s_config_address = Storage_FindSnapshot(&s_config_area);
     if (s_config_address)
-        memcpy(&s_config_current,(const void *)(s_config_address+sizeof(STORAGE_RECORD)),
+    {
+        memcpy(&s_config_current, (const void *)(s_config_address + sizeof(STORAGE_RECORD)),
                sizeof(s_config_current));
-    if (!Storage_LoadConfig(&config)) {
-        Config_BuildDefaults(&config);
-        if (!(StorageFlash_IsAreaBlank(FLASH_CONFIG_A,2U*FLASH_STORAGE_PAGE_SIZE) ||
-              Storage_FirstWriteInterrupted(FLASH_CONFIG_A,FLASH_CONFIG_B,
-                                            STORAGE_CONFIG_MAGIC,sizeof(config))) ||
-            !Storage_SaveConfig(&config)) goto failed;
     }
-    Config_Apply(&config);
-    SystemError_SetActive(ERROR_EEPROM_STORE,0U);
-    Storage_RecordResult(STORAGE_ERROR_CONFIG,1U);
+    else
+    {
+        Config_BuildDefaults(&defaults);
+        if (!Storage_SaveConfig(&defaults))
+            return 0U;
+    }
+
+    Config_Apply(&s_config_current);
+    SystemError_SetActive(ERROR_EEPROM_STORE, 0U);
+    Storage_RecordResult(STORAGE_ERROR_CONFIG, 1U);
     return 1U;
-failed:
-    SystemError_SetActive(ERROR_EEPROM_STORE,1U);
-    Storage_RecordResult(STORAGE_ERROR_CONFIG,0U);
-    return 0U;
 }
 
 /* App-to-IAP mailbox. */

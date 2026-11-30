@@ -59,7 +59,9 @@ static void test_storage_runtime(void)
     memset((void *)FLASH_STORAGE_BEGIN,0xFF,8192U);
     *(UINT16 *)FLASH_CONFIG_A=0x1111U;
     RCC->CSR=RCC_CSR_SFTRSTF;
+    cut_after=0; /* Actual failure to initialize CONFIG, independent of its prior format. */
     Runtime_Boot();
+    cut_after=-1;
     assert(s_runtime_mode==RUNTIME_STORAGE_FAULT_AT_BOOT && ctl_low && !afe_initialized);
     assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
     assert(g_stCellInfoReport.u16VCell[31]==61001U);
