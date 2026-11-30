@@ -287,7 +287,7 @@ static void test_config(void)
     assert(StorageFlash_InitParameters()); /* Torn commit, CRC proves the body. */
     memset((void *)FLASH_CONFIG_A,0x5A,2048U);
     *(UINT32 *)FLASH_CONFIG_A=0x43464731UL; /* Previous CONFIG format. */
-    *(UINT16 *)(FLASH_CONFIG_A+12U)=STORAGE_CORE_FORMAT;
+    *(UINT16 *)(FLASH_CONFIG_A+12U)=0x5302U;
     mutations=0; cut_after=0;
     assert(!StorageFlash_InitParameters() && !mutations &&
            SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
@@ -350,7 +350,7 @@ static void test_config(void)
         assert(Storage_LoadConfig(&trusted));
         *(UINT8 *)(active+sizeof(STORAGE_RECORD))^=1U;
         assert(Storage_LoadConfig(&actual) && !memcmp(&actual,&trusted,sizeof(actual)));
-        assert(Storage_FindSnapshot(&s_config_area)==previous_page);
+        assert(Storage_FindSnapshot(&s_config_area,0)==previous_page);
         assert(StorageFlash_SetBaudMode(3U) && s_config_address==active);
         assert(Storage_RecordValid(previous_page,STORAGE_CONFIG_MAGIC,sizeof(CONFIG_DATA)));
     }
@@ -360,10 +360,15 @@ static void test_config(void)
 static void test_state_rotation(void)
 {
     STORAGE_FLASH_SOC_DATA soc={0}, actual;
-    UINT32 previous;
+    UINT32 previous, slot, page;
     int i, cut, writes;
     memset((void *)FLASH_STATE_A,0xFF,2048U);
     soc.basis_as10=36000U;
+    *(UINT32 *)FLASH_STATE_A=0x53544131UL; /* Previous SOC format. */
+    *(UINT16 *)(FLASH_STATE_A+12U)=0x5302U;
+    *(UINT16 *)(FLASH_STATE_A+14U)=STORAGE_RECORD_COMMIT;
+    mutations=0;
+    assert(!StorageFlash_LoadSocData(&actual) && !mutations);
     for(i=0;i<23;i++) {
         soc.remaining_as10=(UINT32)i;
         assert(StorageFlash_SaveSocData(&soc));
@@ -378,12 +383,20 @@ static void test_state_rotation(void)
     }
     {
         STORAGE_FLASH_SOC_DATA invalid=soc;
-        UINT32 latest=Storage_StateLatest();
+        UINT32 latest=Storage_FindSnapshot(&s_soc_area,0);
         invalid.remaining_as10=invalid.basis_as10+1U;
-        assert(Storage_WriteRecord(latest+STORAGE_STATE_SPAN,STORAGE_STATE_MAGIC,999U,&invalid,sizeof(invalid)));
+        assert(Storage_WriteRecord(latest+STORAGE_SLOT_SIZE(sizeof(soc)),STORAGE_SOC_MAGIC,999U,&invalid,sizeof(invalid)));
         assert(StorageFlash_LoadSocData(&actual) && actual.remaining_as10==700U);
     }
-    puts("PASS state: 44-byte slots, rotation cuts, semantic fallback");
+    for (page=FLASH_STATE_A; page<=FLASH_STATE_B; page+=FLASH_STORAGE_PAGE_SIZE)
+        for (slot=page; slot<page+s_soc_area.slots*STORAGE_SLOT_SIZE(sizeof(soc));
+             slot+=STORAGE_SLOT_SIZE(sizeof(soc))) {
+            STORAGE_RECORD *header=(STORAGE_RECORD *)slot;
+            if (header->magic==STORAGE_SOC_MAGIC) header->crc^=1U;
+        }
+    assert(!StorageFlash_LoadSocData(&actual) && (StorageFlash_GetDiagnostics() & STORAGE_ERROR_SOC));
+    assert(StorageFlash_InitParameters() && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    puts("PASS SOC storage: old format, rotation cuts, semantic fallback and isolated CRC damage");
 }
 
 /* SOC_PERSISTENCE_TESTS */

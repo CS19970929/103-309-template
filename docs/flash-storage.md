@@ -5,7 +5,7 @@
 | 数据 | A 页 | B 页 | 记录 |
 |---|---|---|---|
 | 配置 | `0x0801E000` | `0x0801E400` | 132 B 载荷 + 16 B 头，格式 `0x5303`，A/B 完整提交 |
-| SOC | `0x0801E800` | `0x0801EC00` | 28 B 载荷 + 16 B 头，格式 `0x5302`，每页 23 槽 |
+| SOC | `0x0801E800` | `0x0801EC00` | 28 B 载荷 + 16 B 头，格式 `0x5303`，每页 23 个完整快照 |
 | 最近 100 条日志 | `0x0801F000` | `0x0801F400` | 202 B 检查点 + 16 B 头，每页 134 个 6 B 尾槽，格式 `0x5301` |
 | 寿命统计 | `0x0801F800` | `0x0801FC00` | 48 B 检查点 + 16 B 头，每页 120 个 8 B 尾槽，格式 `0x5301` |
 
@@ -28,6 +28,6 @@
 
 ## 格式切换与验证
 
-旧 CONFIG 格式不迁移，新 APP 开机按新版默认值初始化 CONFIG。旧 SOC 格式沿用 SOC 的版本校验。普通升级不擦业务数据页。目标 BMS IAP 擦写边界须独立验证。
+旧 CONFIG 和 SOC 格式不迁移。新 APP 开机验证并初始化新版 CONFIG，SOC 由现有默认算法启动，在下一次保存时建立新版快照。普通升级不擦业务数据页。目标 BMS IAP 擦写边界须独立验证。
 
 运行 `py -B tools/test_storage.py`、`py -B tools/test_uart_protocols.py`、`py -B tools/test_protection_refactor.py`、`py -B tools/test_sleep_policy.py` 和 `py -B tools/check_bms_no_bin.py --target FD_Release` / `FD_Debug`。主机测试和无镜像编译不能代替实板供电、掉电、AFE 和 IAP 验收。

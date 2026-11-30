@@ -130,8 +130,7 @@ static UINT8 StorageFlash_IsAreaBlank(uint32_t addr, UINT16 length);
 #define STORAGE_RECORD_COMMIT 0xA55AU
 #define STORAGE_CONFIG_MAGIC  0x43464732UL
 #define STORAGE_SNAPSHOT_FORMAT 0x5303U
-#define STORAGE_STATE_MAGIC   0x53544131UL
-#define STORAGE_CORE_FORMAT   0x5302U
+#define STORAGE_SOC_MAGIC     0x534F4332UL
 
 typedef struct {
     UINT32 magic;
@@ -149,8 +148,8 @@ typedef char StorageSocLayoutCheck[(sizeof(STORAGE_FLASH_SOC_DATA)==28U &&
 
 static UINT16 Storage_Format(UINT32 magic)
 {
-    if (magic==STORAGE_CONFIG_MAGIC) return STORAGE_SNAPSHOT_FORMAT;
-    return magic==STORAGE_STATE_MAGIC ? STORAGE_CORE_FORMAT : STORAGE_RECORD_FORMAT;
+    return (magic == STORAGE_CONFIG_MAGIC || magic == STORAGE_SOC_MAGIC) ?
+        STORAGE_SNAPSHOT_FORMAT : STORAGE_RECORD_FORMAT;
 }
 
 static UINT16 Storage_CrcUpdate(UINT16 crc, const UINT8 *data, UINT16 length)
@@ -173,7 +172,8 @@ static UINT16 Storage_RecordCrc(const STORAGE_RECORD *header, const void *payloa
 
 static UINT8 Storage_Newer(UINT32 a, UINT32 b)
 {
-    return (UINT8)((INT32)(a-b)>0);
+    UINT32 delta = a - b;
+    return (UINT8)(delta != 0U && delta < 0x80000000UL);
 }
 
 static UINT8 Storage_HasCapacity(void)
@@ -268,23 +268,42 @@ typedef struct {
 #define STORAGE_SLOT_SIZE(length) ((sizeof(STORAGE_RECORD) + (length) + 3U) & ~3U)
 #define STORAGE_SLOTS_PER_PAGE(length) (FLASH_STORAGE_PAGE_SIZE / STORAGE_SLOT_SIZE(length))
 
-static UINT32 Storage_FindSnapshot(const STORAGE_AREA *area)
+static UINT8 Storage_IsNewerSlot(UINT32 candidate, UINT32 current)
 {
-    UINT32 page, slot, latest = 0U;
+    return (UINT8)(!current || Storage_Newer(((const STORAGE_RECORD *)candidate)->sequence,
+                                            ((const STORAGE_RECORD *)current)->sequence));
+}
+
+static UINT32 Storage_FindSnapshot(const STORAGE_AREA *area, UINT8 *damaged)
+{
+    UINT32 page, slot, latest = 0U, rejected = 0U;
     UINT32 span = STORAGE_SLOT_SIZE(area->length);
 
+    if (!Storage_HasCapacity())
+    {
+        if (damaged) *damaged = 1U;
+        return 0U;
+    }
     for (page = area->page_a; page < area->page_a + 2U * FLASH_STORAGE_PAGE_SIZE;
          page += FLASH_STORAGE_PAGE_SIZE)
     {
         for (slot = page; slot < page + area->slots * span; slot += span)
         {
+            const STORAGE_RECORD *header = (const STORAGE_RECORD *)slot;
+            if (header->magic != area->magic || header->commit != STORAGE_RECORD_COMMIT)
+                continue;
             if (Storage_RecordValid(slot, area->magic, area->length) &&
-                area->valid_payload((const void *)(slot + sizeof(STORAGE_RECORD))) &&
-                (!latest || Storage_Newer(((const STORAGE_RECORD *)slot)->sequence,
-                                          ((const STORAGE_RECORD *)latest)->sequence)))
-                latest = slot;
+                area->valid_payload((const void *)(slot + sizeof(STORAGE_RECORD))))
+            {
+                if (Storage_IsNewerSlot(slot, latest))
+                    latest = slot;
+            }
+            else if (damaged && Storage_IsNewerSlot(slot, rejected))
+                rejected = slot;
         }
     }
+    if (damaged)
+        *damaged = (UINT8)(rejected && Storage_IsNewerSlot(rejected, latest));
     return latest;
 }
 
@@ -340,7 +359,7 @@ static UINT8 Storage_SaveConfig(const CONFIG_DATA *data)
     if (!Config_IsValid(data))
         return 0U;
 
-    previous = Storage_FindSnapshot(&s_config_area);
+    previous = Storage_FindSnapshot(&s_config_area, 0);
     saved = Storage_SaveSnapshot(&s_config_area, previous, data);
     Storage_RecordResult(STORAGE_ERROR_CONFIG, (UINT8)(saved != 0U));
     if (saved)
@@ -459,12 +478,9 @@ static UINT8 Storage_FirstWriteInterrupted(UINT32 page, UINT32 other, UINT32 mag
     return 1U;
 }
 
-#define STORAGE_STATE_SPAN (sizeof(STORAGE_RECORD)+sizeof(STORAGE_FLASH_SOC_DATA))
-typedef char StorageStateSlotCheck[(STORAGE_STATE_SPAN==44U &&
-                                     FLASH_STORAGE_PAGE_SIZE/STORAGE_STATE_SPAN==23U) ? 1 : -1];
-
-static UINT8 Storage_SocValid(const STORAGE_FLASH_SOC_DATA *data)
+static UINT8 Storage_SocValid(const void *payload)
 {
+    const STORAGE_FLASH_SOC_DATA *data = (const STORAGE_FLASH_SOC_DATA *)payload;
     if (!data || !data->basis_as10 || data->basis_as10>65000UL*3600UL ||
         data->basis_as10%3600U || data->remaining_as10>data->basis_as10 ||
         data->discharged_remainder_as10>=data->basis_as10/100U ||
@@ -478,62 +494,38 @@ static UINT8 Storage_SocValid(const STORAGE_FLASH_SOC_DATA *data)
         data->low_context_afe_uv_mv<data->low_context_start_mv);
 }
 
-static UINT32 Storage_StateLatest(void)
-{
-    UINT32 page, address, latest=0U;
-    for (page=FLASH_STATE_A; page<FLASH_STATE_A+2U*FLASH_STORAGE_PAGE_SIZE; page+=FLASH_STORAGE_PAGE_SIZE) {
-        for (address=page; address+STORAGE_STATE_SPAN<=page+FLASH_STORAGE_PAGE_SIZE;
-             address+=STORAGE_STATE_SPAN) {
-            if (Storage_RecordValid(address,STORAGE_STATE_MAGIC,sizeof(STORAGE_FLASH_SOC_DATA)) &&
-                Storage_SocValid((const STORAGE_FLASH_SOC_DATA *)(address+sizeof(STORAGE_RECORD))) &&
-                (!latest || Storage_Newer(((const STORAGE_RECORD *)address)->sequence,
-                                         ((const STORAGE_RECORD *)latest)->sequence))) latest=address;
-        }
-    }
-    return latest;
-}
+static const STORAGE_AREA s_soc_area = {
+    FLASH_STATE_A, STORAGE_SOC_MAGIC, sizeof(STORAGE_FLASH_SOC_DATA),
+    STORAGE_SLOTS_PER_PAGE(sizeof(STORAGE_FLASH_SOC_DATA)), Storage_SocValid
+};
 
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data)
 {
-    UINT32 latest=Storage_StateLatest();
-    if (!data) return 0U;
-    if (!latest) {
-        if (!StorageFlash_IsAreaBlank(FLASH_STATE_A,2U*FLASH_STORAGE_PAGE_SIZE))
-            StorageFlash_ReportSocFailure();
+    UINT8 damaged;
+    UINT32 latest;
+
+    if (!data)
         return 0U;
-    }
-    memcpy(data,(const void *)(latest+sizeof(STORAGE_RECORD)),sizeof(*data));
+    latest = Storage_FindSnapshot(&s_soc_area, &damaged);
+    if (damaged)
+        StorageFlash_ReportSocFailure();
+    if (!latest)
+        return 0U;
+    memcpy(data, (const void *)(latest + sizeof(STORAGE_RECORD)), sizeof(*data));
     return 1U;
 }
 
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data)
 {
-    UINT32 latest, page, address, next, sequence=1U;
-    UINT8 success;
-    if (!Storage_SocValid(data)) return 0U;
-    latest=Storage_StateLatest();
-    page=latest ? latest & ~(FLASH_STORAGE_PAGE_SIZE-1U) : FLASH_STATE_A;
-    if (latest) {
-        if (!memcmp((const void *)(latest+sizeof(STORAGE_RECORD)),data,sizeof(*data))) {
-            Storage_RecordResult(STORAGE_ERROR_SOC,1U);
-            return 1U;
-        }
-        sequence=((const STORAGE_RECORD *)latest)->sequence+1U;
-    }
-    next=page;
-    for (address=page; address+STORAGE_STATE_SPAN<=page+FLASH_STORAGE_PAGE_SIZE;
-         address+=STORAGE_STATE_SPAN)
-        if (!StorageFlash_IsAreaBlank(address,STORAGE_STATE_SPAN)) next=address+STORAGE_STATE_SPAN;
-    if (next+STORAGE_STATE_SPAN>page+FLASH_STORAGE_PAGE_SIZE) {
-        next=page==FLASH_STATE_A ? FLASH_STATE_B : FLASH_STATE_A;
-        if (!Storage_Erase(next)) {
-            StorageFlash_ReportSocFailure();
-            return 0U;
-        }
-    }
-    success=Storage_WriteRecord(next,STORAGE_STATE_MAGIC,sequence,data,sizeof(*data));
-    Storage_RecordResult(STORAGE_ERROR_SOC,success);
-    return success;
+    UINT32 latest;
+    UINT8 saved;
+
+    if (!Storage_SocValid(data))
+        return 0U;
+    latest = Storage_FindSnapshot(&s_soc_area, 0);
+    saved = (UINT8)(Storage_SaveSnapshot(&s_soc_area, latest, data) != 0U);
+    Storage_RecordResult(STORAGE_ERROR_SOC, saved);
+    return saved;
 }
 
 UINT8 StorageFlash_SaveAfeData(const UINT16 *values, UINT16 word_count)
@@ -906,7 +898,7 @@ UINT8 StorageFlash_InitParameters(void)
     CONFIG_DATA defaults;
 
     s_config_restart_pending = 0U;
-    s_config_address = Storage_FindSnapshot(&s_config_area);
+    s_config_address = Storage_FindSnapshot(&s_config_area, 0);
     if (s_config_address)
     {
         memcpy(&s_config_current, (const void *)(s_config_address + sizeof(STORAGE_RECORD)),
