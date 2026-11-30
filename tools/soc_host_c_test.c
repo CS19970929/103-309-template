@@ -6,7 +6,7 @@ typedef uint8_t UINT8; typedef uint16_t UINT16; typedef uint32_t UINT32;
 typedef int32_t INT32; typedef int FLASH_Status;
 #include "conf/Project_Config.h"
 #include "Flash.h"
-#define SOC_TABLE_SIZE 42
+#include "SOC.h"
 /* PARAMETER_TYPES */
 struct OTHER_ELEMENT OtherElement;
 static struct { struct { UINT16 curValue; } u16VcellUvp; } AFE_Parameters_RS485_Struction;
@@ -246,15 +246,14 @@ static void test_run_does_not_write(void) {
     puts("PASS normal RUN integrates without Flash writes");
 }
 static void test_sleep_and_reset(void) {
-    UINT32 exact;unsigned attempts;
-    reset_case(245,100);run_seconds(179,-1100,3400);exact=expected_capacity(245,100,-1100,179);attempts=save_attempts;
-    g_stLowPowerRtcStatus.mode=HICCUP_MODE;LowPowerSleep_SaveCoreState();assert(save_attempts==attempts);
-    g_stLowPowerRtcStatus.mode=NORMAL_MODE;LowPowerSleep_SaveCoreState();assert(stored.remaining_as10==exact);
-    InitData_SOC();expect_capacity(245,exact);
-    run_seconds(123,-6000,3300);exact-=6000U*123U/100U;
-    g_stLowPowerRtcStatus.mode=DEEP_MODE;LowPowerSleep_SaveResetState();assert(stored.remaining_as10==exact);
+    UINT32 exact;
+    reset_case(245,100);run_seconds(179,-1100,3400);
+    exact=expected_capacity(245,100,-1100,179);
+    assert(s_soc.now_as10==exact && !save_attempts);
+    g_stLowPowerRtcStatus.mode=DEEP_MODE;
+    assert(LowPowerSleep_SaveResetState() && stored.remaining_as10==exact);
     InitData_SOC();expect_capacity(245,exact);assert(statistics_flushes);
-    puts("PASS sleep: HICCUP keeps RAM without forced writes; NORMAL/DEEP save exact Ah and restore");
+    puts("PASS DEEP save and exact capacity restore");
 }
 static void test_sleep_save_failure(void) {
     unsigned attempts,feeds,flushes;UINT32 exact;
@@ -268,11 +267,10 @@ static void test_sleep_save_failure(void) {
     assert(!LowPowerSleep_SaveResetState());
     assert(save_attempts==attempts+2 && sleep_save_errors==1 && statistics_flushes==flushes+1);
     attempts=save_attempts;g_stLowPowerRtcStatus.mode=HICCUP_MODE;
-    assert(LowPowerSleep_SaveCoreState() && save_attempts==attempts);
     assert(!LowPowerSleep_SaveResetState() && save_attempts==attempts+2);
     assert(sleep_save_errors==2); /* Reset saving cannot be skipped by a stale HICCUP mode. */
     write_failure=0;g_stLowPowerRtcStatus.mode=NORMAL_MODE;attempts=save_attempts;
-    assert(LowPowerSleep_SaveCoreState() && save_attempts==attempts+1);
+    assert(LowPowerSleep_SaveResetState() && save_attempts==attempts+1);
     puts("PASS sleep failures: transient retry, persistent two-attempt bound, watchdog, statistics and reset always saves");
 }
 static void test_soh_boundaries(void) {

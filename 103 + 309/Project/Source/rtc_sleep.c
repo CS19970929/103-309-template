@@ -5,7 +5,6 @@
 #include "conf.h"
 #include "Sci_Upper.h"
 #include "RTC.h"
-#include "LowPowerSleep.h"
 
 #ifdef TERNARYLI
 #define LOW_POWER_FORCE_DEEP_SLEEP_MV ((uint16_t)2750U)
@@ -207,7 +206,8 @@ static bool rtc_sleep_prepare_rtc(void)
     /* STOP time must not count as ongoing RUN failure monitoring. */
     AFE_PauseRunSampling();
     SystemRuntime_PausePersistentFailureTimers();
-    (void)LowPowerSleep_SaveCoreState();
+    /* Both RTC STOP modes retain SOC and the RAM log. */
+    StorageFlash_FlushStatistics();
     return true;
 }
 

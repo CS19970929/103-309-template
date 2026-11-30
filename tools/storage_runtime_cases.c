@@ -7,6 +7,8 @@ static UINT8 s_persistent_error_tracking;
 static UINT8 ctl_low, afe_initialized, uart_initialized, timer_initialized;
 static UINT8 uart_busy;
 static UINT32 mos_closes, samples, uart_polls, iap_polls, deep_entries;
+static volatile UINT8 u8FlashUpdateFlag;
+static unsigned resets, fault_irq_disabled;
 
 static UINT16 BootFlag_Read(void) { return FLASH_NORMAL_SLEEP_VALUE; }
 static void RCC_ClearFlag(void) { RCC->CSR=0U; }
@@ -16,7 +18,13 @@ static void SleepDeal_HandleBootSleepStartup(void) {}
 static void jtag_disableAndConfIO(void) {}
 static void InitNVIC(void) {}
 static void InitIO(void) { ctl_low=1U; }
-static void __delay_ms(UINT16 ms) { assert(ms==20U); }
+static void __delay_ms(UINT16 ms) { assert(ms==20U || (ms==10U && ctl_low && u8FlashUpdateFlag)); }
+static void __disable_fault_irq(void) { fault_irq_disabled=1U; }
+static void MCU_RESET(void)
+{
+    assert(!u8FlashUpdateFlag && fault_irq_disabled && ctl_low);
+    ++resets;
+}
 static void InitAFE1(void) { ++afe_initialized; assert(ctl_low); }
 static void InitTimer(void) { timer_initialized=1U; }
 static void InitUSART_CommonUpper(void) { uart_initialized=1U; }
@@ -31,7 +39,8 @@ static void DataLoad_MosTemperature(void) {}
 static void App_AFEGet(void) {}
 static void close_ctlc(void) { ctl_low=1U; }
 static void App_CommonUpper(void) { assert(uart_initialized); ++uart_polls; }
-static void App_FlashUpdate(void) { ++iap_polls; }
+static void host_apply_flash_update(void);
+void App_FlashUpdate(void) { ++iap_polls; host_apply_flash_update(); }
 static void App_LogRecord(void) {}
 static void LowPower_Request(int mode) { g_stLowPowerRtcStatus.mode=(UINT8)mode; }
 static UINT8 Sci_IsAnyPortBusy(void) { return uart_busy; }
@@ -49,6 +58,7 @@ static UINT8 Fault_ApplyMosPermits(UINT8 charge, UINT8 discharge)
     return 1U;
 }
 
+/* IAP_SOURCE */
 /* RUNTIME_AND_DELAY_SOURCE */
 
 static void test_storage_runtime(void)
@@ -100,4 +110,53 @@ static void test_storage_runtime(void)
     uart_busy=0U;
     Runtime_RunOnce(); assert(deep_entries==1U);
     puts("PASS runtime: Flash-domain isolation, initial diagnostics and IAP service, busy UART delays DEEP");
+}
+
+static void test_iap_snapshots(void)
+{
+    STORAGE_FLASH_SOC_DATA soc;
+    UINT32 counts[FLASH_STATISTICS_COUNT], running_capacity;
+    UINT8 events[200];
+    const UINT32 sram_base=0x20000000U;
+
+    assert(VirtualAlloc((void *)(uintptr_t)sram_base,0x5000U,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)
+           ==(void *)(uintptr_t)sram_base);
+    memset((void *)FLASH_STORAGE_BEGIN,0xFF,8192U);
+    persistence_boot(); reload_log();
+    StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
+    assert(SOC_RequestSetOnce(80U));
+    persistence_current_ma=-5000; tick+=20U; App_SOC(1U,1U);
+    running_capacity=s_soc.now_as10;
+    LogRecord_Append(BMS_START_UP);
+    cut_after=mutations; StorageFlash_UpdateFaultStatistics(1U); cut_after=-1;
+    assert(s_statistics.state==STATS_DIRTY);
+    assert(AppUpgrade_RequestIap() && AppUpgrade_IsIapRequested());
+    resets=ctl_low=0U; mutations=0;
+    App_FlashUpdate();
+    assert(!resets && !mutations); /* Mailbox request alone waits for its UART ACK. */
+    u8FlashUpdateFlag=APP_RESTART_IAP;
+    App_FlashUpdate();
+    assert(resets==1U && AppUpgrade_IsIapRequested());
+    assert(StorageFlash_LoadSocData(&soc) && soc.remaining_as10==running_capacity);
+    reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(events);
+    assert(events[0]==BMS_START_UP && events[1]==0U);
+    StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
+    assert(StorageFlash_ReadStatistics(counts) && counts[0]==1U && counts[10]==1U);
+
+    /* A storage failure cannot strand the product in RUN or erase the old image. */
+    persistence_current_ma=-5000; tick+=20U; App_SOC(1U,1U);
+    LogRecord_Append(CHG_OTP);
+    cut_after=mutations; u8FlashUpdateFlag=APP_RESTART_IAP; App_FlashUpdate(); cut_after=-1;
+    assert(resets==2U && AppUpgrade_IsIapRequested());
+    assert(StorageFlash_LoadSocData(&soc) && soc.remaining_as10==running_capacity);
+    assert((StorageFlash_GetDiagnostics() & (STORAGE_ERROR_SOC | STORAGE_ERROR_LOG)) ==
+           (STORAGE_ERROR_SOC | STORAGE_ERROR_LOG));
+
+    assert(StorageFlash_ResetConfig() && StorageFlash_ConfigRestartPending());
+    u8FlashUpdateFlag=APP_RESTART_CONFIG; App_FlashUpdate();
+    assert(resets==3U && !AppUpgrade_IsIapRequested());
+    assert(StorageFlash_LoadSocData(&soc) && soc.remaining_as10==s_soc.now_as10);
+    reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(events);
+    assert(events[0]==CHG_OTP);
+    puts("PASS IAP/config reset: retained mailbox, committed SOC/log/stats, bounded error path");
 }

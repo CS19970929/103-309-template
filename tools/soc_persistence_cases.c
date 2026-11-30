@@ -1,4 +1,4 @@
-/* Real SOC, parameter writer and Flash journal in the same power-cut fixture. */
+/* Real SOC, parameter writer and Flash snapshots in the same power-cut fixture. */
 static INT32 persistence_current_ma;
 static UINT8 persistence_sample_ok=1U;
 INT32 AfeCurrent_GetCurrent_mA(void) { return persistence_current_ma; }
@@ -44,6 +44,13 @@ static void persistence_write(UINT16 address,UINT16 count,UINT16 first,UINT16 se
     Sci_WrRegs_0x10_OtherElement(address,msg);
 }
 
+static void run_capacity_change_sample(void)
+{
+    persistence_current_ma=-5000;
+    tick+=20U;
+    App_SOC(1U,1U);
+}
+
 static void test_soc_persistence(void)
 {
     STORAGE_FLASH_SOC_DATA old,data;
@@ -82,10 +89,27 @@ static void test_soc_persistence(void)
         assert(!memcmp((void *)FLASH_CONFIG_A,saved,2048U)); /* SOC owns cycle commands. */
     }
     assert(g_stCellInfoReport.SocElement.u16Cycle_times==17U);
+    run_capacity_change_sample();
+    before=s_soc.now_as10;
+    assert(before<old.remaining_as10);
+    save_flash(); mutations=0;
     persistence_write(0x2318U,1U,490U,0U,&msg);
     assert(msg.AckType==RS485_ACK_POS && s_soc.full_as10==old.basis_as10*2U);
-    persistence_boot();assert(s_soc.now_as10==old.remaining_as10*2U);
-    assert(s_soc.cycle_x100==1700U);
+    writes=mutations;
+    for(cut=0;cut<=writes;++cut) {
+        restore_flash(); persistence_boot(); run_capacity_change_sample();
+        cut_after=cut;
+        persistence_write(0x2318U,1U,490U,0U,&msg); cut_after=-1;
+        if(msg.AckType==RS485_ACK_NEG)
+            assert(s_soc.full_as10==old.basis_as10 && OtherElement.u16Soc_Ah==245U);
+        persistence_boot();
+        if(msg.AckType==RS485_ACK_POS)
+            assert(s_soc.now_as10==before*2U && s_soc.full_as10==old.basis_as10*2U);
+        else
+            assert(s_soc.full_as10==old.basis_as10 &&
+                   (s_soc.now_as10==before || s_soc.now_as10==old.remaining_as10));
+        assert(s_soc.cycle_x100==1700U);
+    }
 
     persistence_current_ma=-100; mutations=0;
     g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCell[1]=3040U;
@@ -106,5 +130,5 @@ static void test_soc_persistence(void)
     before=s_soc.now_as10;
     persistence_boot();
     assert(!SOC_HasPendingFull() && s_soc.now_as10==before);
-    puts("PASS SOC: manual and cycle cut points, mixed write rejection, capacity rescale, RAM integration and low-voltage context");
+    puts("PASS SOC: manual and cycle cut points, mixed write rejection, ordered capacity change cuts, RAM integration and low-voltage context");
 }

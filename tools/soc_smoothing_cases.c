@@ -28,7 +28,8 @@ static void test_smooth_full(void)
         previous=s_soc.now_as10;last=g_stCellInfoReport.SocElement.u16Soc;
     }
     assert(s_soc.now_as10==s_soc.full_as10 && last==100U && !SOC_HasPendingFull());
-    assert(s_soc.cycle_x100==300U && !s_soc.passed_as10);
+    assert(s_soc.cycle_x100==300U && !s_soc.passed_as10 && !save_attempts);
+    assert(LowPowerSleep_SaveResetState() && stored.remaining_as10==s_soc.full_as10);
     /* Charger has 10s near SOC100, touches the final threshold for only
        one 200ms sample, then opens immediately: target must survive. */
     reset_case(245,45);

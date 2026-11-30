@@ -19,6 +19,7 @@ typedef enum { FLASH_COMPLETE, FLASH_ERROR_PG } FLASH_Status;
 static UINT32 tick;
 static UINT32 SysTime_Get10msTickCount(void) { return tick; }
 #include "Flash.h"
+#include "SOC.h"
 struct RS485MSG;
 #include "LogRecord.h"
 static int mutations, cut_after=-1, errors, error_after_commit;
@@ -437,5 +438,6 @@ int main(void)
     test_statistics();
     test_soc_persistence();
     test_storage_runtime();
+    test_iap_snapshots();
     return 0;
 }

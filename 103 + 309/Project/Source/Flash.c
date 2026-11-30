@@ -648,6 +648,11 @@ UINT8 StorageFlash_SaveParameters(void)
     CONFIG_DATA config;
     if (!Storage_LoadConfig(&config)) return 0U;
     Config_CaptureParameters(&config);
+    /* Commit the running SOC before changing its capacity basis. Boot can
+     * rescale this snapshot with either CONFIG after an interrupted write. */
+    if (config.capacity_deci_ah != s_config_current.capacity_deci_ah &&
+        (!Config_IsValid(&config) || !SOC_SaveSnapshotWithLowContext(s_config_current.soc_low_mv)))
+        return 0U;
     return Storage_SaveConfig(&config);
 }
 
@@ -750,22 +755,26 @@ UINT8 AppUpgrade_RequestIap(void)
 
 void App_FlashUpdate(void)
 {
-	if (u8FlashUpdateFlag)
-	{
-		/* Hardware CTL remains low through the IAP transition. */
-		close_ctlc();
-		if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
-			(void)SH367309_DriverMos_Ctrl(GPIO_CHG, 0);
-			(void)SH367309_DriverMos_Ctrl(GPIO_DSG, 0);
-		}
-        if (u8FlashUpdateFlag==APP_RESTART_CONFIG) AppUpgrade_Mailbox()->magic=0U;
-        Feed_IWatchDog;
-        if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) (void)SOC_SaveSnapshot();
-        LogRecord_Save();
-        StorageFlash_FlushStatistics();
-        __delay_ms(10);
-		u8FlashUpdateFlag = 0;
-		__disable_fault_irq();
-		MCU_RESET();
-	}
+    UINT8 restart = u8FlashUpdateFlag;
+
+    if (!restart)
+        return;
+
+    /* Hardware CTL remains low through the IAP or configuration reset. */
+    close_ctlc();
+    if (restart == APP_RESTART_CONFIG)
+        AppUpgrade_Mailbox()->magic = 0U;
+    if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE))
+    {
+        (void)Fault_ApplyMosPermits(0U, 0U);
+        if (!SOC_SaveSnapshot())
+            StorageFlash_ReportSocFailure();
+    }
+    LogRecord_Save();
+    StorageFlash_FlushStatistics();
+    Feed_IWatchDog;
+    __delay_ms(10);
+    u8FlashUpdateFlag = 0U;
+    __disable_fault_irq();
+    MCU_RESET();
 }

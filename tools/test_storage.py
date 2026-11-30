@@ -30,9 +30,11 @@ def main():
             env[key] = value
     compiler = sorted((vs / 'VC/Tools/MSVC').glob('*/bin/Hostx64/x64/cl.exe'))[-1]
     flash = (SOURCE / 'Flash.c').read_text(encoding='utf-8')
-    # Omit only the unrelated SRAM IAP mailbox and MCU-reset routines.
-    flash = flash.split('/* App-to-IAP mailbox. */')[0]
+    flash, iap_source = flash.split('/* App-to-IAP mailbox. */', 1)
     flash = '\n'.join(line for line in flash.splitlines() if not line.startswith('#include'))
+    iap_source = iap_source[iap_source.index('static volatile APP_UPGRADE_MAILBOX *AppUpgrade_Mailbox'):]
+
+    iap_source = iap_source.replace('void App_FlashUpdate(void)', 'static void host_apply_flash_update(void)')
     code = (ROOT / 'tools/storage_host_cases.c').read_text(encoding='utf-8')
     vendor = (ROOT / '103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0/drivers/stm32f10x.h').read_text(encoding='utf-8', errors='replace')
     code = code.replace('/* RESET_FLAGS */', '\n'.join(line for line in vendor.splitlines()
@@ -42,7 +44,6 @@ def main():
     data = (SOURCE / 'DataDeal.h').read_text(encoding='utf-8')
     headers = (SOURCE / 'conf/Project_Config.h').read_text(encoding='utf-8') + '\n'
     headers += '#if PROJECT_CFG_BAT_CHEMISTRY == 1\n#define LIFEPO\n#else\n#define TERNARYLI\n#endif\n'
-    headers += 'enum { SOC_TABLE_LIFEPO=1, SOC_TABLE_TERNARYLI=2 };\n'
     headers += conf[conf.index('#define   CURR_10A'):conf.index('typedef enum GPIO_TYPE')]
     headers += data[data.index('enum tagInfoForKBArray {'):data.index('enum AFE_CURRENT_ZERO_STATUS_E')]
     for name in ('Fault.h','Heat_Cool.h','SH367309_DataDeal.h'):
@@ -91,7 +92,8 @@ def main():
     runtime_source = '\n'.join(line for line in runtime.splitlines() if not line.startswith('#include'))
     runtime_source += '\n' + function('void SystemRuntime_ObservePersistentFailures(', monitor)
     code = code.replace('/* STORAGE_RUNTIME_TESTS */',
-                        runtime_cases.replace('/* RUNTIME_AND_DELAY_SOURCE */', runtime_source))
+                        runtime_cases.replace('/* IAP_SOURCE */', iap_source)
+                                     .replace('/* RUNTIME_AND_DELAY_SOURCE */', runtime_source))
     path = output / 'storage.c'
     path.write_text(code, encoding='utf-8')
     exe = output / 'storage.exe'

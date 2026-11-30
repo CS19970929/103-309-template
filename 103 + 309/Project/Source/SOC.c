@@ -100,6 +100,11 @@ static void soc_publish_report(void)
 
 UINT8 SOC_SaveSnapshot(void)
 {
+    return SOC_SaveSnapshotWithLowContext(OtherElement.u16Soc_V_0);
+}
+
+UINT8 SOC_SaveSnapshotWithLowContext(UINT16 low_start_mv)
+{
     STORAGE_FLASH_SOC_DATA data;
     if (!s_soc.full_as10) return 0U;
     memset(&data,0,sizeof(data));
@@ -109,7 +114,7 @@ UINT8 SOC_SaveSnapshot(void)
     data.discharged_remainder_as10=s_soc.passed_as10;
     if (s_soc.low_entry_as10) {
         data.low_entry_as10=s_soc.low_entry_as10;
-        data.low_context_start_mv=OtherElement.u16Soc_V_0;
+        data.low_context_start_mv=low_start_mv;
         data.low_context_afe_uv_mv=AFE_Parameters_RS485_Struction.u16VcellUvp.curValue;
         data.low_context_series_count=SeriesNum;
     }
@@ -344,7 +349,6 @@ static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
             if (s_soc.now_as10 == s_soc.full_as10) {
                 s_soc.calibration_flags &= (UINT16)~(SOC_TARGET_FULL |
                     SOC_FULL_LATCHED | SOC_CHARGE_SEEN);
-                (void)SOC_SaveSnapshot();
             }
         } else s_cal.remainder = 0U;
         return;

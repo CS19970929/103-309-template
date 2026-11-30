@@ -75,7 +75,6 @@ static UINT8 System_ERROR_UserCallback(int command) {
     return (UINT8)!afe_status_ok;
 }
 static void SOC_RequestSetOnce(UINT8 value) { assert(value==0); soc_now=value; ++zero_calls; }
-static UINT8 SOC_SaveSnapshot(void) { ++sleep_save_calls; return sleep_save_ok; }
 static void SOC_NotifyOverdischarge(void) { ++soc_empty_targets; soc_now=0; }
 static UINT8 SOC_CellVoltagesValid(void) { return (UINT8)(fake_afe_fresh && fake_uv_cells_valid); }
 static UINT8 SOC_HasPendingFull(void) { return (UINT8)fake_full_pending; }
@@ -107,7 +106,7 @@ static void PWR_BackupAccessCmd(int enable) {}
 static void BKP_WriteBackupRegister(int reg,UINT16 value) { bkp[reg]=value; }
 static UINT16 BKP_ReadBackupRegister(int reg) { return bkp[reg]; }
 static UINT8 LowPowerSleep_SaveResetState(void) { ++sleep_save_calls; return sleep_save_ok; }
-static UINT8 LowPowerSleep_SaveCoreState(void) { return sleep_save_ok; }
+static void StorageFlash_FlushStatistics(void) {}
 static void InitAFE1_Sleep(int n) {}
 static UINT8 AFE_Sleep(void) { ++afe_sleep_calls; return afe_sleep_ok; }
 static void fake_reset(void) { ++deep_calls; }
@@ -281,6 +280,8 @@ static void test_sleep_save_diagnostic(void) {
 int main(void) {
     int i;
     test_stop_run_ctl_retention();
+    /* NORMAL and HICCUP STOP paths both retain RAM and skip the deep save. */
+    assert(!sleep_save_calls && !sleep_log_calls);
     test_sleep_save_diagnostic();
 #if PROJECT_CFG_SWITCH_MODE == PROJECT_SWITCH_MAINTAINED
     reset_case(); adc_on=1; key=0;

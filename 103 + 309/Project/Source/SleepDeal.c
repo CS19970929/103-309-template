@@ -150,7 +150,6 @@ void SleepDeal_UpdateOverdischarge(UINT8 active, UINT8 voltage_fresh)
             (UINT32)AFE_Parameters_RS485_Struction.u16VcellUvp.curValue + 20U) {
         SOC_NotifyOverdischarge();
         s_sleep.uv_soc_calibrated = 1U;
-        if (s_sleep.undervoltage_handled) (void)SOC_SaveSnapshot();
     }
     /* A later valid sample may correct an initially untrusted UV once.
      * A continuing hardware UV must not repeatedly erase new charge. */

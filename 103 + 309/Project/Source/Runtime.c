@@ -80,6 +80,7 @@ void Runtime_RunOnce(void)
 		ADC_Task();
 		DataLoad_MosTemperature();
 		App_AFEGet();
+		App_LogRecord();
 	}
 	/* Preserve the RUN fault timeout. A failed boot has no initialized SOC to
 	 * save, so it stays in service instead of running the DEEP save path. */
@@ -95,7 +96,6 @@ void Runtime_RunOnce(void)
 
 	App_FlashUpdate();
 
-	if (Runtime_CanRun()) App_LogRecord();
 	(void)Runtime_CanRun();
 	if (s_runtime_mode==RUNTIME_STORAGE_FAULT_IN_RUN &&
 		g_stLowPowerRtcStatus.mode==DEEP_MODE && !Sci_IsAnyPortBusy())
