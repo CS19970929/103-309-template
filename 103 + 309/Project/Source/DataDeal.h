@@ -194,12 +194,12 @@ extern UINT32 g_u32CS_Res_AFE;
 void App_AFEGet(  void);
 void AfeCurrent_StartupZeroCal(void);
 INT32 AfeCurrent_GetCurrent_mA(void);
-UINT8 AFE_IsHealthy(void);
-UINT8 AFE_IsDataFresh(void);
+UINT8 AFE_RunReady(void);
+UINT8 AFE_RunSampleOk(void);
 /* Confirmed unusable measurements; independent of the comm error field. */
 UINT8 AFE_HasDataFault(void);
-void AFE_MonitorInvalidate(void);
-void AFE_MonitorResumeAfterStop(void);
+void AFE_PauseRunSampling(void);
+void AFE_ResumeRunAfterStop(void);
 void AFE_RequestParameterApply(void);
 void AFE_ApplyPendingConfiguration(void);
 UINT16 AFE_GetParameterApplyStatus(void);

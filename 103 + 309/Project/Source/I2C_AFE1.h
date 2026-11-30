@@ -64,8 +64,13 @@ UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf);
 UINT8 AFE_TakeCommFailure(void);
 void InitAFE1_Sleep(UINT8 mode);
 void InitAFE1(void);
-/* 0=valid; 1=I2C failure; 2=pack NTC invalid; 3=cell voltage/mapping
- * invalid. Quality gates protection/SOC; reports may still publish reads. */
+/* The read result governs protection/SOC. Readable values can still be reported. */
+enum {
+    AFE_SAMPLE_OK,
+    AFE_SAMPLE_IO_ERROR,
+    AFE_SAMPLE_NTC_ERROR,
+    AFE_SAMPLE_CELL_ERROR
+};
 UINT8 UpdateVoltageFromBqMaximo(void);
 /* Always decode for reporting; return whether the cell quality is valid. */
 UINT8 AfeCell_DecodeMv(UINT16 raw_word, UINT16 *voltage_mv);

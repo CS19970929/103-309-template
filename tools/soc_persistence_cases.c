@@ -1,8 +1,8 @@
 /* Real SOC, parameter writer and Flash journal in the same power-cut fixture. */
 static INT32 persistence_current_ma;
-static UINT8 persistence_current_fresh=1U;
+static UINT8 persistence_sample_ok=1U;
 INT32 AfeCurrent_GetCurrent_mA(void) { return persistence_current_ma; }
-UINT8 Fault_IsCurrentSampleFresh(void) { return persistence_current_fresh; }
+UINT8 AFE_RunSampleOk(void) { return persistence_sample_ok; }
 struct {UINT16 u16VCellMin,u16VCellMax,u16VCell[32];
     struct {struct {UINT8 b1CellUvp,b1CellOvp;} bits;} unMdlFault_Third;
     struct {UINT16 u16Soc,u16Soh,u16CapacityNow,u16CapacityFull,u16CapacityFactory,u16Cycle_times;} SocElement;
@@ -26,7 +26,7 @@ static void persistence_boot(void)
     unsigned i;
     
     persistence_current_ma=0;tick=0;
-    persistence_current_fresh=1U;g_stLowPowerRtcStatus.mode=NO_SLEEP;
+    persistence_sample_ok=1U;g_stLowPowerRtcStatus.mode=NO_SLEEP;
     assert(StorageFlash_InitParameters());
     InitData_SOC();
     AFE_PARAM_WRITE_Flag=0;

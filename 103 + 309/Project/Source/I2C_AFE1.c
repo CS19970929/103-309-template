@@ -642,7 +642,7 @@ static UINT8 AfeCell_SuspiciousPair(UINT16 old_a, UINT16 old_b,
 
 UINT8 UpdateVoltageFromBqMaximo(void)
 {
-    UINT8 i, result = 0U;
+    UINT8 i, result = AFE_SAMPLE_OK;
     UINT8 mapped;
     UINT16 used = 0U;
     UINT16 cell_mv[16] = {0U};
@@ -650,7 +650,7 @@ UINT8 UpdateVoltageFromBqMaximo(void)
     UINT32 resistance;
 
     if (!MTPRead(MTP_TEMP1, sizeof(Registers_AFE1), (UINT8 *)&Registers_AFE1))
-        return 1U;
+        return AFE_SAMPLE_IO_ERROR;
 
     /* A bad CELL must not freeze independent current/NTC readings. Each
        valid NTC updates independently; invalid NTCs retain their cache. */
@@ -659,7 +659,7 @@ UINT8 UpdateVoltageFromBqMaximo(void)
         temp_raw = U16_SwapEndian(i == 0U ? Registers_AFE1.Temp1 : Registers_AFE1.Temp2);
         if (temp_raw == 0U || temp_raw >= 32769U)
         {
-            result = 2U;
+            result = AFE_SAMPLE_NTC_ERROR;
             continue;
         }
         resistance = ((UINT32)SH367309_Reg_Store.TR_ResRef * temp_raw) /
@@ -670,17 +670,17 @@ UINT8 UpdateVoltageFromBqMaximo(void)
     }
     SH367309_Read_AFE1.u16TempBat[2] = 0U;
     SH367309_Read_AFE1.u16Current = U16_SwapEndian(Registers_AFE1.Cadc);
-    if (result == 2U)
+    if (result == AFE_SAMPLE_NTC_ERROR)
         return result;
 
     if (SeriesNum < 5U || SeriesNum > 16U)
-        return 3U;
+        return AFE_SAMPLE_CELL_ERROR;
     for (i = 0U; i < SeriesNum; ++i)
     {
         mapped = SeriesSelect_AFE1[SeriesNum - 1U][i];
         if (mapped >= 16U || (used & (UINT16)(1U << mapped)) != 0U ||
             !AfeCell_DecodeMv(Registers_AFE1.Cell[mapped], &cell_mv[mapped]))
-            return 3U;
+            return AFE_SAMPLE_CELL_ERROR;
         used |= (UINT16)(1U << mapped);
     }
     if (s_cell_pair_history_valid)
@@ -692,12 +692,12 @@ UINT8 UpdateVoltageFromBqMaximo(void)
             if (AfeCell_SuspiciousPair(SH367309_Read_AFE1.u16VCell[a],
                                       SH367309_Read_AFE1.u16VCell[b],
                                       cell_mv[a], cell_mv[b]))
-                return 3U;
+                return AFE_SAMPLE_CELL_ERROR;
         }
     }
     /* Only accepted frames replace the pair-comparison baseline.
        Reporting decodes Registers_AFE1 directly, including bad cells. */
     memcpy(SH367309_Read_AFE1.u16VCell, cell_mv, sizeof(cell_mv));
     s_cell_pair_history_valid = 1U;
-    return 0U;
+    return AFE_SAMPLE_OK;
 }

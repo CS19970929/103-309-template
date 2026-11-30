@@ -39,7 +39,7 @@ uint32_t LP_GetBlockReason(void)
         SH367309_Reg_Store.REG_BSTATUS1.bits.SC ||
         SystemError_IsActive(ERROR_STATUS_TEMP_BREAK))
         block|=LP_BLOCK_FAULT;
-    if (!AFE_IsHealthy() || !AFE_IsDataFresh()) block|=LP_BLOCK_AFE;
+    if (!AFE_RunReady()) block|=LP_BLOCK_AFE;
     if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ||
         SystemError_IsActive(ERROR_STATUS_EEPROM_COM))
         block|=LP_BLOCK_STORAGE;
@@ -80,7 +80,7 @@ void LowPower_Request(enum _SLEEP_MODE mode)
 static uint8_t lp_select_deep_if_low_voltage(void)
 {
     /* Cached AFE data cannot start or advance low-voltage sleep timers. */
-    if (!AFE_IsHealthy() || !AFE_IsDataFresh())
+    if (!AFE_RunReady())
     {
         g_stLowPowerRtcStatus.force=0U;
         g_stLowPowerRtcStatus.vlow=0U;
@@ -126,7 +126,7 @@ static void lp_update_sleep_request(void)
     /* The charger can stop before the confirmed full target reaches 100%.
      * Keep RUN for that short ramp, but never block an explicit DEEP or an
      * AFE failure/low-voltage sleep request. */
-    if (SOC_HasPendingFull() && AFE_IsHealthy() && AFE_IsDataFresh())
+    if (SOC_HasPendingFull() && AFE_RunReady())
     {
         g_stLowPowerRtcStatus.idle = 0U;
         return;
@@ -205,6 +205,7 @@ static bool rtc_sleep_prepare_rtc(void)
     }
 
     /* STOP time must not count as ongoing RUN failure monitoring. */
+    AFE_PauseRunSampling();
     SystemRuntime_PausePersistentFailureTimers();
     (void)LowPowerSleep_SaveCoreState();
     return true;
@@ -329,7 +330,7 @@ void rtc_sleep(void)
             g_stLowPowerRtcStatus.comm_wakeup=0U;
             // todo 仔细梳理下配置
             RtcSleep_PortRestoreAfterStop();
-            AFE_MonitorResumeAfterStop();
+            AFE_ResumeRunAfterStop();
             SleepDeal_ResetKeyState((UINT8)(sleep_mode==HICCUP_MODE && g_irq_t==soc_key));
             RtcSleep_PortAddRuntimeSeconds(g_stLowPowerRtcStatus.sleep);
         }

@@ -238,11 +238,9 @@ void ReadEEPROM_EventRecord_Parameters(void) {}
 combo+='\n'.join(line for line in (src/'ProductionID.c').read_text(encoding='utf-8').splitlines()
                 if not line.startswith('#include'))+'\n'
 combo+='''
-#define FAULT_CURRENT_MAX_GAP_TICKS 50U
-static UINT8 s_current_valid;
-static UINT32 s_current_tick;
+static UINT8 afe_sample_ok;
+static UINT8 AFE_RunSampleOk(void) { return afe_sample_ok; }
 '''
-combo+=func((src/'Fault.c').read_text(encoding='utf-8'),'UINT8 Fault_IsCurrentSampleFresh(')
 soc_source=(src/'SOC.c').read_text(encoding='utf-8')
 combo+='\n'.join(line for line in soc_source.splitlines() if line.startswith('#define SOC_TIME_'))+'\n'
 combo+=func(soc_source,'UINT16 SOC_GetRemainingMinutes(')

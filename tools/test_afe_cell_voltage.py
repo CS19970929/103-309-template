@@ -64,7 +64,9 @@ typedef int32_t INT32;
 #define U16_SwapEndian(x) ((UINT16)((((UINT16)(x)) << 8) | (((UINT16)(x)) >> 8)))
 static UINT16 from_be(UINT16 v) { return U16_SwapEndian(v); }
 """
-    prefix += structs + r'''
+    sample_results = i2c_header[i2c_header.index("enum {\n    AFE_SAMPLE_OK"):
+                                i2c_header.index("UINT8 UpdateVoltageFromBqMaximo")]
+    prefix += structs + sample_results + r'''
 #define MTP_TEMP1 0x46U
 #define VOLT_VBUS 0U
 #define ERROR_STATUS_AFE1 1U

@@ -24,7 +24,7 @@ void DataLoad_Current(void);
 UINT8 RtcSleep_AfePortUpdateRtcData(void)
 {
     UINT8 sample_result = UpdateVoltageFromBqMaximo();
-    if (sample_result == 1U)
+    if (sample_result == AFE_SAMPLE_IO_ERROR)
     {
         return 0U;
     }
@@ -33,7 +33,8 @@ UINT8 RtcSleep_AfePortUpdateRtcData(void)
     DataLoad_Temperature();
     DataLoad_TemperatureMaxMinFind();
     /* Reporting readable values does not qualify an invalid wake sample. */
-    return (UINT8)(sample_result == 0U);
+    return (UINT8)(sample_result == AFE_SAMPLE_OK && !SH367309_Reg_Store.REG_BSTATUS1.bits.PF &&
+        !SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR);
 }
 
 UINT8 RtcSleep_AfePortHasCurrentWake(enum irqWakeup *source)

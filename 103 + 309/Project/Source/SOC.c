@@ -376,8 +376,7 @@ void App_SOC(UINT8 sample_valid, UINT8 fault_valid)
 {
     INT32 current_ma = AfeCurrent_GetCurrent_mA();
     UINT32 elapsed;
-    UINT8 current_valid = (UINT8)(sample_valid && Fault_IsCurrentSampleFresh() &&
-        g_stLowPowerRtcStatus.mode != DEEP_MODE);
+    UINT8 current_valid = (UINT8)(sample_valid && g_stLowPowerRtcStatus.mode != DEEP_MODE);
     if (s_soc.full_as10 != 0U && current_valid) soc_integrate_current(current_ma);
     if (s_soc.full_as10 != 0U && current_valid && fault_valid &&
         !AFE_PARAM_WRITE_Flag && SOC_CellVoltagesValid()) {
@@ -406,7 +405,7 @@ UINT16 SOC_GetRemainingMinutes(UINT8 charging)
     UINT16 full=g_stCellInfoReport.SocElement.u16CapacityFull;
     UINT16 now=g_stCellInfoReport.SocElement.u16CapacityNow;
 
-    if (!Fault_IsCurrentSampleFresh() || full==0U)
+    if (!AFE_RunSampleOk() || full==0U)
         return SOC_TIME_UNKNOWN_MINUTES;
     if (measured_ma>-SOC_TIME_CURRENT_MIN_MA && measured_ma<SOC_TIME_CURRENT_MIN_MA)
         return SOC_TIME_UNKNOWN_MINUTES;

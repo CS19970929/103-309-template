@@ -26,11 +26,9 @@ void FaultWarnRecord2(enum FaultFlag num)
 /* Only this module changes the software overcurrent latches and recovery time. */
 #define FAULT_REVERSE_CURRENT_A10 10U
 #define FAULT_CURRENT_RECOVERY_TICKS 3000U
-#define FAULT_CURRENT_MAX_GAP_TICKS 50U
-static UINT32 s_current_tick;
+#define FAULT_REVERSE_MAX_AGE_TICKS 50U
 static UINT16 s_charge_recovery_ticks;
 static UINT16 s_discharge_recovery_ticks;
-static UINT8 s_current_valid;
 
 #define FAULT_MOS_MAX_GAP_TICKS 30U
 #define FAULT_MOS_RECOVERY_TICKS 100U
@@ -53,11 +51,10 @@ static void Fault_UpdateTemperatureDiagnostic(void)
         (UINT8)(s_mos_sensor_fault || s_pack_sensor_fault));
 }
 
-/* 0: valid AFE pack NTCs; 1: I2C failure; 2: invalid pack NTCs. */
 void Fault_UpdatePackTemperatureResult(UINT8 sample_result)
 {
-    if (sample_result == 1U) return; /* No new sensor evidence. */
-    if (sample_result == 2U)
+    if (sample_result == AFE_SAMPLE_IO_ERROR) return;
+    if (sample_result == AFE_SAMPLE_NTC_ERROR)
     {
         s_pack_sensor_fault = 1U;
         s_pack_sensor_ok_count = 0U;
@@ -86,34 +83,14 @@ UINT8 Fault_SetHostMosOff(UINT8 mask)
 void Fault_PauseMeasurements(void)
 {
     /* STOP, reset and failed reads do not acknowledge any confirmed fault. */
-    s_current_valid = 0U;
     SOC_PauseCalibration();
     Fault_ResetMosConfirmation();
     s_mos_sensor_missing = 0U;
     s_mos_sensor_ok_samples = 0U;
 }
 
-UINT8 Fault_IsCurrentSampleFresh(void)
+void Fault_UpdateCurrentProtection(UINT32 elapsed)
 {
-    return (UINT8)(s_current_valid &&
-        (UINT32)(SysTime_Get10msTickCount()-s_current_tick)<=FAULT_CURRENT_MAX_GAP_TICKS);
-}
-
-void Fault_UpdateCurrentProtection(UINT8 sample_valid)
-{
-    UINT32 now = SysTime_Get10msTickCount();
-    UINT32 elapsed = now - s_current_tick;
-
-    if (!sample_valid)
-    {
-        s_current_valid = 0U;
-        return;
-    }
-    if (!s_current_valid || elapsed > FAULT_CURRENT_MAX_GAP_TICKS)
-        elapsed = 0U;
-    s_current_tick = now;
-    s_current_valid = 1U;
-
     if (g_stCellInfoReport.u16Ichg >= AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue)
     {
         if (!g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp)
@@ -154,9 +131,9 @@ void Fault_UpdateCurrentProtection(UINT8 sample_valid)
 
 /* All software MOS requests reach this readback-checked hardware writer.
  * Reserved error 21 is used only as an internal MOS-apply diagnostic. */
-static UINT8 Fault_WriteMos(UINT8 charge_on, UINT8 discharge_on)
+static UINT8 Fault_WriteMos(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_enable)
 {
-    UINT8 ok = SH367309_SetMosPermits(charge_on, discharge_on);
+    UINT8 ok = SH367309_SetMosPermits(charge_on, discharge_on, allow_enable);
     SystemError_SetActive(ERROR_RESERVED_21, (UINT8)!ok);
     if (!ok && (!charge_on || !discharge_on))
         close_ctlc(); /* CTLC=3 safety fallback, subject to board validation. */
@@ -178,8 +155,10 @@ UINT8 Fault_CanOpenCtl(void)
 
 UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
 {
-    UINT8 reverse_valid = (UINT8)(s_current_valid &&
-        (UINT32)(SysTime_Get10msTickCount() - s_current_tick) <= FAULT_CURRENT_MAX_GAP_TICKS);
+    /* Host and thermal requests also reach this path between RUN samples.
+     * Use the dispatch clock to bound how long they can spend reverse evidence. */
+    UINT8 reverse_valid = (UINT8)(AFE_RunSampleOk() &&
+        SysTime_Get200msTaskAge() <= FAULT_REVERSE_MAX_AGE_TICKS);
     UINT8 charge_block;
     UINT8 discharge_block;
 
@@ -190,18 +169,19 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
     }
 
     if (StorageFlash_ConfigRestartPending() || AFE_PARAM_WRITE_Flag ||
-        AFE_HasDataFault() || SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ||
+        AFE_HasDataFault() || SH367309_Reg_Store.REG_BSTATUS1.bits.PF ||
+        SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) ||
         SystemError_IsActive(ERROR_STATUS_EEPROM_COM))
     {
         close_ctlc();
-        return Fault_WriteMos(0U, 0U);
+        return Fault_WriteMos(0U, 0U, 0U);
     }
 
     /* Common shutdowns must never be released by reverse current. */
     if (g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp ||
         SystemError_IsActive(ERROR_STATUS_TEMP_BREAK) ||
         s_host_mos_off == 3U || (!charge_on && !discharge_on))
-        return Fault_WriteMos(0U, 0U);
+        return Fault_WriteMos(0U, 0U, 0U);
 
     /* Common-port reverse conduction releases a directional request temporarily;
      * keep the request/latch so it applies again when reverse current stops. */
@@ -220,7 +200,7 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
         g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp ||
         SH367309_Reg_Store.REG_BSTATUS1.bits.SC) &&
         !(reverse_valid && g_stCellInfoReport.u16Ichg >= FAULT_REVERSE_CURRENT_A10));
-    return Fault_WriteMos((UINT8)!charge_block, (UINT8)!discharge_block);
+    return Fault_WriteMos((UINT8)!charge_block, (UINT8)!discharge_block, reverse_valid);
 }
 
 UINT8 Fault_MosParametersValid(const struct PRT_E2ROM_PARAS *parameters)

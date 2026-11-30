@@ -114,7 +114,7 @@ void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void)
 // 1：修改失败。0：修改成功
 
 /* CONF permits are independent of BSTATUS3's physical MOS output. */
-static UINT8 SH367309_WriteConfBits(UINT8 mask, UINT8 value)
+static UINT8 SH367309_WriteConfBits(UINT8 mask, UINT8 value, UINT8 allow_enable)
 {
     UINT8 current;
     UINT8 desired;
@@ -123,9 +123,9 @@ static UINT8 SH367309_WriteConfBits(UINT8 mask, UINT8 value)
     if (!MTPRead(MTP_CONF, 1U, &current))
         return 0U;
     desired = (UINT8)((current & (UINT8)~mask) | (value & mask));
-    /* A pending/failed profile update may keep existing permits, never add one. */
-    if (AFE_PARAM_WRITE_Flag)
-        desired &= (UINT8)(current | (UINT8)~0x30U);
+    /* An invalid RUN sample or unapplied profile can only remove permits. */
+    if (!allow_enable || AFE_PARAM_WRITE_Flag)
+        desired &= (UINT8)(current | (UINT8)~0x70U);
     if (desired != current)
     {
         if (!MTPWrite(MTP_CONF, 1U, &desired) ||
@@ -136,13 +136,13 @@ static UINT8 SH367309_WriteConfBits(UINT8 mask, UINT8 value)
         current = verify;
     }
     SH367309_Reg_Store.REG_MTP_CONF.all = current;
-    return (UINT8)((current & mask) == (value & mask));
+    return 1U;
 }
 
-UINT8 SH367309_SetMosPermits(UINT8 charge_on, UINT8 discharge_on)
+UINT8 SH367309_SetMosPermits(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_enable)
 {
-    return SH367309_WriteConfBits(0x38U, (UINT8)(0x08U |
-        (charge_on ? 0x10U : 0U) | (discharge_on ? 0x20U : 0U)));
+    UINT8 value = (UINT8)(0x08U | (charge_on ? 0x10U : 0U) | (discharge_on ? 0x20U : 0U));
+    return SH367309_WriteConfBits(0x38U, value, allow_enable);
 }
 
 UINT8 SH367309_DriverMos_Ctrl(GPIO_Type type, UINT8 on)
@@ -155,7 +155,7 @@ UINT8 SH367309_DriverMos_Ctrl(GPIO_Type type, UINT8 on)
     case GPIO_DSG: mask = 0x20U; break;
     default: return 0U;
     }
-    return SH367309_WriteConfBits(mask, on ? mask : 0U);
+    return SH367309_WriteConfBits(mask, on ? mask : 0U, AFE_RunSampleOk());
 }
 
 static void SH367309_RecordFaultOnActive(UINT8 *latched, UINT8 active, enum FaultFlag fault)

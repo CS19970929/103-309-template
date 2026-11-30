@@ -45,7 +45,8 @@ void ClearLowPowerDebug(void);
 void SysTime_LatchTaskFlags(void);
 UINT32 SysTime_Get10msTickCount(void);
 UINT32 SysTime_GetMicroseconds(void);
-UINT8 SysTime_Take200msTaskPeriod(void);
+UINT32 SysTime_Take200msTaskPeriod(void);
+UINT32 SysTime_Get200msTaskAge(void);
 
 
 #endif	/* SYSTEM_INIT_H */

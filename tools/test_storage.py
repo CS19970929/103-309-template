@@ -104,25 +104,6 @@ def main():
         raise RuntimeError(result.stdout + result.stderr)
     subprocess.run([str(exe)], cwd=output, check=True)
 
-    task = (SOURCE / 'DataDeal.c').read_text(encoding='utf-8')
-    task = task[task.index('void App_AFEGet(void)'):]
-    # App_AFEGet is currently the last definition; use its balanced body only.
-    depth = 0
-    for index in range(task.index('{'), len(task)):
-        depth += (task[index]=='{')-(task[index]=='}')
-        if depth==0:
-            task=task[:index+1]
-            break
-    sampling = (ROOT / 'tools/storage_sampling_cases.c').read_text(encoding='utf-8')
-    path = output / 'sampling.c'
-    path.write_text(sampling.replace('/* AFE_TASK_SOURCE */',task), encoding='utf-8')
-    exe = output / 'sampling.exe'
-    result = subprocess.run([str(compiler), '/nologo', '/W3', '/utf-8', '/TC', '/std:c11',
-                             str(path), '/Fe:' + str(exe), '/Fo:' + str(output / 'sampling.obj')],
-                            cwd=output, env=env, capture_output=True, text=True, errors='replace')
-    if result.returncode:
-        raise RuntimeError(result.stdout + result.stderr)
-    subprocess.run([str(exe)], cwd=output, check=True)
     print(f'Host evidence only; files: {output}')
 
 

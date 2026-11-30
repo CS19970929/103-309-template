@@ -36,7 +36,7 @@ static UINT8 TwiWrite(UINT8 id, UINT8 addr, UINT8 len, UINT8 *p) {
 
 APP_STUBS = r'''
 #define DEEP_MODE 2U
-static UINT8 ctl, afe_status, sleep_mode, input_sample, task_pending=1U;
+static UINT8 ctl, afe_status, sleep_mode, input_sample;
 static UINT8 MCUO_DEBUG_LED1, soc_data_ok, published_comm_fault;
 static unsigned published, config_calls, counter_calls;
 static void open_ctlc(void) { ctl=1U; }
@@ -45,7 +45,6 @@ static void SystemRuntime_SetAfeStatus(UINT8 index, UINT8 ok) {
 }
 static void LowPower_Request(UINT8 mode) { sleep_mode=mode; }
 static void AfeCell_InvalidatePairHistory(void) {}
-static UINT8 SysTime_Take200msTaskPeriod(void) { return task_pending; }
 static UINT8 UpdateVoltageFromBqMaximo(void) {
     UINT8 ignored;
     if (!MTPRead(0x46U, 42U, &ignored)) return 1U;
@@ -79,14 +78,16 @@ static UINT8 SH367309_UpdataAfeConfig(void) {
 
 CASES = r'''
 static void reset_monitor(void) {
-    memset(&s_data,0,sizeof(s_data));
+    memset(&s_afe_comm,0,sizeof(s_afe_comm));
+    memset(&s_afe_sample,0,sizeof(s_afe_sample));
     memset(&g_stCellInfoReport,0,sizeof(g_stCellInfoReport));
     memset(&SH367309_Reg_Store,0,sizeof(SH367309_Reg_Store));
     memset(test_error_state,0,sizeof(test_error_state));
     s_host_mos_off=0U; AFE_PARAM_WRITE_Flag=0U; s_afe_comm_failed=0U;
     read_failures=write_failures=status_fail=fail_write=bad_verify=0;
     reads=writes=forced_ctl_close=0; input_sample=ctl=afe_status=sleep_mode=0U;
-    published=config_calls=counter_calls=0U; tick=0U; task_pending=1U;
+    published=config_calls=counter_calls=0U; tick=s_last_200ms_dispatch=0U;
+    s_config_attempt_tick=s_config_attempts=s_config_attempted=0U;
     hardware_conf=0x38U; s_pack_sensor_fault=s_pack_sensor_ok_count=s_mos_sensor_fault=0U;
     AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue=120U;
     AFE_Parameters_RS485_Struction.u16IdsgOcp_First.curValue=150U;
@@ -100,7 +101,7 @@ int main(void) {
     /* The exact board failure: disconnected CELL at boot, healthy I2C. */
     reset_monitor(); input_sample=3U; cycles(3U);
     assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && afe_status);
-    assert(AFE_HasDataFault() && !AFE_IsHealthy() && !AFE_IsDataFresh());
+    assert(AFE_HasDataFault() && !AFE_RunReady() && !AFE_RunSampleOk());
     assert(!ctl && !(hardware_conf&0x30U) && published==3U && !soc_data_ok);
     assert(!Fault_CanOpenCtl());
     for(i=0;i<4U;i++) {
@@ -112,7 +113,7 @@ int main(void) {
     /* Recovery cannot erase the host request or a separate protection. */
     input_sample=0U; cycles(2U); assert(AFE_HasDataFault() && !ctl);
     cycles(1U); assert(!AFE_HasDataFault() && !ctl && s_host_mos_off==3U);
-    assert(Fault_SetHostMosOff(0U)); cycles(1U); assert(ctl && AFE_IsHealthy());
+    assert(Fault_SetHostMosOff(0U)); cycles(1U); assert(ctl && AFE_RunReady());
     assert((hardware_conf&0x30U)==0x30U && published==7U && soc_data_ok);
 
     reset_monitor(); cycles(3U); assert(ctl);
@@ -130,6 +131,11 @@ int main(void) {
     assert(!soc_data_ok && !ctl && AFE_HasDataFault());
 
     /* Missing status and a failed MTP read are actual comm failures. */
+    reset_monitor(); cycles(3U); hardware_conf=0x08U;
+    status_fail=1; cycles(1U);
+    assert(!soc_data_ok && !AFE_RunSampleOk() && hardware_conf==0x08U);
+    assert(counter_calls==3U && !SystemError_IsActive(ERROR_STATUS_AFE1));
+
     reset_monitor(); status_fail=1; cycles(2U);
     assert(!SystemError_IsActive(ERROR_STATUS_AFE1)); cycles(1U);
     assert(SystemError_IsActive(ERROR_STATUS_AFE1) && !afe_status && !ctl);
@@ -139,7 +145,7 @@ int main(void) {
     for(i=0;i<3U;i++) { read_failures=2; cycles(1U); }
     assert(SystemError_IsActive(ERROR_STATUS_AFE1) && published_comm_fault);
     cycles(2U); assert(SystemError_IsActive(ERROR_STATUS_AFE1) && !soc_data_ok);
-    assert(published_comm_fault && !Fault_IsCurrentSampleFresh());
+    assert(published_comm_fault && !AFE_RunSampleOk());
     cycles(1U); assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && ctl);
     assert(!published_comm_fault && soc_data_ok);
 
@@ -166,40 +172,47 @@ int main(void) {
 
     /* Long disconnection still sleeps; no false comm error or timer restart. */
     reset_monitor(); input_sample=3U; cycles(3U);
-    since=s_data.mon.sample.fault_tick;
+    since=s_afe_sample.fault_tick;
     tick=since+29980U; App_AFEGet(); assert(!sleep_mode);
     tick=since+30000U; App_AFEGet();
     assert(sleep_mode==DEEP_MODE && !SystemError_IsActive(ERROR_STATUS_AFE1));
-    reset_monitor(); status_fail=1; cycles(3U); since=s_data.mon.comm.fault_tick;
+    reset_monitor(); status_fail=1; cycles(3U); since=s_afe_comm.fault_tick;
     tick=since+30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
 
     /* Independent clocks: a new comm fault must not restart the sampling timer. */
-    reset_monitor(); input_sample=3U; cycles(3U); since=s_data.mon.sample.fault_tick;
+    reset_monitor(); input_sample=3U; cycles(3U); since=s_afe_sample.fault_tick;
     tick+=1000U; status_fail=1; cycles(3U);
-    assert(s_data.mon.comm.fault_tick!=since && s_data.mon.sample.fault_tick==since);
-    status_fail=0; cycles(3U); assert(!s_data.mon.comm.fault);
+    assert(s_afe_comm.fault_tick!=since && s_afe_sample.fault_tick==since);
+    status_fail=0; cycles(3U); assert(!s_afe_comm.fault);
     tick=since+30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
 
     /* STOP retains faults but neither offline time nor queued periods count. */
-    reset_monitor(); input_sample=3U; cycles(3U); tick=0U;
-    AFE_MonitorResumeAfterStop();
-    assert(AFE_HasDataFault() && s_data.mon.sample.fault_tick==0U);
+    reset_monitor(); input_sample=3U; cycles(3U); tick=s_last_200ms_dispatch=0U;
+    AFE_ResumeRunAfterStop();
+    assert(AFE_HasDataFault() && s_afe_sample.fault_tick==0U);
     cycles(3U); assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && AFE_HasDataFault());
     tick=30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
-    reset_monitor(); status_fail=1; cycles(3U); tick=0U;
-    AFE_MonitorResumeAfterStop();
-    assert(s_data.mon.comm.fault && s_data.mon.comm.fault_tick==0U);
+    reset_monitor(); status_fail=1; cycles(3U); tick=s_last_200ms_dispatch=0U;
+    AFE_ResumeRunAfterStop();
+    assert(s_afe_comm.fault && s_afe_comm.fault_tick==0U);
     cycles(3U); assert(SystemError_IsActive(ERROR_STATUS_AFE1));
     tick=30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
-    reset_monitor(); input_sample=3U;
+    reset_monitor(); input_sample=3U; tick=1000U;
+    for(i=0;i<100U;i++) App_AFEGet(); /* Only one dispatch after a long stall. */
+    tick+=19U; App_AFEGet(); assert(published==1U);
+    ++tick; App_AFEGet(); assert(published==2U && s_afe_sample.streak==-2);
+    cycles(1U); assert(AFE_HasDataFault());
+    reset_monitor(); input_sample=3U; tick=20U; App_AFEGet();
     for(i=0;i<100U;i++) App_AFEGet();
-    assert(!AFE_HasDataFault() && s_data.mon.sample.fail_count==1U);
-    reset_monitor(); cycles(3U); read_failures=2; App_AFEGet();
+    assert(!AFE_HasDataFault() && s_afe_sample.streak==-1);
+    reset_monitor(); cycles(3U); read_failures=2;
+    assert(!MTPRead(MTP_CONF,1U,&value)); /* Failed access from a host request. */
+    App_AFEGet();
     assert(s_afe_comm_failed); /* Same-tick calls cannot lose a bus failure. */
-    cycles(1U); assert(!s_afe_comm_failed && s_data.mon.comm.fail_count==1U);
-    cycles(1U); assert(s_data.mon.comm.fail_count==0U);
-    reset_monitor(); tick=UINT32_MAX-40U; input_sample=3U; cycles(3U);
-    assert(AFE_HasDataFault()); tick=s_data.mon.sample.fault_tick+30000U;
+    cycles(1U); assert(!s_afe_comm_failed && s_afe_comm.streak==-1);
+    cycles(1U); assert(s_afe_comm.streak==1);
+    reset_monitor(); tick=s_last_200ms_dispatch=UINT32_MAX-40U; input_sample=3U; cycles(3U);
+    assert(AFE_HasDataFault()); tick=s_afe_sample.fault_tick+30000U;
     App_AFEGet(); assert(sleep_mode==DEEP_MODE);
 
     reset_monitor(); AFE_PARAM_WRITE_Flag=1U; cycles(1U);
@@ -226,25 +239,37 @@ def main():
     stubs = stubs.replace("static int forced_ctl_close;", "static int forced_ctl_close;\nstatic UINT8 ctl;")
     stubs = stubs.replace("++forced_ctl_close;", "++forced_ctl_close; ctl=0U;")
     stubs = stubs.replace("struct { UINT8 SC, PF; }", "struct { UINT8 SC, PF, UV; }")
+    stubs = stubs.replace("} REG_BSTATUS1;", "} REG_BSTATUS1;\n"
+                         "    struct { struct { UINT8 EEPR_WR; } bits; } REG_BSTATUS3;")
+    stubs = stubs.replace("static UINT8 AFE_RunSampleOk(void) { return afe_sample_ok; }",
+                          "UINT8 AFE_RunSampleOk(void);")
+    stubs = stubs.replace("static UINT32 SysTime_Get200msTaskAge(void) { return tick - dispatch_tick; }",
+                          "UINT32 SysTime_Get200msTaskAge(void);")
+    timer = (SOURCE / "System_Init.c").read_text(encoding="utf-8")
+    scheduler = "#define SYS_TIME_200MS_TICKS 20U\nstatic UINT32 s_last_200ms_dispatch;\n"
+    scheduler += function(timer, "UINT32 SysTime_Take200msTaskPeriod(")
+    scheduler += function(timer, "UINT32 SysTime_Get200msTaskAge(")
     wrappers = "static UINT8 s_afe_comm_failed;\n" + "".join(function(i2c, sig) for sig in (
         "UINT8 AFE_TakeCommFailure(", "UINT8 MTPRead(", "UINT8 MTPWrite(", "UINT8 MTPWriteROM("))
     driver = (SOURCE / "SH367309_Func.c").read_text(encoding="utf-8")
     driver = "".join(function(driver, sig) for sig in (
         "static UINT8 SH367309_WriteConfBits(", "UINT8 SH367309_SetMosPermits("))
     defines = "\n".join(line for line in data.splitlines() if line.startswith(
-        ("#define AFE_MONITOR_", "#define AFE_CONFIG_"))) + "\n"
-    types = data[data.index("typedef struct _AFE_CURRENT_RUNTIME"):data.index("UINT16 g_u16CalibCoefK")]
+        ("#define AFE_CONFIRM_", "#define AFE_FAULT_", "#define AFE_RECOVERY_", "#define AFE_CONFIG_"))) + "\n"
+    types = data[data.index("/* Positive streaks"):data.index("UINT16 g_u16CalibCoefK")]
+    types = types.replace("static AFE_CURRENT_RUNTIME s_current;\n", "")
+    types = "typedef int8_t INT8;\n" + types
     monitor = "".join(function(data, sig) for sig in (
-        "void AFE_MonitorInvalidate(", "void AFE_MonitorResumeAfterStop(",
-        "UINT8 AFE_IsDataFresh(", "UINT8 AFE_IsHealthy(", "UINT8 AFE_HasDataFault(",
-        "static void AFE_UpdateFault(", "static void AFE_MonitorUpdate(",
+        "void AFE_PauseRunSampling(", "void AFE_ResumeRunAfterStop(",
+        "UINT8 AFE_RunSampleOk(", "UINT8 AFE_RunReady(", "UINT8 AFE_HasDataFault(",
+        "static void AFE_ConfirmFault(",
         "void AFE_ApplyPendingConfiguration(", "void App_AFEGet("))
     fault = (SOURCE / "Fault.c").read_text(encoding="utf-8").replace('#include "main.h"', "")
     # The same CTL variable is shared by real arbitration and App_AFEGet.
     app = APP_STUBS.replace("static UINT8 ctl,", "static UINT8")
     code = (ADC_STUBS + (SOURCE / "ADC.h").read_text(encoding="utf-8") +
             (SOURCE / "Fault.h").read_text(encoding="utf-8") + bits + stubs +
-            BUS_STUBS + wrappers + driver + fault + app + defines + types + monitor + CASES)
+            BUS_STUBS + wrappers + scheduler + driver + fault + app + defines + types + monitor + CASES)
     output = Path(tempfile.mkdtemp(prefix="bms-afe-classification-"))
     vs = Path(r"C:\Program Files\Microsoft Visual Studio\2022\Community")
     setup = output / "compiler-env.bat"

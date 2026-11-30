@@ -8,7 +8,7 @@ typedef uint8_t UINT8; typedef uint16_t UINT16; typedef uint32_t UINT32;
 typedef int16_t INT16; typedef int32_t INT32;
 /* CURRENT_TYPES */
 enum { MDL_ICHG, MDL_IDSG, KB_NUM };
-static struct { AFE_CURRENT_RUNTIME cur; } s_data;
+static AFE_CURRENT_RUNTIME s_current;
 static struct { MTP_REG_CONF REG_MTP_CONF; } SH367309_Reg_Store;
 static struct { UINT16 u16Current; } SH367309_Read_AFE1;
 static struct { UINT16 u16Ichg,u16IDischg; } g_stCellInfoReport;
@@ -43,7 +43,7 @@ static UINT8 MTPRead(UINT8 address,UINT8 length,UINT8 *data) {
 }
 /* CURRENT_FUNCTIONS */
 static void reset_case(void) {
-    memset(&s_data,0,sizeof(s_data)); memset(&sys_time,0,sizeof(sys_time));
+    memset(&s_current,0,sizeof(s_current)); memset(&sys_time,0,sizeof(sys_time));
     memset(&SH367309_Reg_Store,0,sizeof(SH367309_Reg_Store));
     memset(&g_stCellInfoReport,0,sizeof(g_stCellInfoReport));
     hardware_conf=bstatus=write_fail=conf_fail=status_fail=sample_fail=0U;
@@ -55,7 +55,7 @@ static void reset_case(void) {
 int main(void) {
     unsigned before;
     reset_case(); AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_VALID && s_data.cur.zeroOffsetRawX4==44);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_VALID && s_current.zeroOffsetRawX4==44);
     assert(waits==2U && sample_reads==2U && (hardware_conf&0x78U)==0x08U);
     before=writes; AfeCurrent_StartupZeroCal(); assert(writes==before && sample_reads==2U);
     SH367309_Read_AFE1.u16Current=11U; DataLoad_Current();
@@ -65,18 +65,18 @@ int main(void) {
     SH367309_Read_AFE1.u16Current=(UINT16)(INT16)-2136; DataLoad_Current();
     assert(AfeCurrent_GetCurrent_mA()==-20000 && g_stCellInfoReport.u16IDischg==200);
     reset_case();write_fail=1U;AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_CONFIG_WRITE_ERROR && !waits && !sample_reads);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_CONFIG_WRITE_ERROR && !waits && !sample_reads);
     reset_case();conf_fail=1U;AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_CONFIG_READBACK_ERROR && !sample_reads);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_CONFIG_READBACK_ERROR && !sample_reads);
     reset_case();status_fail=1U;AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_SAMPLE_READ_ERROR && !sample_reads);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_SAMPLE_READ_ERROR && !sample_reads);
     reset_case();bstatus=1U;AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_FET_ACTIVE && !sample_reads);
-    reset_case();sample_fail=1U;AfeCurrent_StartupZeroCal(); assert(!s_data.cur.zeroOffsetRawX4);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_FET_ACTIVE && !sample_reads);
+    reset_case();sample_fail=1U;AfeCurrent_StartupZeroCal(); assert(!s_current.zeroOffsetRawX4);
     reset_case();samples[1]=66;AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_OUT_OF_RANGE && !s_data.cur.zeroOffsetRawX4);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_OUT_OF_RANGE && !s_current.zeroOffsetRawX4);
     reset_case();samples[1]=26;AfeCurrent_StartupZeroCal();
-    assert(s_data.cur.zeroStatus==AFE_CURRENT_ZERO_UNSTABLE && !s_data.cur.zeroOffsetRawX4);
+    assert(s_current.zeroStatus==AFE_CURRENT_ZERO_UNSTABLE && !s_current.zeroOffsetRawX4);
     reset_case();SH367309_Read_AFE1.u16Current=2147U;DataLoad_Current();
     assert(AfeCurrent_GetCurrent_mA()==20000);
     g_u16CalibCoefK[MDL_ICHG]=2048U;DataLoad_Current();assert(AfeCurrent_GetCurrent_mA()==40000);

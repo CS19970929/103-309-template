@@ -21,10 +21,9 @@ const unsigned char SeriesSelect_AFE1[16][16] = {
     {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15} // 16
 };
 
-#define AFE_MONITOR_FAIL_LIMIT 3U
-#define AFE_MONITOR_RECOVER_LIMIT 3U
-#define AFE_MONITOR_MIN_SAMPLE_TICKS 15U
-#define AFE_MONITOR_DEEP_TICKS 30000U
+#define AFE_CONFIRM_SAMPLES 3
+#define AFE_FAULT_DEEP_TICKS 30000U
+#define AFE_RECOVERY_MAX_STEP_TICKS 50U
 #define AFE_CONFIG_RETRY_TICKS 500U
 #define AFE_CONFIG_MAX_ATTEMPTS 3U
 #define AFE_CURRENT_ADC_FULL_SCALE_MV ((UINT32)200U)
@@ -47,34 +46,20 @@ typedef struct _AFE_CURRENT_RUNTIME
     UINT8 zeroStatus;
 } AFE_CURRENT_RUNTIME;
 
-typedef struct _AFE_FAULT_RUNTIME
+/* Positive streaks qualify recovery, negative streaks qualify failure. */
+typedef struct
 {
     UINT32 fault_tick;
-    UINT8 fail_count;
-    UINT8 ok_count;
+    INT8 streak;
     UINT8 fault;
-} AFE_FAULT_RUNTIME;
+} AFE_FAULT;
 
-typedef struct _AFE_MONITOR_RUNTIME
-{
-    AFE_FAULT_RUNTIME comm;
-    AFE_FAULT_RUNTIME sample;
-    UINT32 last_eval_tick;
-    UINT32 last_data_tick;
-    UINT8 evaluated;
-    UINT8 data_valid;
-    UINT8 config_attempts;
-    UINT8 config_attempted;
-    UINT32 config_attempt_tick;
-} AFE_MONITOR_RUNTIME;
-
-typedef struct _DATA_RUNTIME
-{
-    AFE_CURRENT_RUNTIME cur;
-    AFE_MONITOR_RUNTIME mon;
-} DATA_RUNTIME;
-
-static DATA_RUNTIME s_data = {0};
+static AFE_CURRENT_RUNTIME s_current;
+static AFE_FAULT s_afe_comm;
+static AFE_FAULT s_afe_sample;
+static UINT32 s_config_attempt_tick;
+static UINT8 s_config_attempts;
+static UINT8 s_config_attempted;
 
 UINT16 g_u16CalibCoefK[KB_NUM];
 INT16 g_i16CalibCoefB[KB_NUM];
@@ -350,8 +335,8 @@ static UINT8 DataLoad_CurrentReadCadcRaw(UINT16 *raw_code)
 
 static void AfeCurrent_BootZeroFail(UINT8 status)
 {
-    s_data.cur.zeroOffsetRawX4 = 0;
-    s_data.cur.zeroStatus = status;
+    s_current.zeroOffsetRawX4 = 0;
+    s_current.zeroStatus = status;
 }
 
 static void AfeCurrent_WaitFreshSample(void)
@@ -423,13 +408,13 @@ void AfeCurrent_StartupZeroCal(void)
     INT32 raw2;
     INT32 delta;
 
-    if (s_data.cur.zeroStatus != (UINT8)AFE_CURRENT_ZERO_NOT_RUN)
+    if (s_current.zeroStatus != (UINT8)AFE_CURRENT_ZERO_NOT_RUN)
     {
         return;
     }
 
-    s_data.cur.zeroOffsetRawX4 = 0;
-    s_data.cur.current_mA = 0;
+    s_current.zeroOffsetRawX4 = 0;
+    s_current.current_mA = 0;
 
     if (!AfeCurrent_PrepareBootZero())
     {
@@ -469,13 +454,13 @@ void AfeCurrent_StartupZeroCal(void)
     }
 
     /* ((raw1 + raw2) / 2) * 4 == (raw1 + raw2) * 2. */
-    s_data.cur.zeroOffsetRawX4 = (raw1 + raw2) * 2;
-    s_data.cur.zeroStatus = (UINT8)AFE_CURRENT_ZERO_VALID;
+    s_current.zeroOffsetRawX4 = (raw1 + raw2) * 2;
+    s_current.zeroStatus = (UINT8)AFE_CURRENT_ZERO_VALID;
 }
 
 INT32 AfeCurrent_GetCurrent_mA(void)
 {
-    return s_data.cur.current_mA;
+    return s_current.current_mA;
 }
 
 /*
@@ -530,9 +515,9 @@ void DataLoad_Current(void)
     raw_code = SH367309_Read_AFE1.u16Current;
     raw_signed = DataLoad_CurrentRawToSigned(raw_code);
     corrected_raw_x4 = raw_signed * (INT32)CURRENT_FIXED_SCALE;
-    if (s_data.cur.zeroStatus == (UINT8)AFE_CURRENT_ZERO_VALID)
+    if (s_current.zeroStatus == (UINT8)AFE_CURRENT_ZERO_VALID)
     {
-        corrected_raw_x4 -= s_data.cur.zeroOffsetRawX4;
+        corrected_raw_x4 -= s_current.zeroOffsetRawX4;
     }
 
     calibrated_abs_mA_x4 = DataLoad_CurrentRawX4ToMilliAmpX4(DataLoad_CurrentAbsI32(corrected_raw_x4));
@@ -569,11 +554,11 @@ void DataLoad_Current(void)
     deadband_mA = CURRENT_DEADBAND_MA;
     if (calibrated_abs_mA_x4 < ((UINT32)deadband_mA * CURRENT_FIXED_SCALE))
     {
-        s_data.cur.current_mA = 0;
+        s_current.current_mA = 0;
     }
     else
     {
-        s_data.cur.current_mA = measured_mA;
+        s_current.current_mA = measured_mA;
     }
 
     /*
@@ -584,11 +569,11 @@ void DataLoad_Current(void)
     g_stCellInfoReport.u16Ichg = 0U;
     g_stCellInfoReport.u16IDischg = 0U;
 
-    if (s_data.cur.current_mA > 0)
+    if (s_current.current_mA > 0)
     {
         g_stCellInfoReport.u16Ichg = DataLoad_CurrentMilliAmpX4ToA10(calibrated_abs_mA_x4);
     }
-    else if (s_data.cur.current_mA < 0)
+    else if (s_current.current_mA < 0)
     {
         g_stCellInfoReport.u16IDischg = DataLoad_CurrentMilliAmpX4ToA10(calibrated_abs_mA_x4);
     }
@@ -602,72 +587,60 @@ void DataLoad_Current(void)
         g_stCellInfoReport.u16IDischg = sys_time.DSG;
 
         virtual_mA = ((INT32)sys_time.CHG - (INT32)sys_time.DSG) * 100;
-        s_data.cur.current_mA = virtual_mA;
+        s_current.current_mA = virtual_mA;
     }
 #endif
 }
 
-/* No AFE software reset or EEPROM programming from communication recovery. */
-void AFE_MonitorInvalidate(void)
+void AFE_PauseRunSampling(void)
 {
-    AfeCell_InvalidatePairHistory();
-    s_data.mon.data_valid = 0U;
-    s_data.mon.comm.ok_count = 0U;
-    s_data.mon.sample.ok_count = 0U;
-    s_data.mon.evaluated = 0U;
+    s_afe_comm.streak = 0;
+    s_afe_sample.streak = 0;
     SystemRuntime_SetAfeStatus(0U, 0U);
     Fault_PauseMeasurements();
 }
 
-/* STOP resets the RUN tick. Keep both confirmed faults, but exclude
-   offline time from their independent five-minute timeouts. */
-void AFE_MonitorResumeAfterStop(void)
+void AFE_ResumeRunAfterStop(void)
 {
-    AFE_MonitorInvalidate();
-    s_data.mon.comm.fail_count = 0U;
-    s_data.mon.sample.fail_count = 0U;
-    if (s_data.mon.comm.fault)
-        s_data.mon.comm.fault_tick = SysTime_Get10msTickCount();
-    if (s_data.mon.sample.fault)
-        s_data.mon.sample.fault_tick = SysTime_Get10msTickCount();
+    UINT32 now = SysTime_Get10msTickCount();
+
+    AFE_PauseRunSampling();
+    AfeCell_InvalidatePairHistory();
+    /* STOP resets the RUN tick, so only the next RUN interval counts. */
+    s_afe_comm.fault_tick = now;
+    s_afe_sample.fault_tick = now;
 }
 
-UINT8 AFE_IsDataFresh(void)
+UINT8 AFE_RunSampleOk(void)
 {
-    return (UINT8)(s_data.mon.data_valid &&
-        (UINT32)(SysTime_Get10msTickCount() - s_data.mon.last_data_tick) <= 50U);
+    return (UINT8)(s_afe_comm.streak > 0 && s_afe_sample.streak > 0 &&
+        !s_afe_comm.fault && !AFE_PARAM_WRITE_Flag);
 }
 
-UINT8 AFE_IsHealthy(void)
+UINT8 AFE_RunReady(void)
 {
-    return (UINT8)(s_data.mon.comm.ok_count >= AFE_MONITOR_RECOVER_LIMIT &&
-                   s_data.mon.sample.ok_count >= AFE_MONITOR_RECOVER_LIMIT &&
-                   !s_data.mon.comm.fault && !s_data.mon.sample.fault &&
-                   !AFE_PARAM_WRITE_Flag);
+    return (UINT8)(s_afe_comm.streak == AFE_CONFIRM_SAMPLES &&
+        s_afe_sample.streak == AFE_CONFIRM_SAMPLES && !AFE_PARAM_WRITE_Flag);
 }
 
 UINT8 AFE_HasDataFault(void)
 {
-    return s_data.mon.sample.fault;
+    return s_afe_sample.fault;
 }
 
-/* The same confirmation limits apply to two independent failure causes. */
-static void AFE_UpdateFault(AFE_FAULT_RUNTIME *state, UINT8 ok, UINT32 now)
+static void AFE_ConfirmFault(AFE_FAULT *state, UINT8 ok, UINT32 now)
 {
     if (ok)
     {
-        state->fail_count = 0U;
-        if (state->ok_count < AFE_MONITOR_RECOVER_LIMIT)
-            ++state->ok_count;
-        if (state->ok_count >= AFE_MONITOR_RECOVER_LIMIT)
-            state->fault = 0U;
+        if (state->streak < 0) state->streak = 0;
+        if (state->streak < AFE_CONFIRM_SAMPLES) ++state->streak;
+        if (state->streak == AFE_CONFIRM_SAMPLES) state->fault = 0U;
     }
     else
     {
-        state->ok_count = 0U;
-        if (state->fail_count < AFE_MONITOR_FAIL_LIMIT)
-            ++state->fail_count;
-        if (state->fail_count >= AFE_MONITOR_FAIL_LIMIT && !state->fault)
+        if (state->streak > 0) state->streak = 0;
+        if (state->streak > -AFE_CONFIRM_SAMPLES) --state->streak;
+        if (state->streak == -AFE_CONFIRM_SAMPLES && !state->fault)
         {
             state->fault = 1U;
             state->fault_tick = now;
@@ -675,49 +648,14 @@ static void AFE_UpdateFault(AFE_FAULT_RUNTIME *state, UINT8 ok, UINT32 now)
     }
 }
 
-static void AFE_MonitorUpdate(UINT8 data_ok, UINT8 comm_ok)
-{
-    AFE_MONITOR_RUNTIME *mon = &s_data.mon;
-    UINT32 now = SysTime_Get10msTickCount();
-    UINT8 comm_failed;
-
-    mon->data_valid = data_ok;
-    if (data_ok) mon->last_data_tick = now;
-
-    /* Pending periods may be drained in one RUN tick: never count them
-       as separate fault or recovery confirmations. */
-    if (!mon->evaluated ||
-        (UINT32)(now - mon->last_eval_tick) >= AFE_MONITOR_MIN_SAMPLE_TICKS)
-    {
-        /* Do not consume a failure during same-tick backlog draining. */
-        comm_failed = AFE_TakeCommFailure();
-        comm_ok = (UINT8)(comm_ok && !comm_failed);
-        mon->evaluated = 1U;
-        mon->last_eval_tick = now;
-        AFE_UpdateFault(&mon->comm, comm_ok, now);
-        AFE_UpdateFault(&mon->sample, data_ok, now);
-        /* Only transaction failures own the externally visible comm error.
-           Invalid CELL/NTC data and PF still close outputs independently. */
-        SystemError_SetActive(ERROR_AFE1, mon->comm.fault);
-        if (mon->comm.fault || mon->sample.fault)
-            close_ctlc();
-    }
-    SystemRuntime_SetAfeStatus(0U, (UINT8)(comm_ok && !mon->comm.fault &&
-        mon->comm.ok_count >= AFE_MONITOR_RECOVER_LIMIT));
-    if ((mon->comm.fault &&
-         (UINT32)(now - mon->comm.fault_tick) >= AFE_MONITOR_DEEP_TICKS) ||
-        (mon->sample.fault &&
-         (UINT32)(now - mon->sample.fault_tick) >= AFE_MONITOR_DEEP_TICKS))
-        LowPower_Request(DEEP_MODE);
-}
-
 void AFE_RequestParameterApply(void)
 {
-    s_data.mon.config_attempts = 0U;
-    s_data.mon.config_attempted = 0U;
+    s_config_attempts = 0U;
+    s_config_attempted = 0U;
     AFE_PARAM_WRITE_Flag = 1;
     close_ctlc();
-    AFE_MonitorInvalidate();
+    AFE_PauseRunSampling();
+    AfeCell_InvalidatePairHistory();
     (void)Fault_ApplyMosPermits(0U, 0U);
 }
 
@@ -726,32 +664,31 @@ UINT16 AFE_GetParameterApplyStatus(void)
     if (SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) return 0U;
     if (!AFE_PARAM_WRITE_Flag)
         return SystemError_IsActive(ERROR_STATUS_EEPROM_COM) ? 3U : 2U;
-    return s_data.mon.config_attempts >= AFE_CONFIG_MAX_ATTEMPTS ? 3U : 1U;
+    return s_config_attempts >= AFE_CONFIG_MAX_ATTEMPTS ? 3U : 1U;
 }
 
 void AFE_ApplyPendingConfiguration(void)
 {
-    AFE_MONITOR_RUNTIME *mon = &s_data.mon;
     UINT32 now = SysTime_Get10msTickCount();
 
     if (!AFE_PARAM_WRITE_Flag)
     {
-        mon->config_attempts = 0U;
-        mon->config_attempted = 0U;
+        s_config_attempts = 0U;
+        s_config_attempted = 0U;
         return;
     }
-    if (mon->config_attempts >= AFE_CONFIG_MAX_ATTEMPTS)
+    if (s_config_attempts >= AFE_CONFIG_MAX_ATTEMPTS)
         return;
-    if (mon->config_attempted &&
-        (UINT32)(now - mon->config_attempt_tick) < AFE_CONFIG_RETRY_TICKS)
+    if (s_config_attempted &&
+        (UINT32)(now - s_config_attempt_tick) < AFE_CONFIG_RETRY_TICKS)
         return;
 
-    mon->config_attempted = 1U;
-    mon->config_attempt_tick = now;
-    ++mon->config_attempts;
+    s_config_attempted = 1U;
+    s_config_attempt_tick = now;
+    ++s_config_attempts;
     close_ctlc();
     if (SH367309_UpdataAfeConfig())
-        AFE_MonitorInvalidate(); /* Require fresh frames after any configuration. */
+        AFE_PauseRunSampling(); /* Require fresh frames after any configuration. */
 }
 
 void open_ctlc(void)
@@ -765,67 +702,65 @@ void close_ctlc(void)
 
 void App_AFEGet(void)
 {
-    UINT8 data_ok, status_ok, mos_ok, sample_result, comm_ok;
-    if (SysTime_Take200msTaskPeriod() == 0U)
+    UINT32 elapsed = SysTime_Take200msTaskPeriod();
+    UINT32 now;
+    UINT8 sample_result, status_ok, comm_ok, data_ok, was_usable, mos_ok;
+
+    if (!elapsed)
         return;
 
+    was_usable = AFE_RunSampleOk();
     MCUO_DEBUG_LED1 = !MCUO_DEBUG_LED1;
     sample_result = UpdateVoltageFromBqMaximo();
-    data_ok = (UINT8)(sample_result == 0U);
-    /* An I2C/NTC outage invalidates the comparison baseline. A malformed
-     * cell frame keeps the last good frame to reject repeated broken-wire
-     * values instead of accepting their second occurrence. */
-    if (sample_result == 1U || sample_result == 2U)
-        AfeCell_InvalidatePairHistory();
     status_ok = App_SH367309();
-    /* PF can freeze VADC/CADC. Readable values may be displayed, but this
-     * cycle's status must also qualify them for SOC and protective release. */
-    if (!status_ok || SH367309_Reg_Store.REG_BSTATUS1.bits.PF) {
-        data_ok = 0U;
-        AfeCell_InvalidatePairHistory(); /* PF may freeze the entire ADC frame. */
-        if (status_ok) close_ctlc();
-    }
-    /* Communication success permits publication, not protective release.
-       A bad CELL/NTC or PF must not freeze other readable measurements. */
-    if (sample_result != 1U)
+    comm_ok = (UINT8)!AFE_TakeCommFailure();
+    comm_ok = (UINT8)(comm_ok && status_ok && sample_result != AFE_SAMPLE_IO_ERROR);
+    /* PF may freeze both ADCs. Keep reporting the readable values. */
+    data_ok = (UINT8)(sample_result == AFE_SAMPLE_OK && status_ok &&
+        !SH367309_Reg_Store.REG_BSTATUS1.bits.PF &&
+        !SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR);
+    if (!status_ok || SH367309_Reg_Store.REG_BSTATUS1.bits.PF ||
+        sample_result == AFE_SAMPLE_IO_ERROR || sample_result == AFE_SAMPLE_NTC_ERROR)
+        AfeCell_InvalidatePairHistory();
+
+    now = SysTime_Get10msTickCount();
+    AFE_ConfirmFault(&s_afe_comm, comm_ok, now);
+    AFE_ConfirmFault(&s_afe_sample, data_ok, now);
+    SystemError_SetActive(ERROR_AFE1, s_afe_comm.fault);
+    SystemRuntime_SetAfeStatus(0U, (UINT8)(s_afe_comm.streak == AFE_CONFIRM_SAMPLES));
+    if (s_afe_comm.fault || s_afe_sample.fault ||
+        (status_ok && SH367309_Reg_Store.REG_BSTATUS1.bits.PF))
+        close_ctlc();
+    if ((s_afe_comm.fault && now - s_afe_comm.fault_tick >= AFE_FAULT_DEEP_TICKS) ||
+        (s_afe_sample.fault && now - s_afe_sample.fault_tick >= AFE_FAULT_DEEP_TICKS))
+        LowPower_Request(DEEP_MODE);
+
+    if (sample_result != AFE_SAMPLE_IO_ERROR)
     {
         DataLoad_Temperature();
         DataLoad_TemperatureMaxMinFind();
         DataLoad_Current();
     }
     Fault_UpdatePackTemperatureResult(sample_result);
-    /* Invalid CELL/NTC values are successful sampling-register reads.
-       The monitor also checks final MTP failures from MOS/config access. */
-    comm_ok = (UINT8)(sample_result != 1U && status_ok);
-    AFE_MonitorUpdate(data_ok, comm_ok);
-    /* Report zeros during confirmed comm failure are not measured zeros.
-       They must never qualify SOC, reverse permits or UV recovery. */
-    if (SystemError_IsActive(ERROR_STATUS_AFE1))
-        data_ok = 0U;
-    if (AFE_PARAM_WRITE_Flag)
-        data_ok = 0U;
-    Fault_UpdateCurrentProtection(data_ok);
-    /* Apply the newly confirmed/cleared comm fault in the same cycle.
-       Failed reads before confirmation retain the preceding report. */
-    if (sample_result != 1U || SystemError_IsActive(ERROR_STATUS_AFE1))
+    if (sample_result != AFE_SAMPLE_IO_ERROR || s_afe_comm.fault)
     {
         DataLoad_CellVolt();
         DataLoad_CellVoltMaxMinFind();
     }
+
+    data_ok = AFE_RunSampleOk();
+    if (data_ok)
+        Fault_UpdateCurrentProtection(was_usable && elapsed <= AFE_RECOVERY_MAX_STEP_TICKS ? elapsed : 0U);
     App_SOC(data_ok, status_ok);
     if (status_ok)
-        SleepDeal_UpdateOverdischarge(g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp,
-            data_ok);
+        SleepDeal_UpdateOverdischarge(g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp, data_ok);
     else
         (void)SleepDeal_NormalIdleExpired(1U);
 
-    /* Normal permits are applied once. CTL releases only after a verified
-       healthy cycle, successful register readback and no pending profile. */
     mos_ok = Fault_ApplyMosPermits(1U, 1U);
-    if (data_ok && status_ok)
+    if (data_ok)
         Sci_CustomerUpdateCounters();
-    if (mos_ok && AFE_IsHealthy() && data_ok && status_ok &&
-        !SH367309_Reg_Store.REG_BSTATUS1.bits.PF && Fault_CanOpenCtl())
+    if (mos_ok && AFE_RunReady() && Fault_CanOpenCtl())
         open_ctlc();
     AFE_ApplyPendingConfiguration();
 }

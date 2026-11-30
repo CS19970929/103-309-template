@@ -23,7 +23,7 @@ static UINT32 s_host_vbat_mV;
 static UINT32 s_host_afe_current_sample_seq;
 static INT32 s_host_current_ma;
 INT32 AfeCurrent_GetCurrent_mA(void) { return s_host_current_ma; }
-UINT8 Fault_IsCurrentSampleFresh(void) { return 1U; }
+UINT8 AFE_RunSampleOk(void) { return 1U; }
 UINT32 SysTime_Get10msTickCount(void) { return s_host_afe_current_sample_seq * 20U; }
 
 static STORAGE_FLASH_SOC_DATA s_flash_soc;

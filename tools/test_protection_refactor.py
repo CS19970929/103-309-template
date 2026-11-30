@@ -144,6 +144,11 @@ int main(void) {
 '''
 
 FAULT_STUBS = r'''
+static UINT8 afe_sample_ok=1U;
+static UINT32 dispatch_tick;
+static UINT8 AFE_RunSampleOk(void) { return afe_sample_ok; }
+static UINT32 SysTime_Get200msTaskAge(void) { return tick - dispatch_tick; }
+enum { AFE_SAMPLE_OK, AFE_SAMPLE_IO_ERROR, AFE_SAMPLE_NTC_ERROR, AFE_SAMPLE_CELL_ERROR };
 static UINT8 AFE_HasDataFault(void) { return 0U; }
 static void SOC_PauseCalibration(void) {}
 static int forced_ctl_close;
@@ -177,7 +182,7 @@ static int MTPRead(int addr,int len,UINT8 *p) {
 static int MTPWrite(int addr,int len,UINT8 *p) {
     ++writes; if(fail_write) return 0; hardware_conf=*p; return 1;
 }
-UINT8 SH367309_SetMosPermits(UINT8 charge_on,UINT8 discharge_on);
+UINT8 SH367309_SetMosPermits(UINT8 charge_on,UINT8 discharge_on,UINT8 allow_enable);
 static UINT16 g_u16CalibCoefK[1]={1024};
 static int16_t g_i16CalibCoefB[1];
 #define MDL_TEMP_MOS1 0
@@ -243,7 +248,7 @@ static void reset_case(void) {
     PRT_E2ROMParas.u16TmosOTp_Rcv=1200;
     PRT_E2ROMParas.u16TmosOTp_Filter=100;
     s_charge_recovery_ticks=s_discharge_recovery_ticks=0;
-    s_host_mos_off=0; tick=0; forced_ctl_close=0;
+    s_host_mos_off=0; tick=dispatch_tick=0; afe_sample_ok=1U; forced_ctl_close=0;
     s_mos_sensor_fault=s_pack_sensor_fault=s_pack_sensor_ok_count=0U;
     memset(test_error_state,0,sizeof(test_error_state));
     Fault_PauseMeasurements();
@@ -257,20 +262,20 @@ int main(void) {
         assert(((hardware_conf>>4)&3)==(3U^n));
         if(n==1) g_stCellInfoReport.u16IDischg=9;
         else g_stCellInfoReport.u16Ichg=9;
-        Fault_UpdateCurrentProtection(1);
+        Fault_UpdateCurrentProtection(0U);
         assert(Fault_ApplyMosPermits(1,1) && ((hardware_conf>>4)&3)==(3U^n));
         if(n==1) g_stCellInfoReport.u16IDischg=10;
         else g_stCellInfoReport.u16Ichg=10;
-        Fault_UpdateCurrentProtection(1);
+        Fault_UpdateCurrentProtection(0U);
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0x30);
         assert(s_host_mos_off==n);
         g_stCellInfoReport.u16Ichg=g_stCellInfoReport.u16IDischg=0;
-        Fault_UpdateCurrentProtection(1);
+        Fault_UpdateCurrentProtection(0U);
         assert(Fault_ApplyMosPermits(1,1) && ((hardware_conf>>4)&3)==(3U^n));
         assert(s_host_mos_off==n);
         if(n==1) g_stCellInfoReport.u16IDischg=10;
         else g_stCellInfoReport.u16Ichg=10;
-        Fault_UpdateCurrentProtection(1);
+        Fault_UpdateCurrentProtection(0U);
         AFE_PARAM_WRITE_Flag=1;
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0U);
         AFE_PARAM_WRITE_Flag=0; fail_write=1;
@@ -279,17 +284,14 @@ int main(void) {
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0x30);
         tick+=51; /* Stale current cannot hold the temporary release. */
         assert(Fault_ApplyMosPermits(1,1) && ((hardware_conf>>4)&3)==(3U^n));
-        tick=UINT32_MAX-10; Fault_PauseMeasurements(); Fault_UpdateCurrentProtection(1);
+        tick=dispatch_tick=UINT32_MAX-10U;
         tick+=20;
-        assert(Fault_IsCurrentSampleFresh());
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0x30);
-        Fault_UpdateCurrentProtection(0);
-        assert(!Fault_IsCurrentSampleFresh());
+        afe_sample_ok=0U;
         assert(Fault_ApplyMosPermits(1,1) && ((hardware_conf>>4)&3)==(3U^n));
-        Fault_UpdateCurrentProtection(1);
+        afe_sample_ok=1U; dispatch_tick=tick;
         assert(Fault_ApplyMosPermits(1,1) && (hardware_conf&0x30)==0x30);
-        Fault_PauseMeasurements();
-        assert(!Fault_IsCurrentSampleFresh());
+        afe_sample_ok=0U; Fault_PauseMeasurements();
         assert(Fault_ApplyMosPermits(1,1) && ((hardware_conf>>4)&3)==(3U^n));
         assert(s_host_mos_off==n);
     }
@@ -314,13 +316,14 @@ int main(void) {
         reverse_charge=(n>>12)&1; reverse_discharge=(n>>13)&1;
         g_stCellInfoReport.u16Ichg=(UINT16)(reverse_charge*10);
         g_stCellInfoReport.u16IDischg=(UINT16)(reverse_discharge*10);
-        Fault_UpdateCurrentProtection((n>>14)&1);
+        afe_sample_ok=(UINT8)((n>>14)&1);
         if(!(n&0x4000)) reverse_charge=reverse_discharge=0;
         assert(Fault_SetHostMosOff((UINT8)host));
         for(requested=0;requested<4;++requested) {
             unsigned common=heat || host==3 || requested==0;
             charge_fault=((n&15)!=0)||((n>>9)&1)||(host&1)||!(requested&1);
             discharge_fault=((n&0x1f0)!=0)||((n>>10)&1)||(host&2)||!(requested&2);
+            hardware_conf=0x38U; /* Independent starting state for each request. */
             assert(Fault_ApplyMosPermits((UINT8)(requested&1),(UINT8)((requested>>1)&1)));
             assert(((hardware_conf>>4)&1)==!(common || (charge_fault && !reverse_discharge)));
             assert(((hardware_conf>>5)&1)==!(common || (discharge_fault && !reverse_charge)));
@@ -340,34 +343,36 @@ int main(void) {
     reset_case(); fail_write=1; assert(!Fault_SetHostMosOff(3) && s_host_mos_off==3);
     fail_write=0; assert(Fault_ApplyMosPermits(1,1) && !(hardware_conf&0x30));
     assert(!Fault_SetHostMosOff(4) && s_host_mos_off==3);
+    reset_case(); afe_sample_ok=0U; hardware_conf=0x08U;
+    assert(Fault_ApplyMosPermits(1U,1U) && hardware_conf==0x08U && !writes);
     reset_case(); g_stCellInfoReport.u16Ichg=120;
-    for(i=0;i<5;++i) { tick+=20; Fault_UpdateCurrentProtection(1); }
+    for(i=0;i<5;++i) { tick+=20; Fault_UpdateCurrentProtection(20U); }
     assert(FaultPoint_Third2==1 && Fault_record_Third2[0]==IchgOcp_Second);
     /* Hardware output may be off while CONF still grants permission. */
     assert(Fault_ApplyMosPermits(1,1) && !(hardware_conf&0x10) && writes==1);
     g_stCellInfoReport.u16Ichg=0;
-    for(i=0;i<1000;++i) Fault_UpdateCurrentProtection(1); /* queued tasks, same tick */
+    for(i=0;i<1000;++i) Fault_UpdateCurrentProtection(0U); /* No elapsed time may advance recovery. */
     assert(g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp);
-    for(i=0;i<149;++i) { tick+=20; Fault_UpdateCurrentProtection(1); }
+    for(i=0;i<149;++i) { tick+=20; Fault_UpdateCurrentProtection(20U); }
     assert(g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp);
-    tick+=20; Fault_UpdateCurrentProtection(1);
+    tick+=20; Fault_UpdateCurrentProtection(20U);
     assert(!g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp);
-    reset_case(); g_stCellInfoReport.u16IDischg=150; Fault_UpdateCurrentProtection(1);
+    reset_case(); g_stCellInfoReport.u16IDischg=150; Fault_UpdateCurrentProtection(0U);
     g_stCellInfoReport.u16IDischg=0;
-    tick=100000; Fault_UpdateCurrentProtection(0); Fault_UpdateCurrentProtection(1);
+    tick=100000; Fault_UpdateCurrentProtection(0U);
     assert(s_discharge_recovery_ticks==0);
-    tick=UINT32_MAX-10; Fault_PauseMeasurements(); Fault_UpdateCurrentProtection(1);
-    tick+=20; Fault_UpdateCurrentProtection(1); assert(s_discharge_recovery_ticks==20);
+    tick=UINT32_MAX-10; Fault_PauseMeasurements(); Fault_UpdateCurrentProtection(0U);
+    tick+=20; Fault_UpdateCurrentProtection(20U); assert(s_discharge_recovery_ticks==20);
     Fault_PauseMeasurements(); assert(g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp);
-    reset_case(); fail_read=1; assert(!SH367309_SetMosPermits(0,0) && writes==0);
-    reset_case(); fail_write=1; assert(!SH367309_SetMosPermits(0,0));
+    reset_case(); fail_read=1; assert(!SH367309_SetMosPermits(0,0,0) && writes==0);
+    reset_case(); fail_write=1; assert(!SH367309_SetMosPermits(0,0,0));
     assert(SH367309_Reg_Store.REG_MTP_CONF.all==0);
-    reset_case(); fail_read=2; assert(!SH367309_SetMosPermits(0,0));
-    reset_case(); bad_verify=1; assert(!SH367309_SetMosPermits(0,0));
-    bad_verify=0; assert(SH367309_SetMosPermits(0,0));
+    reset_case(); fail_read=2; assert(!SH367309_SetMosPermits(0,0,0));
+    reset_case(); bad_verify=1; assert(!SH367309_SetMosPermits(0,0,0));
+    bad_verify=0; assert(SH367309_SetMosPermits(0,0,0));
     reset_case(); hardware_conf=0x08; AFE_PARAM_WRITE_Flag=1;
-    assert(!SH367309_SetMosPermits(1,1) && hardware_conf==0x08);
-    AFE_PARAM_WRITE_Flag=0; assert(SH367309_SetMosPermits(1,1) && hardware_conf==0x38);
+    assert(SH367309_SetMosPermits(1,1,1) && hardware_conf==0x08);
+    AFE_PARAM_WRITE_Flag=0; assert(SH367309_SetMosPermits(1,1,1) && hardware_conf==0x38);
     reset_case(); hardware_conf=0x08; SH367309_Reg_Store.REG_MTP_CONF.all=0x38;
     assert(AFE_Sleep() && hardware_conf==0x0a); /* Preserve the live MOS permits. */
     reset_case();
@@ -384,6 +389,7 @@ int main(void) {
     assert(g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp);
     for(i=0;i<10;++i) { tick+=10; Fault_UpdateMosTemperature(1,1200); }
     assert(g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp);
+    dispatch_tick=tick; /* RUN also completed an AFE cycle during thermal recovery. */
     tick+=10; Fault_UpdateMosTemperature(1,1200);
     assert(!g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp && (hardware_conf&0x30)==0x30);
     /* Interrupted or old samples must start a fresh confirmation interval. */
@@ -432,14 +438,14 @@ int main(void) {
     assert(!Fault_CanOpenCtl());
     reset_case();
     g_stCellInfoReport.u16Ichg=20U;
-    Fault_UpdateCurrentProtection(1U);
+    Fault_UpdateCurrentProtection(0U);
     SystemError_SetActive(ERROR_EEPROM_STORE,1U);
     assert(!Fault_CanOpenCtl());
     assert(Fault_ApplyMosPermits(1U,1U) && !(hardware_conf&0x30) && forced_ctl_close);
     forced_ctl_close=0; hardware_conf|=0x30; fail_write=1;
     assert(!Fault_ApplyMosPermits(1U,1U) && forced_ctl_close && test_error_state[ERROR_RESERVED_21]);
     test_parameter_transaction();
-    puts("PASS protection: 524288 permit combinations, host reverse flow/zero/freshness/STOP, independent latches, CONF retry");
+    puts("PASS protection: 524288 permit combinations, host reverse current, dispatch age and STOP, independent latches, CONF retry");
     puts("PASS MOS: trigger/recovery hysteresis, invalid/old samples, STOP, wrap, parameter fallback, real NTC path");
     return 0;
 }
@@ -612,6 +618,11 @@ RTC_STUBS = r'''
 #define USART2 2
 static int adc_on, adc_starts, order, afe_temperatures;
 static UINT8 rtc_sample_result;
+enum { AFE_SAMPLE_OK, AFE_SAMPLE_IO_ERROR, AFE_SAMPLE_NTC_ERROR, AFE_SAMPLE_CELL_ERROR };
+static struct {
+    struct { struct { UINT8 PF; } bits; } REG_BSTATUS1;
+    struct { struct { UINT8 EEPR_WR; } bits; } REG_BSTATUS3;
+} SH367309_Reg_Store;
 static struct { int wakeup_rtc; } sys_time;
 static void InitDelay(void) { assert(order==0); order=1; }
 static void InitIO_rtc(void) { assert(order==1); order=2; }
@@ -641,6 +652,12 @@ int main(void) {
     assert(!RtcSleep_AfePortUpdateRtcData() && afe_temperatures==102);
     rtc_sample_result=1U;
     assert(!RtcSleep_AfePortUpdateRtcData() && afe_temperatures==102);
+    rtc_sample_result=AFE_SAMPLE_OK;
+    SH367309_Reg_Store.REG_BSTATUS1.bits.PF=1U;
+    assert(!RtcSleep_AfePortUpdateRtcData());
+    SH367309_Reg_Store.REG_BSTATUS1.bits.PF=0U;
+    SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR=1U;
+    assert(!RtcSleep_AfePortUpdateRtcData());
     tick=100000;
     InitRunAfterStopWakeup();
     assert(adc_on && adc_starts==1 && order==6);

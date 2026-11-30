@@ -16,7 +16,7 @@ struct { UINT16 u16VCellMin,u16VCellMax,u16VCell[32];
     UINT16 u16Soc,u16Soh,u16CapacityNow,u16CapacityFull,u16CapacityFactory,u16Cycle_times;
 } SocElement; } g_stCellInfoReport;
 static STORAGE_FLASH_SOC_DATA stored;
-static UINT8 stored_valid,write_failure,current_fresh=1U;
+static UINT8 stored_valid,write_failure,sample_ok=1U;
 static unsigned transient_save_failures, sleep_save_errors, sleep_watchdog_feeds;
 #define ERROR_EEPROM_STORE 1
 #define Feed_IWatchDog (++sleep_watchdog_feeds)
@@ -41,7 +41,7 @@ UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data) {
     stored=*data; stored_valid=1U; return 1U;
 }
 INT32 AfeCurrent_GetCurrent_mA(void) { return host_current_ma; }
-UINT8 Fault_IsCurrentSampleFresh(void) { return current_fresh; }
+UINT8 AFE_RunSampleOk(void) { return sample_ok; }
 
 #define AFE_TYPE 1
 #define sh36xx 1
@@ -73,7 +73,7 @@ static void reset_case(UINT16 capacity_a10,UINT8 soc) {
     OtherElement.u16Soc_V_100=3550U; OtherElement.u16Soc_V_0=3050U;
     AFE_Parameters_RS485_Struction.u16VcellUvp.curValue=3000U;
     transient_save_failures=sleep_save_errors=sleep_watchdog_feeds=0;
-    stored_valid=1U;write_failure=parameter_failure=0U;current_fresh=1U;host_current_ma=0;save_attempts=0U;host_tick=0;
+    stored_valid=1U;write_failure=parameter_failure=0U;sample_ok=1U;host_current_ma=0;save_attempts=0U;host_tick=0;
     stored.basis_as10=(UINT32)capacity_a10*3600U;stored.remaining_as10=(UINT32)((uint64_t)stored.basis_as10*soc/100U);
     stored.cycles_x100=300U;
     SeriesNum=7U;OtherElement.u16Sys_SeriesNum=7U;AFE_PARAM_WRITE_Flag=0U;
@@ -90,7 +90,7 @@ static void run_seconds(UINT32 seconds,INT32 measured_ma,UINT16 voltage_mv) {
     UINT32 ticks=seconds*5U;
     host_current_ma=measured_ma;
     set_voltages(voltage_mv,voltage_mv);
-    while(ticks-- != 0U) { host_tick+=20U; App_SOC(1U,1U); }
+    while(ticks-- != 0U) { host_tick+=20U; App_SOC(sample_ok,1U); }
 }
 static UINT32 expected_capacity(UINT16 capacity_a10,UINT8 start,INT32 ma,UINT32 seconds) {
     int64_t full=(int64_t)capacity_a10*3600;
@@ -169,9 +169,9 @@ static void test_no_self_consumption_and_invalid_samples(void) {
     reset_case(245,80);cap_before=g_stCellInfoReport.SocElement.u16CapacityNow;
     run_seconds(72U*3600U,0,3300);
     assert(g_stCellInfoReport.SocElement.u16CapacityNow==cap_before);
-    current_fresh=0;run_seconds(3600,-6000,3000);
+    sample_ok=0;run_seconds(3600,-6000,3000);
     assert(g_stCellInfoReport.SocElement.u16CapacityNow==cap_before);
-    current_fresh=1;run_seconds(3600,-6000,3300);
+    sample_ok=1;run_seconds(3600,-6000,3300);
     expect_capacity(245,expected_capacity(245,80,-6000,3600));
     puts("PASS no self consumption:72h zero current; invalid reads pause and recovery resumes");
 }
@@ -309,11 +309,11 @@ static void test_random_profile(void) {
         UINT32 expected;int64_t error;
         random=random*1664525U+1013904223U;
         host_current_ma=(INT32)(random%120001U)-60000;
-        current_fresh=(UINT8)(n%17U!=0U);
+        sample_ok=(UINT8)(n%17U!=0U);
         g_stCellInfoReport.u16VCellMin=(UINT16)(2000U+random%2500U);
-        if(current_fresh) reference+=(int64_t)host_current_ma*200;
+        if(sample_ok) reference+=(int64_t)host_current_ma*200;
         if(reference<0) reference=0;if(reference>full) reference=full;
-        host_tick+=20U;App_SOC(1U,1U);
+        host_tick+=20U;App_SOC(sample_ok,1U);
         if(n%997U==0U) {
             assert(SOC_SaveSnapshot());expected=(UINT32)(reference/100000);
             error=(int64_t)stored.remaining_as10-expected;assert(error>=-1 && error<=1);

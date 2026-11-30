@@ -63,9 +63,10 @@ static UINT8 SystemError_IsActive(int code) {
     return 0U;
 }
 static void StorageFlash_ReportSocFailure(void) { ++storage_errors; }
+static UINT8 AFE_RunReady(void) { return (UINT8)(fake_afe_healthy && fake_afe_fresh); }
 static UINT8 AFE_IsHealthy(void) { return (UINT8)fake_afe_healthy; }
-static UINT8 AFE_IsDataFresh(void) { return (UINT8)fake_afe_fresh; }
-static void AFE_MonitorResumeAfterStop(void) { ++afe_resume_calls; }
+static void AFE_PauseRunSampling(void) {}
+static void AFE_ResumeRunAfterStop(void) { ++afe_resume_calls; }
 static void close_ctlc(void);
 void SystemRuntime_PausePersistentFailureTimers(void);
 static UINT8 System_ERROR_UserCallback(int command) {

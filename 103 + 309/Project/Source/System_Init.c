@@ -4,15 +4,13 @@ volatile union SYS_TIME g_st_SysTimeFlag;
 static volatile union SYS_TIME s_st_SysTimePending;
 static volatile UINT32 s_u32Sys10msTickCount = 0U;
 
-static UINT8 s_u8Cnt200ms = 0;
+static UINT32 s_last_200ms_dispatch;
 static UINT8 s_u8Cnt1000ms = 0;
 
 static UINT8 fac_us = 0; // us延时倍乘数
 static UINT16 fac_ms = 0;
 
-#define SYS_TIME_200MS_PENDING_LIMIT ((UINT8)5U)
-
-static volatile UINT8 s_u8Sys200msPendingPeriods = 0U;
+#define SYS_TIME_200MS_TICKS 20U
 
 #define LOW_POWER_DEBUG_MASK (DBGMCU_CR_DBG_SLEEP |     \
 							  DBGMCU_CR_DBG_STOP |      \
@@ -73,9 +71,8 @@ static void SysTime_ResetCounters(void)
 	g_st_SysTimeFlag.all = 0U;
 	s_st_SysTimePending.all = 0U;
 	s_u32Sys10msTickCount = 0U;
-	s_u8Cnt200ms = 0U;
+	s_last_200ms_dispatch = 0U;
 	s_u8Cnt1000ms = 0U;
-	s_u8Sys200msPendingPeriods = 0U;
 
 	if (primask == 0U)
 	{
@@ -200,44 +197,27 @@ UINT32 SysTime_GetMicroseconds(void)
     return ticks*10000U+counter*10U;
 }
 
-UINT8 SysTime_Take200msTaskPeriod(void)
+UINT32 SysTime_Take200msTaskPeriod(void)
 {
-	UINT8 has_period = 0U;
-	UINT32 primask = __get_PRIMASK();
+    UINT32 now = SysTime_Get10msTickCount();
+    UINT32 elapsed = now - s_last_200ms_dispatch;
 
-	__disable_irq();
-	if (s_u8Sys200msPendingPeriods != 0U)
-	{
-		s_u8Sys200msPendingPeriods--;
-		has_period = 1U;
-	}
-
-	if (primask == 0U)
-	{
-		__enable_irq();
-	}
-
-	return has_period;
+    if (elapsed < SYS_TIME_200MS_TICKS)
+        return 0U;
+    /* A late task runs once and starts a new period from this dispatch. */
+    s_last_200ms_dispatch = now;
+    return elapsed;
 }
 
-static void SysTime_Post200msTaskPeriod(void)
+UINT32 SysTime_Get200msTaskAge(void)
 {
-	if (s_u8Sys200msPendingPeriods < SYS_TIME_200MS_PENDING_LIMIT)
-	{
-		s_u8Sys200msPendingPeriods++;
-	}
+    return SysTime_Get10msTickCount() - s_last_200ms_dispatch;
 }
 
 static void SysTime_Post10msTick(void)
 {
 	s_u32Sys10msTickCount++;
 	s_st_SysTimePending.bits.b1Sys10msFlag = 1U;
-
-	if (++s_u8Cnt200ms >= 20U)
-	{
-		s_u8Cnt200ms = 0U;
-		SysTime_Post200msTaskPeriod();
-	}
 
 	if (++s_u8Cnt1000ms >= 100U)
 	{

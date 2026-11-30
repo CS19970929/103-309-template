@@ -77,7 +77,7 @@ extern struct stCell_Info g_stCellInfoReport;
 struct HOST_AFE_PARAMETERS {struct {UINT16 curValue;} u16VcellUvp;};
 extern struct HOST_AFE_PARAMETERS AFE_Parameters_RS485_Struction;
 INT32 AfeCurrent_GetCurrent_mA(void);
-UINT8 Fault_IsCurrentSampleFresh(void);
+UINT8 AFE_RunSampleOk(void);
 UINT32 SysTime_Get10msTickCount(void);
 enum {NORMAL_MODE,HICCUP_MODE,DEEP_MODE,NO_SLEEP};
 struct HOST_LOW_POWER_STATUS {UINT8 mode;};
