@@ -16,7 +16,6 @@
 #include "RTC.h"
 #include "PubFunc.h"
 #include "I2C_AFE1.h"
-#include "SleepDeal.h"
 #include "ProductionID.h"
 #include "SH367309_Func.h"
 #include "SH367309_DataDeal.h"
@@ -25,7 +24,7 @@
 #include "MosStartup.h"
 
 #include "conf.h"
-#include "rtc_sleep.h"
+#include "Power.h"
 
 
 #define UPDNLMT16(Var,Max,Min)	{(Var)=((Var)>=(Max))?(Max):(Var);(Var)=((Var)<=(Min))?(Min):(Var);}

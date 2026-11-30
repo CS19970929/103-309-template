@@ -72,13 +72,13 @@ void LogRecord_AddElapsedSeconds(UINT32 seconds)
 
 void LogRecord_Save(void)
 {
-    (void)StorageFlash_SaveLogData(&s_log_record.ring);
+    if (!StorageFlash_SaveLogData(&s_log_record.ring))
+        (void)StorageFlash_SaveLogData(&s_log_record.ring);
 }
 
-void LogRecord_RecordSleep(void)
+void LogRecord_AppendSleep(void)
 {
     LogRecord_Append(BMS_SLEEP);
-    LogRecord_Save();
 }
 
 static UINT8 LogRecord_Clear(void)

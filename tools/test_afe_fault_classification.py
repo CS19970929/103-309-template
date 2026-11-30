@@ -35,15 +35,13 @@ static UINT8 TwiWrite(UINT8 id, UINT8 addr, UINT8 len, UINT8 *p) {
 '''
 
 APP_STUBS = r'''
-#define DEEP_MODE 2U
-static UINT8 ctl, afe_status, sleep_mode, input_sample;
+static UINT8 ctl, afe_status, input_sample;
 static UINT8 MCUO_DEBUG_LED1, soc_data_ok, published_comm_fault;
 static unsigned published, config_calls, config_fails, counter_calls, calibration_calls;
 static void open_ctlc(void) { ctl=1U; }
 static void SystemRuntime_SetAfeStatus(UINT8 index, UINT8 ok) {
     assert(index==0U); afe_status=ok;
 }
-static void LowPower_Request(UINT8 mode) { sleep_mode=mode; }
 static void AfeCell_InvalidatePairHistory(void) {}
 static UINT8 UpdateVoltageFromBqMaximo(void) {
     UINT8 ignored;
@@ -62,11 +60,8 @@ static void DataLoad_Temperature(void) {}
 static void DataLoad_TemperatureMaxMinFind(void) {}
 static void DataLoad_Current(void) {}
 static void App_SOC(UINT8 data_ok) { soc_data_ok=data_ok; }
-static void SleepDeal_UpdateOverdischarge(UINT8 uv, UINT8 data_ok) {
-    (void)uv; (void)data_ok;
-}
-static UINT8 SleepDeal_NormalIdleExpired(UINT8 blocked) {
-    assert(blocked); return 0U;
+static void Power_ObserveUv(UINT8 status_valid, UINT8 data_ok) {
+    assert(!data_ok || status_valid);
 }
 static void Sci_CustomerUpdateCounters(void) { ++counter_calls; }
 static UINT8 SH367309_ApplyConfig(void) { ++config_calls; return (UINT8)!config_fails; }
@@ -82,7 +77,7 @@ static void reset_monitor(void) {
     memset(test_error_state,0,sizeof(test_error_state));
     s_host_mos_off=0U; s_afe_comm_failed=0U;
     read_failures=write_failures=status_fail=fail_write=bad_verify=0;
-    reads=writes=forced_ctl_close=0; input_sample=ctl=afe_status=sleep_mode=0U;
+    reads=writes=forced_ctl_close=0; input_sample=ctl=afe_status=0U;
     published=config_calls=config_fails=counter_calls=calibration_calls=0U;
     tick=s_last_200ms_dispatch=s_config_attempt_tick=0U;
     s_config_attempts=AFE_CONFIG_VERIFIED;
@@ -95,7 +90,7 @@ static void cycles(unsigned n) {
     while(n--) { tick+=20U; App_AFEGet(); }
 }
 int main(void) {
-    unsigned i; UINT32 since; UINT8 value=0U;
+    unsigned i; UINT8 value=0U;
     /* The exact board failure: disconnected CELL at boot, healthy I2C. */
     reset_monitor(); input_sample=3U; cycles(3U);
     assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && afe_status);
@@ -168,33 +163,15 @@ int main(void) {
     assert(!SystemError_IsActive(ERROR_STATUS_AFE1));
     assert(test_error_state[ERROR_RESERVED_21] && !ctl);
 
-    /* Long disconnection still sleeps; no false comm error or timer restart. */
-    reset_monitor(); input_sample=3U; cycles(3U);
-    since=s_afe_sample.fault_tick;
-    tick=since+29980U; App_AFEGet(); assert(!sleep_mode);
-    tick=since+30000U; App_AFEGet();
-    assert(sleep_mode==DEEP_MODE && !SystemError_IsActive(ERROR_STATUS_AFE1));
-    reset_monitor(); status_fail=1; cycles(3U); since=s_afe_comm.fault_tick;
-    tick=since+30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
-
-    /* Independent clocks: a new comm fault must not restart the sampling timer. */
-    reset_monitor(); input_sample=3U; cycles(3U); since=s_afe_sample.fault_tick;
-    tick+=1000U; status_fail=1; cycles(3U);
-    assert(s_afe_comm.fault_tick!=since && s_afe_sample.fault_tick==since);
-    status_fail=0; cycles(3U); assert(!s_afe_comm.fault);
-    tick=since+30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
-
-    /* STOP retains faults but neither offline time nor queued periods count. */
+    /* RTC pause discards measurements but retains the independently latched fault. */
     reset_monitor(); input_sample=3U; cycles(3U); tick=s_last_200ms_dispatch=0U;
-    AFE_ResumeRunAfterStop();
-    assert(AFE_HasDataFault() && s_afe_sample.fault_tick==0U);
+    AFE_PauseRunSampling();
+    assert(AFE_HasDataFault() && !AFE_RunSampleOk() && !AFE_RunReady());
     cycles(3U); assert(!SystemError_IsActive(ERROR_STATUS_AFE1) && AFE_HasDataFault());
-    tick=30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
     reset_monitor(); status_fail=1; cycles(3U); tick=s_last_200ms_dispatch=0U;
-    AFE_ResumeRunAfterStop();
-    assert(s_afe_comm.fault && s_afe_comm.fault_tick==0U);
+    AFE_PauseRunSampling();
+    assert(s_afe_comm.fault && !AFE_RunSampleOk() && !AFE_RunReady());
     cycles(3U); assert(SystemError_IsActive(ERROR_STATUS_AFE1));
-    tick=30000U; App_AFEGet(); assert(sleep_mode==DEEP_MODE);
     reset_monitor(); input_sample=3U; tick=1000U;
     for(i=0;i<100U;i++) App_AFEGet(); /* Only one dispatch after a long stall. */
     tick+=19U; App_AFEGet(); assert(published==1U);
@@ -210,8 +187,7 @@ int main(void) {
     cycles(1U); assert(!s_afe_comm_failed && s_afe_comm.streak==-1);
     cycles(1U); assert(s_afe_comm.streak==1);
     reset_monitor(); tick=s_last_200ms_dispatch=UINT32_MAX-40U; input_sample=3U; cycles(3U);
-    assert(AFE_HasDataFault()); tick=s_afe_sample.fault_tick+30000U;
-    App_AFEGet(); assert(sleep_mode==DEEP_MODE);
+    assert(AFE_HasDataFault() && !SystemError_IsActive(ERROR_STATUS_AFE1));
 
     reset_monitor(); AFE_RequestParameterApply(); cycles(1U);
     assert(config_calls==1U && calibration_calls==1U && !ctl);
@@ -233,7 +209,7 @@ int main(void) {
     reset_monitor(); AFE_RequestParameterApply(); config_fails=1U; cycles(100U);
     assert(AFE_GetParameterApplyStatus()==3U && config_calls==3U && !ctl && !calibration_calls);
     puts("PASS AFE classification: boot/wake open wire, I2C/CRC retries, NTC/PF,");
-    puts("     MOS/host/reverse arbitration, recovery, independent 5-minute sleep, STOP/wrap");
+    puts("     MOS/host/reverse arbitration, recovery, RTC pause, no replay and tick wrap");
     return 0;
 }
 '''
@@ -275,7 +251,7 @@ def main():
     types = types.replace("static AFE_CURRENT_RUNTIME s_current;\n", "")
     types = "typedef int8_t INT8;\n" + types
     monitor = "".join(function(data, sig) for sig in (
-        "void AFE_PauseRunSampling(", "void AFE_ResumeRunAfterStop(",
+        "void AFE_PauseRunSampling(",
         "UINT8 AFE_RunSampleOk(", "UINT8 AFE_RunReady(", "UINT8 AFE_HasDataFault(",
         "static void AFE_ConfirmFault(",
         "UINT8 AFE_ParametersApplied(", "void AFE_RequestParameterApply(",

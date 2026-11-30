@@ -199,7 +199,7 @@ UINT8 AFE_RunSampleOk(void);
 /* Confirmed unusable measurements; independent of the comm error field. */
 UINT8 AFE_HasDataFault(void);
 void AFE_PauseRunSampling(void);
-void AFE_ResumeRunAfterStop(void);
+UINT8 AFE_RtcNeedsRun(UINT8 check_current);
 UINT8 AFE_ParametersApplied(void);
 void AFE_RequestParameterApply(void);
 void AFE_ApplyPendingConfiguration(void);

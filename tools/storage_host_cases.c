@@ -170,7 +170,8 @@ static void test_log(void)
     s_log_record.uptime_s+=PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC;
     LogRecord_RecordState(1U, CHG_OTP); assert(s_log_record.ring.next==2U);
 #endif
-    LogRecord_RecordSleep();
+    LogRecord_AppendSleep();
+    LogRecord_Save();
     reload_log(); Sci_ACK_0x03_ReadRegs_EventRecord(actual);
     assert(actual[0]==BMS_SLEEP && actual[2]==CHG_OTP && actual[1]==171U);
     puts("PASS log: 402 RAM events, 100 newest-first, throttle, sleep save, rotation/clear cuts, CRC fallback");

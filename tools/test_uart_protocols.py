@@ -50,7 +50,7 @@ static UINT8 FaultPoint_Third;
 PRODUCTION_ID_INFO ProductionInfor;
 void Sci_Deal_ReadRegs_0x03(struct RS485MSG *s);
 static int writes;
-static void SleepDeal_RecordExternalComm(void) {}
+static void Power_RecordActivity(void) {}
 static void Sci_Deal_WrReg_0x06(struct RS485MSG *s) { ++writes; }
 static void Sci_Deal_WrRegs_0x10(struct RS485MSG *s) { ++writes; }
 static void fill(UINT8 *p,UINT8 value) { memset(p,value,SCI_TX_BUF_LEN); }
@@ -164,8 +164,8 @@ static void Board_EnableIrq(const BoardIrqConfig *config) {
 combo=core[:cut]+fixtures+'\n'+core[cut:]
 combo=combo.replace(func(combo,'UINT8 StorageFlash_ReadBatteryNumber('),'')
 combo=combo.replace(func(combo,'UINT16 StorageFlash_GetDiagnostics('),'')
-combo=combo.replace('static void SleepDeal_RecordExternalComm(void) {}',
-                    'static void SleepDeal_RecordExternalComm(void) { ++comm_activity; }')
+combo=combo.replace('static void Power_RecordActivity(void) {}',
+                    'static void Power_RecordActivity(void) { ++comm_activity; }')
 for name in ('struct SOC_CAL_ELEMENT_UPPER {','struct MDLCHGFAULT_BITS',
              'union  MDLCHGFAULT_REG','struct stCell_Info {'):
     combo+=decl(hdr,name)
@@ -208,8 +208,7 @@ combo+='\n'.join(line for line in afe.splitlines() if line.startswith('#define A
 combo+=func(afe,'UINT8 AfeCell_DecodeMv(')
 start=data.index('const unsigned char SeriesSelect_AFE1')
 combo+=data[start:data.index('};',start)+2]+'\n'+func(data,'void DataLoad_CellVolt(')
-combo+=(src/'rtc_sleep.h').read_text(encoding='utf-8')+'\n'
-combo+='static void LowPower_Request(enum _SLEEP_MODE mode);\n'
+combo+='static unsigned stop_requests;\nstatic void Power_RequestStop(void) { ++stop_requests; }\n'
 
 # Use the real statistics storage as well as the real UART/protocol code.
 flash_stub=(ROOT/'tools/storage_host_cases.c').read_text(encoding='utf-8').split('/* STORAGE_HARDWARE_STUBS_END */')[0]
@@ -231,6 +230,7 @@ void Config_Apply(const CONFIG_DATA *config) {}
 void Config_CaptureParameters(CONFIG_DATA *config) {}
 void Config_PackAfe(CONFIG_DATA *config,const UINT16 *words) {}
 UINT8 SOC_SaveSnapshot(void) { return 1U; }
+void LogRecord_Save(void);
 void close_ctlc(void) {}
 UINT8 Fault_ApplyMosPermits(UINT8 charge, UINT8 discharge) { assert(!charge && !discharge); return 1U; }
 '''
@@ -308,11 +308,10 @@ cases=(ROOT/'tools/uart_protocol_cases.c').read_text(encoding='utf-8')
 # Forward declarations let the wake fixture reuse the transport test helpers.
 a=cases.index('int main(void)')
 wake=(ROOT/'tools/uart_wake_cases.h').read_text(encoding='utf-8')
-rtc=(src/'rtc_sleep.c').read_text(encoding='utf-8')
-wake=wake.replace('/* REAL_RTC_FUNCTIONS */',func(rtc,'static bool rtc_sleep_run_hiccup_cycle('))
 irq_source=(ROOT/'103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0/drivers/stm32f10x_it.c').read_text(encoding='utf-8')
 wake=wake.replace('/* REAL_WAKE_IRQS */',''.join(func(irq_source,'void '+name+'(') for name in ('EXTI3_IRQHandler','EXTI9_5_IRQHandler','EXTI15_10_IRQHandler')))
-combo+=(src/'rtc_sleep.h').read_text(encoding='utf-8')+'\n'+cases[:a]+wake+'\n'+cases[a:]
+combo+=(src/'Power.h').read_text(encoding='utf-8').replace('void Power_RecordActivity(void);','')
+combo=combo.replace('void Power_RequestStop(void);','')+'\n'+cases[:a]+wake+'\n'+cases[a:]
 combo=combo.replace('    puts("PASS both UARTs:', '    test_wake_paths();\n    puts("PASS both UARTs:')
 
 (out/'uart_combined.c').write_text(combo,encoding='utf-8')
@@ -340,8 +339,6 @@ subprocess.run([str(out/'uart_clock.exe')],cwd=out,check=True)
 
 # Compile the read-only product policy against the real write dispatchers too.
 readonly=combo[:combo.index('static const UINT8 data1_request')]
-readonly=readonly.replace('static void LowPower_Request(enum _SLEEP_MODE mode);',
-                          'static void LowPower_Request(enum _SLEEP_MODE mode) {}')
 readonly=readonly.replace('#define PROJECT_CFG_HOST_WRITE_ENABLE 1',
                           '#define PROJECT_CFG_HOST_WRITE_ENABLE 0')
 readonly=readonly.replace('void Sci_Deal_ReadRegs_0x03(struct RS485MSG *s);',

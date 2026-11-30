@@ -1,106 +1,81 @@
 #include "main.h"
-#include "Runtime.h"
 
-UINT8 SeriesNum = 7;
-enum RUNTIME_MODE {
-    RUNTIME_STARTUP,
-    RUNTIME_RUN,
-    RUNTIME_STORAGE_FAULT_AT_BOOT,
-    RUNTIME_STORAGE_FAULT_IN_RUN
-};
-static enum RUNTIME_MODE s_runtime_mode;
-
-static UINT8 Runtime_CanRun(void)
-{
-    if (s_runtime_mode==RUNTIME_RUN && SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) {
-        s_runtime_mode=RUNTIME_STORAGE_FAULT_IN_RUN;
-        (void)Fault_ApplyMosPermits(0U, 0U);
-    }
-    return (UINT8)(s_runtime_mode==RUNTIME_RUN);
-}
+UINT8 SeriesNum = 7U;
+static UINT8 s_core_initialized;
 
 void Runtime_Boot(void)
 {
-	UINT32 reset_cause=RCC->CSR;
-	UINT16 sleep_flag=BootFlag_Read();
-	UINT8 attempt, storage_ready=0U;
-    /* Read BKP evidence before handling the reset sleep request. */
+    UINT32 reset_cause = RCC->CSR;
+    UINT16 sleep_flag = BootFlag_Read();
+    UINT8 attempt, cell;
+
     SystemRuntime_CaptureFaultSnapshot();
-	RCC_ClearFlag();
-	InitDelay();
-	SleepDeal_HandleBootSleepStartup();
-	Init_RTC();
+    RCC_ClearFlag();
+    InitDelay();
+    Power_WaitForStopWake(sleep_flag);
+    jtag_disableAndConfIO();
+    InitNVIC();
+    InitIO();
+    Power_InitRtc();
 
-	jtag_disableAndConfIO();
-
-	InitNVIC();
-	InitIO();
-	/* Give temporary programming failures a bounded retry before exposing service. */
-	for (attempt=0U; attempt<3U; ++attempt) {
-		if (StorageFlash_InitParameters()) { storage_ready=1U; break; }
-		__delay_ms(20U);
-	}
-	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
-    StorageFlash_InitStatistics(reset_cause,sleep_flag);
+    s_core_initialized = 0U;
+    for (attempt = 0U; attempt < 3U; ++attempt)
+    {
+        if (StorageFlash_InitParameters())
+        {
+            s_core_initialized = 1U;
+            break;
+        }
+        __delay_ms(20U);
+    }
+    StorageFlash_InitStatistics(reset_cause, sleep_flag);
     LogRecord_Init();
-	if (storage_ready) InitAFE1();
+    InitSystemMonitorData_EEPROM();
+    if (s_core_initialized)
+    {
+        InitData_SOC();
+        InitAFE1();
+        InitADC();
+        SystemRuntime_MarkBootReady();
+        LogRecord_RequestStartup();
+    }
+    else
+    {
+        close_ctlc();
+        SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
+        for (cell = 0U; cell < sizeof(g_stCellInfoReport.u16VCell) /
+            sizeof(g_stCellInfoReport.u16VCell[0]); ++cell)
+            g_stCellInfoReport.u16VCell[cell] = 61001U;
+    }
 
-	if (storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE)) InitData_SOC();
-	storage_ready=(UINT8)(storage_ready && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
-	if (!storage_ready) {
-		UINT8 cell;
-		close_ctlc();
-		SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
-		for (cell=0U; cell<sizeof(g_stCellInfoReport.u16VCell)/sizeof(g_stCellInfoReport.u16VCell[0]); ++cell)
-			g_stCellInfoReport.u16VCell[cell]=61001U;
-	}
-
-	InitTimer();
-	InitUSART_CommonUpper();
-	if (storage_ready) InitADC();
-	__enable_irq();
-
-
-	InitSystemMonitorData_EEPROM();
-	if (storage_ready) SystemRuntime_MarkBootReady();
-	SystemRuntime_SetProjectVersion(1U);
-	InitProID();
-
-	ClearLowPowerDebug();
-	if (storage_ready) LogRecord_RequestStartup();
-	Init_IWDG();
-	s_runtime_mode=storage_ready ? RUNTIME_RUN : RUNTIME_STORAGE_FAULT_AT_BOOT;
+    InitTimer();
+    InitUSART_CommonUpper();
+    __enable_irq();
+    SystemRuntime_SetProjectVersion(1U);
+    InitProID();
+    ClearLowPowerDebug();
+    Init_IWDG();
 }
 
 void Runtime_RunOnce(void)
 {
-	SysTime_LatchTaskFlags();
+    if (Power_Mode() == BMS_RUN)
+    {
+        SysTime_LatchTaskFlags();
+        if (s_core_initialized && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE))
+        {
+            ADC_Task();
+            DataLoad_MosTemperature();
+            App_AFEGet();
+        }
+        else
+            close_ctlc();
 
-	if (Runtime_CanRun()) {
-		ADC_Task();
-		DataLoad_MosTemperature();
-		App_AFEGet();
-		App_LogRecord();
-	}
-	/* Preserve the RUN fault timeout. A failed boot has no initialized SOC to
-	 * save, so it stays in service instead of running the DEEP save path. */
-	if (s_runtime_mode!=RUNTIME_STORAGE_FAULT_AT_BOOT)
-		SystemRuntime_ObservePersistentFailures();
-	if (Runtime_CanRun() && g_stLowPowerRtcStatus.mode==DEEP_MODE) {
-		rtc_sleep();
-		return;
-	}
-	App_CommonUpper();
-
-	if (Runtime_CanRun()) rtc_sleep();
-
-	App_FlashUpdate();
-
-	(void)Runtime_CanRun();
-	if (s_runtime_mode==RUNTIME_STORAGE_FAULT_IN_RUN &&
-		g_stLowPowerRtcStatus.mode==DEEP_MODE && !Sci_IsAnyPortBusy())
-		rtc_sleep();
-
-	Feed_IWatchDog;
-
+        App_CommonUpper();
+        if (s_core_initialized)
+            App_LogRecord();
+        App_FlashUpdate();
+    }
+    Power_Run(s_core_initialized);
+    Feed_IWatchDog;
 }

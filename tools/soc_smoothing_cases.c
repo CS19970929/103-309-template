@@ -140,12 +140,10 @@ static void test_smooth_restore_and_sleep(void)
     SOC_NotifyOverdischarge();
     assert(s_soc.now_as10==0U && soc_percent()==0U);
     attempts=save_attempts;
-    g_stLowPowerRtcStatus.mode=DEEP_MODE;
-    assert(LowPowerSleep_SaveResetState());
+    assert(StorageFlash_SaveRuntime());
     assert(save_attempts==attempts+1 && stored.remaining_as10==0U);
     InitData_SOC();
     assert(s_soc.now_as10==0U);
-    g_stLowPowerRtcStatus.mode=NO_SLEEP;
     run_seconds(20,100,3300);
     assert(s_soc.now_as10==20U);
     puts("PASS confirmed UV: zero is immediate, saved before deep sleep and restored before charging");

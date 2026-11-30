@@ -18,9 +18,9 @@ struct { UINT16 u16VCellMin,u16VCellMax,u16VCell[32];
 static STORAGE_FLASH_SOC_DATA stored;
 static UINT8 stored_valid,write_failure,sample_ok=1U;
 static unsigned transient_save_failures, sleep_save_errors, sleep_watchdog_feeds;
-#define ERROR_EEPROM_STORE 1
+#define ERROR_STATUS_EEPROM_STORE 1
 #define Feed_IWatchDog (++sleep_watchdog_feeds)
-static void System_ERROR_UserCallback(int error) { assert(error==ERROR_EEPROM_STORE); ++sleep_save_errors; }
+static UINT8 SystemError_IsActive(int error) { assert(error==ERROR_STATUS_EEPROM_STORE); return 0U; }
 static INT32 host_current_ma;
 static unsigned save_attempts;
 static UINT32 host_tick;
@@ -60,10 +60,8 @@ static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
 static UINT8 AFE_PreflightSettings(UINT16 series,UINT16 shunt,UINT16 parallel) { (void)series; (void)shunt; (void)parallel; return 1U; }
 static void AFE_RequestParameterApply(void) { afe_config_pending=1U; }
 void StorageFlash_ReportSocFailure(void) { ++sleep_save_errors; }
-enum {NORMAL_MODE,HICCUP_MODE,DEEP_MODE,NO_SLEEP};
-static struct {UINT8 mode;} g_stLowPowerRtcStatus;
-static unsigned can_sleeps,statistics_flushes;
-static void Can_PrepareSleep(void) { ++can_sleeps; }
+static unsigned log_flushes,statistics_flushes;
+static void LogRecord_Save(void) { ++log_flushes; }
 void StorageFlash_FlushStatistics(void) { ++statistics_flushes; }
 /* PRODUCTION_SOURCE */
 static void reset_case(UINT16 capacity_a10,UINT8 soc) {
@@ -77,7 +75,6 @@ static void reset_case(UINT16 capacity_a10,UINT8 soc) {
     stored.basis_as10=(UINT32)capacity_a10*3600U;stored.remaining_as10=(UINT32)((uint64_t)stored.basis_as10*soc/100U);
     stored.cycles_x100=300U;
     SeriesNum=7U;OtherElement.u16Sys_SeriesNum=7U;afe_config_pending=0U;
-    g_stLowPowerRtcStatus.mode=NO_SLEEP;
     InitData_SOC();
 }
 static void set_voltages(UINT16 minimum,UINT16 maximum) {
@@ -246,8 +243,7 @@ static void test_sleep_and_reset(void) {
     reset_case(245,100);run_seconds(179,-1100,3400);
     exact=expected_capacity(245,100,-1100,179);
     assert(s_soc.now_as10==exact && !save_attempts);
-    g_stLowPowerRtcStatus.mode=DEEP_MODE;
-    assert(LowPowerSleep_SaveResetState() && stored.remaining_as10==exact);
+    assert(StorageFlash_SaveRuntime() && stored.remaining_as10==exact);
     InitData_SOC();expect_capacity(245,exact);assert(statistics_flushes);
     puts("PASS DEEP save and exact capacity restore");
 }
@@ -255,18 +251,16 @@ static void test_sleep_save_failure(void) {
     unsigned attempts,feeds,flushes;UINT32 exact;
     reset_case(245,80);run_seconds(60,-1100,3400);exact=expected_capacity(245,80,-1100,60);
     attempts=save_attempts;feeds=sleep_watchdog_feeds;flushes=statistics_flushes;
-    transient_save_failures=1;g_stLowPowerRtcStatus.mode=DEEP_MODE;
-    assert(LowPowerSleep_SaveResetState());
+    transient_save_failures=1;
+    assert(StorageFlash_SaveRuntime());
     assert(save_attempts==attempts+2 && stored.remaining_as10==exact && !sleep_save_errors);
     assert(sleep_watchdog_feeds==feeds+2 && statistics_flushes==flushes+1);
     write_failure=1;attempts=save_attempts;flushes=statistics_flushes;
-    assert(!LowPowerSleep_SaveResetState());
+    assert(!StorageFlash_SaveRuntime());
     assert(save_attempts==attempts+2 && sleep_save_errors==1 && statistics_flushes==flushes+1);
-    attempts=save_attempts;g_stLowPowerRtcStatus.mode=HICCUP_MODE;
-    assert(!LowPowerSleep_SaveResetState() && save_attempts==attempts+2);
-    assert(sleep_save_errors==2); /* Reset saving cannot be skipped by a stale HICCUP mode. */
-    write_failure=0;g_stLowPowerRtcStatus.mode=NORMAL_MODE;attempts=save_attempts;
-    assert(LowPowerSleep_SaveResetState() && save_attempts==attempts+1);
+    assert(log_flushes==statistics_flushes);
+    write_failure=0;attempts=save_attempts;
+    assert(StorageFlash_SaveRuntime() && save_attempts==attempts+1);
     puts("PASS sleep failures: transient retry, persistent two-attempt bound, watchdog, statistics and reset always saves");
 }
 static void test_soh_boundaries(void) {

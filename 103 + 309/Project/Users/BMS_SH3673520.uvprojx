@@ -399,11 +399,6 @@
               <FilePath>..\Source\Flash.c</FilePath>
             </File>
             <File>
-              <FileName>LowPowerSleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\LowPowerSleep.c</FilePath>
-            </File>
-            <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\main.c</FilePath>
@@ -437,11 +432,6 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
-            </File>
-            <File>
-              <FileName>SleepDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SleepDeal.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>
@@ -484,14 +474,9 @@
               <FilePath>..\Source\SocEnhance.c</FilePath>
             </File>
             <File>
-              <FileName>rtc_sleep.c</FileName>
+              <FileName>Power.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep_port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_port.c</FilePath>
+              <FilePath>..\Source\Power.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1243,11 +1228,6 @@
               <FilePath>..\Source\Flash.c</FilePath>
             </File>
             <File>
-              <FileName>LowPowerSleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\LowPowerSleep.c</FilePath>
-            </File>
-            <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\main.c</FilePath>
@@ -1281,11 +1261,6 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
-            </File>
-            <File>
-              <FileName>SleepDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SleepDeal.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>
@@ -1328,14 +1303,9 @@
               <FilePath>..\Source\SocEnhance.c</FilePath>
             </File>
             <File>
-              <FileName>rtc_sleep.c</FileName>
+              <FileName>Power.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep_port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_port.c</FilePath>
+              <FilePath>..\Source\Power.c</FilePath>
             </File>
           </Files>
         </Group>

@@ -30,12 +30,9 @@ struct RTC_ELEMENT {
 extern struct RTC_ELEMENT RTC_time;
 //extern UINT8 RTC_Faultcnt;
 
-UINT32 RTC_GetWakeupPeriodSeconds(void);
-UINT32 RTC_GetLastWakeupPeriodSeconds(void);
 UINT8 RTC_IsStopWakeup(void);
-void RTC_ClearStopWakeup(void);
-UINT8 RTC_WKTimeConfig(void);
-void RTC_DisableStopWakeup(void);
+UINT8 RTC_ArmStopWakeup(UINT32 seconds);
+UINT8 RTC_DisableStopWakeup(void);
 UINT8 Init_RTC(void);
 
 #endif	/* RTC_H */

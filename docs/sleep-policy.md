@@ -1,40 +1,27 @@
-# 开关与休眠策略
+# C073 低功耗
 
-PA9 短接为低电平，断开为高电平。通过 `Project_Config.h` 的 `PROJECT_CFG_SWITCH_MODE` 选择逻辑，无需修改业务代码；缺省为 1。
-
-| 宏值 | 开关动作 |
+| 模式 | 进入和退出 |
 | --- | --- |
-| `0`（`PROJECT_SWITCH_MAINTAINED`） | 保持型：短接持续 RUN，断开稳定至少 50 ms 请求 NORMAL；休眠后短接稳定 50 ms 唤醒 |
-| `1`（`PROJECT_SWITCH_PUSHBUTTON`，默认） | 按键型：按住 3 秒进入 NORMAL；NORMAL/DEEP 按住 1 秒唤醒，松手再按 3 秒才可休眠；HICCUP 短接中断立即唤醒，持续短接 3 秒即可进入 NORMAL |
+| `BMS_RUN` | 启动和唤醒后执行完整业务。无电流、通信、按键、未收敛满端或待处理故障，持续空闲默认 5 秒进入 RTC。 |
+| `BMS_RTC` | 使用 MCU 硬件 STOP 保留 RAM。LSI RTC 每 3 秒唤醒，读 AFE 状态及测量帧，检查充放电、通信和按键。有效活动或采样异常恢复 RUN。 |
+| `BMS_STOP` | 可信 AFE UV 持续 180 秒且当前没有充电时进入。允许明确的长故障策略及既有上位机深睡命令进入。通过 PA0 充电或 PA9 开关退出。 |
 
-RUN 用 10 ms 单调 tick 计算时长，重复调用不累计时间，输入抖动撤销本次计时。保持型短接沿用 PA9 活动阻止普通空闲休眠；断开进入 NORMAL。保留充电器唤醒：充电器输入有效期间允许保持 RUN，移除后若仍断开则再次计时进入 NORMAL，避免反复睡眠/充电唤醒。HICCUP 由 PA0 上升沿、PA9 下降沿、PB12 上升沿及 RTC 唤醒。PB12 是唯一通信唤醒输入，进 RTC 前屏蔽 PA3 和 PB7。触发唤醒的 RS485 请求可能收不全，恢复 RUN 后可接收下一帧。
+## RUN 与 RTC
 
-按键型 NORMAL 要求持续短接 1 秒才恢复 RUN，短按或确认期间松开继续休眠。唤醒后保留等待松手状态，当前按住多久都不再次请求 NORMAL；必须先松手，再重新连续短接 3 秒。
+空闲门限由 `PROJECT_CFG_RTC_IDLE_SECONDS` 配置。通信忙或有有效收帧时重置空闲时间。AFE 参数未核对、采样异常或保护待处理时保持 RUN。RTC 巡检使用状态及必要测量，识别通信失败、无效单体/NTC、疑似开线及硬件保护。RTC 无 SOC 积分、端点修正、保护确认或 Flash 保存，退出时一次补记日志间隔。
 
-按键型 HICCUP 在实际开关中断且 PA9 仍为低电平时立即恢复 RUN，不等待 1 秒。RUN 外设与定时器恢复后立即开始 3 秒计时，持续短接满 3 秒即可进入 NORMAL，无需先松手；提前松手撤销本次计时。电流与开关同时唤醒时保留开关来源，单纯电流或通信唤醒不解除旧按住状态的松手要求。进入 NORMAL 后一直短接的旧电平和松手中断均不恢复 RUN，重新短接后仍需 NORMAL 的 1 秒确认。HICCUP 的长期空闲到期改走 DEEP 保存和复位流程，按重启后的 DEEP 规则等待有效唤醒。
+正常 RTC 保留既有 CTL 电平，暂停 TIM3、ADC 和两路 UART。PA9 下降沿、PA0 上升沿及 PB12 上升沿可退出。RS485 首帧可能不完整，唤醒后由现有上位机重试。完整 RUN 恢复 GPIO、TIM3、串口、ADC 和 AFE 总线。进入 RTC 前撤销旧测量的 MOS 放行资格，恢复后由 RUN 重新采集。
 
-DEEP 继续使用 1 秒确认及松手后重按规则；保持型各模式维持 50 ms 确认。保护性 DEEP 优先，不因保持型短接或充电判断而取消；若进入 DEEP 时已经短接，必须先断开再短接，不能把一直短接的旧电平视为新唤醒。充电器等原有有效唤醒源继续保留。
+## 产品开关
 
-HICCUP 的 PA9 使用下降沿。NORMAL/DEEP 的 PA9 使用双边沿，以识别松手并重新受理下一次短接。需要输入确认的模式在主流程中有界等待并按既有方式喂狗；按键型 HICCUP 开关中断跳过等待，仍保留确认过放的优先检查。ADC 在 STOP 与唤醒条件判断期间保持关闭，只有恢复 RUN 才按原顺序重新初始化、等待有效采样。旧 `_DI_SWITCH_*` 宏已移除，只有 `PROJECT_CFG_SWITCH_MODE` 决定策略。
+PA9 短接为低电平。默认按键型在 RUN 按住 3 秒关机。保持型在断开持续 50 ms、无充电激活时关机。关机请求在 MOS 仲裁中禁止两路输出，电源仍使用 RTC 模式，每 10 秒唤醒维护 IWDG，屏蔽 PB12。充电可唤醒。按键型关机后须先松开，再按住 1 秒唤醒，随后松手才可再次关机。保持型短接确认 50 ms 唤醒，充电器移除且开关仍断开时重新执行 50 ms 关机规则。普通空闲 RTC 的按键沿立即恢复 RUN，持续按住可从恢复 TIM3 开始累计 3 秒。
 
-HICCUP 退出 STOP 回到 RUN 时保留原 CTL 电平和保护锁存。恢复采样前撤销 STOP 前的反向放行资格，已有故障由保护路径继续处理。NORMAL 进 STOP 时关闭 CTL，恢复 RUN 后等待有效 AFE 采样和 MOS 仲裁通过。两种 STOP 都保留 SOC 和日志在 RAM。
+## STOP 与恢复
 
-HICCUP 空闲门限为 30 秒，每 3 秒由 LSI 驱动的 RTC 闹钟唤醒。NORMAL 维持 10 秒唤醒周期以喂狗。两者每次进 STOP 前均释放 AFE I²C 引脚并熄灭 PB15 LED，唤醒后点亮 LED，亮灯时间跟随已有的唤醒处理。DEEP 复位后在启动 RTC 之前进入 STOP，等待有效唤醒后再启动 RUN 外设。
+RUN 首次从有效电压和 AFE UV 状态确认真实过放时归零一次 SOC，并启动 180 秒计时。UV 释放或确认条件失效撤销计时，持续的 UV 锁存不会抹去已经补进的充电容量。硬件 UV 动作即时生效。真实通信、测量、温度传感器或核心存储故障另用 300 秒策略。UPGRADE 和待发应答优先。原长期空闲及低压定时寄存器仍可按原范围读写和回显，本版保护性 STOP 使用固定策略。
 
-DEEP 等待期间保留备份域休眠原因，只有按键确认成功后才清除；充电唤醒保留既有充电标志。等待中发生复位仍回到 DEEP 等待，不把复位当成用户唤醒。STOP 前后及按键确认期间按既有方式喂狗。
+进入时先关闭 CTL 和许可，核对 AFE CONF 关断，保存 SOC、最近日志及统计，再送 AFE SLEEP。保存限次重试。SOC 保存失败证据保留在 BKP DR4/5。AFE 无法确认安全或接受休眠时停在 RUN 提供诊断。接受 SLEEP 后写入互反的 DR2/3 标记并复位。启动阶段在 APP 启用 IWDG 前关闭 RTC Alarm 并进入 STOP，仅配置 PA0 和 PA9 唤醒。保持低电平的旧按键必须先释放。后续启动从 Flash 恢复 SOC。
 
-验证入口 `python tools/test_sleep_policy.py` 分别编译两个模式，使用实际 `SleepDeal.c`、`rtc_sleep.c`、复位休眠提交入口和异常延时函数，以主机硬件替身覆盖 NORMAL 的 1 秒确认与松手再按、HICCUP 短接中断即时唤醒、恢复 tick 后连续短接 3 秒进入 NORMAL、电流同时唤醒、UART 边沿直接唤醒、RUN/HICCUP 长期空闲到期提交 DEEP、异常持续 5 分钟及恢复重计时、保存失败仍进入 DEEP、持续短接与松手不回 RUN、DEEP、保持型断开/短接、抖动、tick 回绕及充电唤醒；实板按键、电流和 MOS 动作需单独验收。无 BIN 工程验证可用 `python tools/check_bms_no_bin.py --target FD_Release --switch-mode 0`（或 1），只覆盖临时工程的编译宏，不修改工作区配置。
+## 时钟和验证
 
-验证与编译结果属于主机证据，不替代实板开关、低功耗及 MOS 动作验收。修改复用现有按键状态与时间戳，不增加常驻变量。
-
-AFE 状态确认新的 UV 时立即请求 DEEP。只有本轮单体数据可信、PF 未置位且最小单体与当前 UV 阈值相容时才把 SOC 校准为 0。RTC 周期和按键/串口边沿唤醒也先检查 AFE UV。确认后按深睡流程保存 SOC、写休眠标志并提交日志，再复位，期间保持 MCU ADC 关闭。
-
-备份域使用 `0x1238` 表示已经处理过放的 DEEP，沿用 DR2/DR3 互反校验，不增加 Flash 标志页。这种软件休眠复位不计入普通重启次数。按键或充电器唤醒后保留过放已处理状态，允许显示 SOC=0 并充电；该状态只抑制同一次 UV 再次立即请求 DEEP，不屏蔽既有休眠入口。唤醒后强制低压 60 秒、`u16Sleep_Vlow` / `u16Sleep_TimeVlow` 参数低压定时、空闲、开关及上位机休眠继续按原条件生效，满足条件仍可再次休眠。仅新的有效 AFE 读取确认 UV 已恢复后，才允许下一次 UV 再立即触发。客户关放电 MOS、其他放电保护或单次低电压读数均不作为已确认过放。
-
-连续无充放电、外部通信及按键活动达到 `OtherElement.u16Sleep_TimeNormal` 分钟后自动进入 DEEP，两个电池化学体系的默认表均为 `10080` 分钟（7天）。沿用原参数名、协议地址、单位和已保存值；`u16Sleep_VNormal` 保留地址和数据含义，不参与条件。保留现有电流有效门限；通信、Flash/升级忙或 AFE 数据异常会中断空闲计时。串口有效帧直接重置起点。
-
-用 RTC 无符号时间差衡量空闲，跨 HICCUP/STOP 累计，不依赖恢复后重新启动的 RUN tick。RUN 或 HICCUP 期限到达时均走既有 DEEP 流程：保存 SOC/统计并请求 AFE SLEEP，写入成功后记录休眠原因和日志并软件复位；HICCUP 到期先把已累计 STOP 秒数补入日志间隔，ADC 保持关闭，不恢复 RUN 外设。复位后重新开始空闲计时，不写额外 Flash 周期计数，不强制改写 `u16Sleep_TimeNormal` 为默认值。
-
-AFE1/AFE2 通信错误或存储通信/保存错误持续达到既有 5 分钟延时后，也改为请求 DEEP；错误恢复清零对应计时。参数、协议和 Flash 布局不变，手动开关仍请求 NORMAL。SOC 保存失败时保留失败诊断。若无法读取 MTP_CONF 或写入 SLEEP，撤销本次 DEEP 请求、关 CTL 并报告 AFE 错误，留在 RUN 供串口诊断。AFE 写入成功后的实际功耗需实板确认。
-
-上述两种自动 DEEP 复用已有启动等待：充电器检测 PA0 有效或按键确认后恢复启动；按键型需 1 秒，保持型需 50 ms，进入时已经按住仍需先释放。UART/RS485 边沿和周期电流不作为 DEEP 恢复 RUN 的条件。
+默认 HSI 8 MHz，硬件 STOP 返回仍使用 HSI。RTC 在应用启动阶段初始化，休眠后同步 APB1 RTC 寄存器并等待 RTOFF，计数读取使用高低高防回绕。RTC Alarm 清理 ALR、EXTI17 和 NVIC，确认边沿已被 ISR 受理时跳过 WFI，检查与 WFI 间使用 PRIMASK。Alarm 无法设置时回到 RUN。主机验证使用 `tools/test_sleep_policy.py`、`tools/test_board_config.py` 及 `tools/test_uart_protocols.py`。实板需确认 IAP/选项字节的 IWDG 状态、按键和充电唤醒、AFE SLEEP 和 CTL、RTC 功耗及闹钟间隔。 [ST RM0008](https://www.st.com/resource/en/reference_manual/rm0008-stm32f103xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) · [ES096](https://www.st.com/resource/en/errata_sheet/es096-stm32f101x8b-stm32f102x8b-and-stm32f103x8b-mediumdensity-device-limitations-stmicroelectronics.pdf)

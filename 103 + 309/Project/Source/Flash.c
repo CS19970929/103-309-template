@@ -558,6 +558,25 @@ void StorageFlash_FlushStatistics(void)
         (void)Storage_SaveStatistics(&s_statistics.data);
 }
 
+UINT8 StorageFlash_SaveRuntime(void)
+{
+    UINT8 attempt;
+    UINT8 saved = 0U;
+    if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE))
+    {
+        for (attempt = 0U; attempt < 2U && !saved; ++attempt)
+        {
+            Feed_IWatchDog;
+            saved = SOC_SaveSnapshot();
+        }
+    }
+    if (!saved)
+        StorageFlash_ReportSocFailure();
+    LogRecord_Save();
+    StorageFlash_FlushStatistics();
+    return saved;
+}
+
 UINT8 StorageFlash_SaveParameters(void)
 {
     CONFIG_DATA config;
@@ -684,13 +703,8 @@ void App_FlashUpdate(void)
     if (restart == APP_RESTART_CONFIG)
         AppUpgrade_Mailbox()->magic = 0U;
     if (!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE))
-    {
         (void)Fault_ApplyMosPermits(0U, 0U);
-        if (!SOC_SaveSnapshot())
-            StorageFlash_ReportSocFailure();
-    }
-    LogRecord_Save();
-    StorageFlash_FlushStatistics();
+    (void)StorageFlash_SaveRuntime();
     Feed_IWatchDog;
     __delay_ms(10);
     u8FlashUpdateFlag = 0U;

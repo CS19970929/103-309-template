@@ -409,11 +409,6 @@
               <FilePath>..\Source\Config.c</FilePath>
             </File>
             <File>
-              <FileName>LowPowerSleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\LowPowerSleep.c</FilePath>
-            </File>
-            <File>
               <FileName>I2C_AFE1.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\I2C_AFE1.c</FilePath>
@@ -452,11 +447,6 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
-            </File>
-            <File>
-              <FileName>SleepDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SleepDeal.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>
@@ -499,19 +489,9 @@
               <FilePath>..\Source\SH367309_Func.c</FilePath>
             </File>
             <File>
-              <FileName>rtc_sleep_afe_sh367309.c</FileName>
+              <FileName>Power.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_afe_sh367309.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep_port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_port.c</FilePath>
+              <FilePath>..\Source\Power.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1193,11 +1173,6 @@
               <FilePath>..\Source\Config.c</FilePath>
             </File>
             <File>
-              <FileName>LowPowerSleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\LowPowerSleep.c</FilePath>
-            </File>
-            <File>
               <FileName>I2C_AFE1.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\I2C_AFE1.c</FilePath>
@@ -1236,11 +1211,6 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
-            </File>
-            <File>
-              <FileName>SleepDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SleepDeal.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>
@@ -1283,19 +1253,9 @@
               <FilePath>..\Source\SH367309_Func.c</FilePath>
             </File>
             <File>
-              <FileName>rtc_sleep_afe_sh367309.c</FileName>
+              <FileName>Power.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_afe_sh367309.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep_port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_port.c</FilePath>
+              <FilePath>..\Source\Power.c</FilePath>
             </File>
           </Files>
         </Group>

@@ -1,17 +1,10 @@
 #include "main.h"
 
-typedef struct RTC_RUNTIME_TAG
-{
-	volatile bool wake;
-	UINT32 stop_start_counter;
-	UINT32 last_wakeup_seconds;
-} RTC_RUNTIME;
-
-static RTC_RUNTIME s_rtc;
+static volatile UINT8 s_rtc_wake;
 struct RTC_ELEMENT RTC_time;
 
-#define RTC_WAIT_TIMEOUT         ((UINT32)0x00FFFFFFU)
-#define RTC_WAKEUP_DEFAULT_SECONDS ((UINT32)3U)
+/* RSF and RTOFF take only a few RTCCLK cycles with LSI running. */
+#define RTC_WAIT_TIMEOUT 100000U
 
 static void RTC_EnableBackupAccess(void)
 {
@@ -68,7 +61,7 @@ static UINT8 RTC_EnableLsiOscillator(void)
 
 // 此函数为——Linux源码中的mktime算法修改为——易读懂型
 // 1970年1月1日0时为UNIX TIME的纪元时间
-UINT32 Seccond_Cal(struct RTC_ELEMENT *RTC_t)
+static UINT32 Seccond_Cal(struct RTC_ELEMENT *RTC_t)
 {
 	UINT32 Y_day, M_day, D_day;
 	UINT32 X_day, T_sec;
@@ -87,101 +80,58 @@ UINT32 Seccond_Cal(struct RTC_ELEMENT *RTC_t)
 	return T_sec;
 }
 
-static UINT8 RTC_ClearAlarmPending(void)
-{
-    RTC_ClearITPendingBit(RTC_IT_ALR);
-    RTC_ClearFlag(RTC_FLAG_ALR);
-    if (!RTC_WaitForLastTaskSafe()) return 0U;
-    EXTI_ClearITPendingBit(EXTI_Line17);
-    NVIC_ClearPendingIRQ(RTCAlarm_IRQn);
-    return 1U;
-}
-
 static UINT8 RTC_DisableSecondInterrupt(void)
 {
     if (!RTC_WaitForLastTaskSafe()) return 0U;
     RTC_ITConfig(RTC_IT_SEC, DISABLE);
     if (!RTC_WaitForLastTaskSafe()) return 0U;
     RTC_ClearITPendingBit(RTC_IT_SEC);
-    return RTC_WaitForLastTaskSafe();
+    return 1U;
 }
 
 static UINT8 RTC_DisableAlarmInterrupt(void)
 {
+    if (!RTC_WaitForLastTaskSafe()) return 0U;
     RTC_ITConfig(RTC_IT_ALR, DISABLE);
     if (!RTC_WaitForLastTaskSafe()) return 0U;
-    return RTC_ClearAlarmPending();
-}
-
-static UINT8 RTC_EnableAlarmAfterSeconds(UINT32 wake_seconds)
-{
-    UINT32 start_counter;
-    if (wake_seconds == 0U) wake_seconds = 1U;
-    if (!RTC_ClearAlarmPending()) return 0U;
-    start_counter = RTC_GetCounter();
-    s_rtc.stop_start_counter = start_counter;
-    s_rtc.last_wakeup_seconds = 0U;
-    RTC_SetAlarm(start_counter + wake_seconds);
-    if (!RTC_WaitForLastTaskSafe()) return 0U;
-    RTC_ITConfig(RTC_IT_ALR, ENABLE);
-    if (!RTC_WaitForLastTaskSafe()) return 0U;
+    RTC_ClearITPendingBit(RTC_IT_ALR);
+    EXTI_ClearITPendingBit(EXTI_Line17);
     NVIC_ClearPendingIRQ(RTCAlarm_IRQn);
     return 1U;
 }
 
-void RTC_AlarmConfig(void)
+static void RTC_AlarmConfig(void)
 {
-	NVIC_InitTypeDef NVIC_InitStructure;
-	EXTI_InitTypeDef EXTI_InitStructure;
-
-	//------------EXTI17 配置 -------------------
-	EXTI_InitStructure.EXTI_Line = EXTI_Line17;
-	EXTI_InitStructure.EXTI_Mode = EXTI_Mode_Interrupt;
-	EXTI_InitStructure.EXTI_Trigger = EXTI_Trigger_Rising;
-	EXTI_InitStructure.EXTI_LineCmd = ENABLE;
-	EXTI_Init(&EXTI_InitStructure);
-	//------------设置 中断-------------------
-	NVIC_InitStructure.NVIC_IRQChannel = RTCAlarm_IRQn;
-	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 0;
-	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 0;
-	NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
-	NVIC_Init(&NVIC_InitStructure);
+    EXTI_InitTypeDef exti = {EXTI_Line17, EXTI_Mode_Interrupt, EXTI_Trigger_Rising, ENABLE};
+    NVIC_InitTypeDef nvic = {RTCAlarm_IRQn, 0U, 0U, ENABLE};
+    EXTI_Init(&exti);
+    EXTI->IMR &= ~EXTI_Line17;
+    NVIC_Init(&nvic);
 }
 
-UINT32 RTC_GetWakeupPeriodSeconds(void)
+UINT8 RTC_ArmStopWakeup(UINT32 seconds)
 {
-	if(g_stLowPowerRtcStatus.mode == NORMAL_MODE)
-	{
-		return 10; /* IWDG keeps running in STOP; leave LSI tolerance margin. */
-	}
-	return RTC_WAKEUP_DEFAULT_SECONDS;
+    s_rtc_wake = 0U;
+    EXTI->IMR &= ~EXTI_Line17;
+    /* The APB1 RTC registers need resynchronization after hardware STOP. */
+    if (!RTC_WaitForSynchroSafe() || !RTC_DisableAlarmInterrupt())
+        return 0U;
+    RTC_SetAlarm(RTC_GetCounter() + seconds);
+    if (!RTC_WaitForLastTaskSafe())
+        return 0U;
+    EXTI->IMR |= EXTI_Line17;
+    RTC_ITConfig(RTC_IT_ALR, ENABLE);
+    return RTC_WaitForLastTaskSafe();
 }
 
-UINT32 RTC_GetLastWakeupPeriodSeconds(void)
+UINT8 RTC_DisableStopWakeup(void)
 {
-	return s_rtc.last_wakeup_seconds;
-}
-
-UINT8 RTC_WKTimeConfig(void)
-{
-    UINT32 wake_seconds;
-    RTC_EnableBackupAccess();
-    if (!RTC_DisableSecondInterrupt() || !RTC_DisableAlarmInterrupt())
-        goto failed;
-    wake_seconds = RTC_GetWakeupPeriodSeconds();
-    if (!RTC_EnableAlarmAfterSeconds(wake_seconds))
-        goto failed;
-    return 1U;
-failed:
-    (void)RTC_DisableAlarmInterrupt();
-    // SystemError_SetActive(ERROR_LSE, 1U);
-    return 0U;
-}
-
-void RTC_DisableStopWakeup(void)
-{
-	RTC_EnableBackupAccess();
-	RTC_DisableAlarmInterrupt();
+    EXTI->IMR &= ~EXTI_Line17;
+    EXTI_ClearITPendingBit(EXTI_Line17);
+    NVIC_ClearPendingIRQ(RTCAlarm_IRQn);
+    s_rtc_wake = 0U;
+    return (UINT8)((RCC->BDCR & RCC_BDCR_RTCEN) != 0U &&
+        RTC_WaitForSynchroSafe() && RTC_DisableAlarmInterrupt());
 }
 
 UINT8 Init_RTC(void)
@@ -234,43 +184,15 @@ UINT8 Init_RTC(void)
 
 UINT8 RTC_IsStopWakeup(void)
 {
-	return s_rtc.wake ? 1U : 0U;
-}
-
-void RTC_ClearStopWakeup(void)
-{
-	s_rtc.wake = false;
-}
-
-static void RTC_HandleAlarmWakeup(void)
-{
-	UINT8 had_alarm = 0;
-
-	if (RTC_GetITStatus(RTC_IT_ALR) != RESET)
-	{
-		RTC_ClearITPendingBit(RTC_IT_ALR);
-		RTC_WaitForLastTaskSafe();
-		had_alarm = 1;
-	}
-
-	if (EXTI_GetITStatus(EXTI_Line17) != RESET)
-	{
-		EXTI_ClearITPendingBit(EXTI_Line17);
-		had_alarm = 1;
-	}
-
-	if (had_alarm)
-	{
-		/*
-		 * Use the RTC counter delta instead of the configured/default wake
-		 * period. Unsigned subtraction also handles the 32-bit counter wrap.
-		 */
-		s_rtc.last_wakeup_seconds = RTC_GetCounter() - s_rtc.stop_start_counter;
-		s_rtc.wake = true;
-	}
+    return s_rtc_wake;
 }
 
 void RTCAlarm_IRQHandler(void)
 {
-	RTC_HandleAlarmWakeup();
+    /* APB1 RTC flags are synchronized by the foreground after STOP. */
+    if (EXTI_GetITStatus(EXTI_Line17) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line17);
+        s_rtc_wake = 1U;
+    }
 }

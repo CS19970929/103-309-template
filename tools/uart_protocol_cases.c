@@ -344,9 +344,9 @@ static void test_report_cleanup(void) {
     message.u16Buffer[4]=0U;message.u16Buffer[5]=7U;
     Sci_WrReg_0x06_BMS_FunctionON(&message);
     assert(message.AckType==RS485_ACK_NEG && message.ErrorType==RS485_ERROR_DATA_INVALID);
-    message.u16Buffer[5]=10U;g_stLowPowerRtcStatus.mode=NO_SLEEP;
+    message.u16Buffer[5]=10U;stop_requests=0U;
     Sci_WrReg_0x06_BMS_FunctionON(&message);
-    assert(g_stLowPowerRtcStatus.mode==DEEP_MODE);g_stLowPowerRtcStatus.mode=NO_SLEEP;
+    assert(stop_requests==1U);
     puts("PASS report cleanup: real 61001 slots, unchanged D200 fault/padding offsets and length; C100/function7 retired, DEEP10 retained");
 }
 

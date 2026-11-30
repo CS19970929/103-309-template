@@ -22,7 +22,6 @@ const unsigned char SeriesSelect_AFE1[16][16] = {
 };
 
 #define AFE_CONFIRM_SAMPLES 3
-#define AFE_FAULT_DEEP_TICKS 30000U
 #define AFE_MAX_CYCLE_GAP_TICKS 50U
 #define AFE_CONFIG_RETRY_TICKS 500U
 #define AFE_CONFIG_MAX_ATTEMPTS 3U
@@ -50,7 +49,6 @@ typedef struct _AFE_CURRENT_RUNTIME
 /* Positive streaks qualify recovery, negative streaks qualify failure. */
 typedef struct
 {
-    UINT32 fault_tick;
     INT8 streak;
     UINT8 fault;
 } AFE_FAULT;
@@ -601,15 +599,21 @@ void AFE_PauseRunSampling(void)
     Fault_PauseMeasurements();
 }
 
-void AFE_ResumeRunAfterStop(void)
+UINT8 AFE_RtcNeedsRun(UINT8 check_current)
 {
-    UINT32 now = SysTime_Get10msTickCount();
-
-    AFE_PauseRunSampling();
-    AfeCell_InvalidatePairHistory();
-    /* STOP resets the RUN tick, so only the next RUN interval counts. */
-    s_afe_comm.fault_tick = now;
-    s_afe_sample.fault_tick = now;
+    UINT8 status[3];
+    initAFE1_IIC();
+    if (!MTPRead(MTP_BSTATUS1, sizeof(status), status) ||
+        status[0] || (status[1] & 0x0FU) || (status[2] & 0x18U))
+        return 1U;
+    /* PF is disabled in the product profile. Check the measurement burst
+       for invalid NTC/CELL and open-wire evidence even with no status flag. */
+    if (UpdateVoltageFromBqMaximo() != AFE_SAMPLE_OK)
+        return 1U;
+    if (!check_current)
+        return 0U;
+    DataLoad_Current();
+    return (UINT8)(g_stCellInfoReport.u16Ichg >= 2U || g_stCellInfoReport.u16IDischg >= 2U);
 }
 
 UINT8 AFE_RunSampleOk(void)
@@ -631,7 +635,7 @@ UINT8 AFE_HasDataFault(void)
     return s_afe_sample.fault;
 }
 
-static void AFE_ConfirmFault(AFE_FAULT *state, UINT8 ok, UINT32 now)
+static void AFE_ConfirmFault(AFE_FAULT *state, UINT8 ok)
 {
     if (ok)
     {
@@ -644,10 +648,7 @@ static void AFE_ConfirmFault(AFE_FAULT *state, UINT8 ok, UINT32 now)
         if (state->streak > 0) state->streak = 0;
         if (state->streak > -AFE_CONFIRM_SAMPLES) --state->streak;
         if (state->streak == -AFE_CONFIRM_SAMPLES && !state->fault)
-        {
             state->fault = 1U;
-            state->fault_tick = now;
-        }
     }
 }
 
@@ -706,7 +707,6 @@ void close_ctlc(void)
 void App_AFEGet(void)
 {
     UINT32 elapsed = SysTime_Take200msTaskPeriod();
-    UINT32 now;
     UINT8 sample_result, status_ok, comm_ok, data_ok, was_usable, mos_ok;
     UINT8 comm_was_faulted = s_afe_comm.fault;
 
@@ -727,21 +727,17 @@ void App_AFEGet(void)
         sample_result == AFE_SAMPLE_IO_ERROR || sample_result == AFE_SAMPLE_NTC_ERROR)
         AfeCell_InvalidatePairHistory();
 
-    now = SysTime_Get10msTickCount();
-    AFE_ConfirmFault(&s_afe_comm, comm_ok, now);
+    AFE_ConfirmFault(&s_afe_comm, comm_ok);
     /* A newly recovered connection can verify a profile left pending while
      * the AFE was unpowered. An EEPROM-only failure has a fixed retry budget. */
     if (comm_was_faulted && !s_afe_comm.fault && s_config_attempts == AFE_CONFIG_MAX_ATTEMPTS)
         s_config_attempts = 0U;
-    AFE_ConfirmFault(&s_afe_sample, data_ok, now);
+    AFE_ConfirmFault(&s_afe_sample, data_ok);
     SystemError_SetActive(ERROR_AFE1, s_afe_comm.fault);
     SystemRuntime_SetAfeStatus(0U, (UINT8)(s_afe_comm.streak == AFE_CONFIRM_SAMPLES));
     if (s_afe_comm.fault || s_afe_sample.fault ||
         (status_ok && SH367309_Reg_Store.REG_BSTATUS1.bits.PF))
         close_ctlc();
-    if ((s_afe_comm.fault && now - s_afe_comm.fault_tick >= AFE_FAULT_DEEP_TICKS) ||
-        (s_afe_sample.fault && now - s_afe_sample.fault_tick >= AFE_FAULT_DEEP_TICKS))
-        LowPower_Request(DEEP_MODE);
 
     if (sample_result != AFE_SAMPLE_IO_ERROR)
     {
@@ -759,16 +755,12 @@ void App_AFEGet(void)
     data_ok = AFE_RunSampleOk();
     if (data_ok)
         Fault_UpdateCurrentProtection(was_usable && elapsed <= AFE_MAX_CYCLE_GAP_TICKS ? elapsed : 0U);
-    App_SOC(data_ok);
-    if (status_ok)
-        SleepDeal_UpdateOverdischarge(g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp, data_ok);
-    else
-        (void)SleepDeal_NormalIdleExpired(1U);
-
     mos_ok = Fault_ApplyMosPermits(1U, 1U);
-    if (data_ok)
-        Sci_CustomerUpdateCounters();
     if (mos_ok && data_ok && AFE_RunReady() && Fault_CanOpenCtl())
         open_ctlc();
+    App_SOC(data_ok);
+    Power_ObserveUv(status_ok, data_ok);
+    if (data_ok)
+        Sci_CustomerUpdateCounters();
     AFE_ApplyPendingConfiguration();
 }

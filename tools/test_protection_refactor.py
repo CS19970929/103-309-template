@@ -149,6 +149,8 @@ static UINT32 dispatch_tick;
 static UINT8 AFE_RunSampleOk(void) { return (UINT8)(afe_sample_ok && tick - dispatch_tick <= 50U); }
 enum { AFE_SAMPLE_OK, AFE_SAMPLE_IO_ERROR, AFE_SAMPLE_NTC_ERROR, AFE_SAMPLE_CELL_ERROR };
 static UINT8 AFE_HasDataFault(void) { return 0U; }
+static UINT8 product_off;
+static UINT8 Power_MosBlocked(void) { return product_off; }
 static void SOC_PauseCalibration(void) {}
 static int forced_ctl_close;
 static void close_ctlc(void) { ++forced_ctl_close; }
@@ -641,14 +643,7 @@ int main(void) {
 RTC_STUBS = r'''
 #define USART1 1
 #define USART2 2
-static int adc_on, adc_starts, order, afe_temperatures;
-static UINT8 rtc_sample_result;
-enum { AFE_SAMPLE_OK, AFE_SAMPLE_IO_ERROR, AFE_SAMPLE_NTC_ERROR, AFE_SAMPLE_CELL_ERROR };
-static struct {
-    struct { struct { UINT8 PF; } bits; } REG_BSTATUS1;
-    struct { struct { UINT8 EEPR_WR; } bits; } REG_BSTATUS3;
-} SH367309_Reg_Store;
-static struct { int wakeup_rtc; } sys_time;
+static int adc_on, adc_starts, order;
 static void InitDelay(void) { assert(order==0); order=1; }
 static void InitIO_rtc(void) { assert(order==1); order=2; }
 static void ADC_StopForLowPower(void) { adc_on=0; }
@@ -656,37 +651,17 @@ static void USART_DeInit(int port) { assert(!adc_on && order==2); }
 static void InitTimer(void) { assert(order==2); tick=0; order=3; }
 static void InitUSART_CommonUpper(void) { assert(order==3); order=4; }
 static void InitADC(void) { assert(order==4 && tick==0); adc_on=1; ++adc_starts; order=5; }
-static int RTC_IsStopWakeup(void) { return 1; }
 static void initAFE1_IIC(void) { assert(order==5); order=6; }
-static UINT8 UpdateVoltageFromBqMaximo(void) { return rtc_sample_result; }
-static void DataLoad_CellVolt(void) {}
-static void DataLoad_CellVoltMaxMinFind(void) {}
-static void DataLoad_Temperature(void) { assert(!adc_on); ++afe_temperatures; }
-static void DataLoad_TemperatureMaxMinFind(void) {}
 '''
 
 RTC_TESTS = r'''
 int main(void) {
-    int i;
     ADC_StopForLowPower();
-    for(i=0;i<100;++i) assert(RtcSleep_AfePortUpdateRtcData());
-    assert(!adc_on && adc_starts==0 && afe_temperatures==100);
-    rtc_sample_result=3U;
-    assert(!RtcSleep_AfePortUpdateRtcData() && afe_temperatures==101);
-    rtc_sample_result=2U;
-    assert(!RtcSleep_AfePortUpdateRtcData() && afe_temperatures==102);
-    rtc_sample_result=1U;
-    assert(!RtcSleep_AfePortUpdateRtcData() && afe_temperatures==102);
-    rtc_sample_result=AFE_SAMPLE_OK;
-    SH367309_Reg_Store.REG_BSTATUS1.bits.PF=1U;
-    assert(!RtcSleep_AfePortUpdateRtcData());
-    SH367309_Reg_Store.REG_BSTATUS1.bits.PF=0U;
-    SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR=1U;
-    assert(!RtcSleep_AfePortUpdateRtcData());
+    assert(!adc_on && adc_starts==0);
     tick=100000;
     InitRunAfterStopWakeup();
     assert(adc_on && adc_starts==1 && order==6);
-    puts("PASS RTC: periodic AFE checks leave ADC off; full RUN restores GPIO/tick before ADC");
+    puts("PASS RTC restore: full RUN restores GPIO, tick, UART, ADC and AFE bus in order");
     return 0;
 }
 '''
@@ -786,11 +761,9 @@ def main():
           'static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }\n' +
           'static void AFE_RequestParameterApply(void) { ++parameter_apply_requests; ctl=0; }\n' +
           afe_source + AFE_TESTS, output, env, compiler)
-    rtc = function((SOURCE / 'rtc_sleep_afe_sh367309.c').read_text(encoding='utf-8'),
-                   'UINT8 RtcSleep_AfePortUpdateRtcData(')
     restore = function((SOURCE / 'conf/conf.c').read_text(encoding='utf-8'),
                        'void InitRunAfterStopWakeup(')
-    run_c('rtc', ADC_STUBS + RTC_STUBS + rtc + restore + RTC_TESTS, output, env, compiler)
+    run_c('rtc', ADC_STUBS + RTC_STUBS + restore + RTC_TESTS, output, env, compiler)
     print(f'Host evidence only; files: {output}')
 
 

@@ -166,110 +166,42 @@ void SysTick_Handler(void)
  */
 void EXTI0_IRQHandler(void)
 {
-  UINT8 handled = 0U;
-
-  if (EXTI_GetITStatus(EXTI_Line0) != RESET)
-  {
-    if (g_stLowPowerRtcStatus.mode==HICCUP_MODE && g_irq_t!=soc_key)
-      g_irq_t = PA0_irq;
-    handled = 1U;
-    EXTI_ClearITPendingBit(EXTI_Line0);
-  }
-  if (handled == 0U)
-  {
-  }
+    if (EXTI_GetITStatus(EXTI_Line0) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line0);
+        Power_RecordWake(POWER_WAKE_CHARGER);
+    }
 }
 
 void EXTI2_IRQHandler(void)
 {
-  UINT8 handled = 0U;
-
-  if (EXTI_GetITStatus(EXTI_Line2) != RESET)
-  {
-    handled = 1U;
     EXTI_ClearITPendingBit(EXTI_Line2);
-  }
-  if (handled == 0U)
-  {
-  }
 }
 
 void EXTI3_IRQHandler(void)
 {
-  UINT8 handled = 0U;
-
-  if (EXTI_GetITStatus(EXTI_Line3) != RESET)
-  {
-    handled = 1U;
-    g_irq_t = uart2_irq;
-    if (g_stLowPowerRtcStatus.mode==HICCUP_MODE)
-      g_stLowPowerRtcStatus.comm_wakeup=1U;
     EXTI_ClearITPendingBit(EXTI_Line3);
-  }
-  if (handled == 0U)
-  {
-  }
 }
 
 void EXTI15_10_IRQHandler(void)
 {
-  UINT8 handled = 0U;
-
-  if (EXTI_GetITStatus(EXTI_Line12) != RESET)
-  {
-    handled = 1U;
-    g_irq_t = rs485_irq;
-    if (g_stLowPowerRtcStatus.mode==HICCUP_MODE)
-      g_stLowPowerRtcStatus.comm_wakeup=1U;
-    EXTI_ClearITPendingBit(EXTI_Line12);
-  }
-  if (EXTI_GetITStatus(EXTI_Line13) != RESET)
-  {
-    handled = 1U;
-    EXTI_ClearITPendingBit(EXTI_Line13);
-  }
-  if (handled == 0U)
-  {
-  }
+    if (EXTI_GetITStatus(EXTI_Line12) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line12);
+        Power_RecordWake(POWER_WAKE_RS485);
+    }
+    if (EXTI_GetITStatus(EXTI_Line13) != RESET)
+        EXTI_ClearITPendingBit(EXTI_Line13);
 }
 
-/**
- * @brief  This function handles External lines 9 to 5 interrupt request.
- * @param  None
- * @retval None
- */
 void EXTI9_5_IRQHandler(void)
 {
-  UINT8 handled = 0U;
-
-  if (EXTI_GetITStatus(EXTI_Line5) != RESET)
-  {
-    handled = 1U;
-    EXTI_ClearITPendingBit(EXTI_Line5);
-  }
-  if (EXTI_GetITStatus(EXTI_Line6) != RESET)
-  {
-    handled = 1U;
-    EXTI_ClearITPendingBit(EXTI_Line6);
-  }
-  if (EXTI_GetITStatus(EXTI_Line7) != RESET)
-  {
-    handled = 1U;
-    g_irq_t = uart1_irq;
-    if (g_stLowPowerRtcStatus.mode==HICCUP_MODE)
-      g_stLowPowerRtcStatus.comm_wakeup=1U;
-    EXTI_ClearITPendingBit(EXTI_Line7);
-  }
-  if (EXTI_GetITStatus(EXTI_Line9) != RESET)
-  {
-
-    handled = 1U;
-    g_irq_t = soc_key;
-    EXTI_ClearITPendingBit(EXTI_Line9);
-  }
-  if (handled == 0U)
-  {
-  }
+    if (EXTI_GetITStatus(EXTI_Line9) != RESET)
+    {
+        EXTI_ClearITPendingBit(EXTI_Line9);
+        Power_RecordWake(POWER_WAKE_KEY);
+    }
+    EXTI_ClearITPendingBit(EXTI_Line5 | EXTI_Line6 | EXTI_Line7);
 }
 
 /******************************************************************************/

@@ -1,10 +1,7 @@
 // #include "conf.h"
 #include "main.h"
 
-Time_T sys_time = {
-    .time_enter_rtc = 5,
-    .power_on = false,
-};
+Time_T sys_time;
 
 #define CONF_APB2_GPIO_CLOCKS (RCC_APB2Periph_GPIOA | \
                                RCC_APB2Periph_GPIOB | \
@@ -141,7 +138,6 @@ static void Conf_SetPortsAnalog(uint8_t keep_mask)
 static void Conf_PrepareStopEntry(void)
 {
     Sci_StopForLowPower();
-    Fault_PauseMeasurements();
     ADC_StopForLowPower();
 }
 
@@ -193,41 +189,34 @@ void InitIO(void)
     Board_InitIoGroup(BOARD_INIT_DEBUG_LED);
 }
 
-void InitWakeUp_Base(void)
+void Board_ArmStopWake(UINT8 communication_wake)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_WAKEUP_CLOCKS, ENABLE);
     jtag_disableAndConfIO();
+    PWR_ClearFlag(PWR_FLAG_WU);
     Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CHARGER]);
     Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_SWITCH]);
+    if (communication_wake)
+    {
+        LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_SWITCH), EXTI_Trigger_Falling, ENABLE);
+        Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CMNT]);
+    }
 }
 
-void InitWakeUp_RTCMode(void)
-{
-    InitWakeUp_Base();
-    LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_SWITCH), EXTI_Trigger_Falling, ENABLE);
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CMNT]);
-}
-
-void InitWakeUp_DeepMode(void)
-{
-    InitWakeUp_Base();
-}
-
-void IOstatus_Base(void)
+static void IOstatus_Base(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
     Conf_SetPortsAnalog(BOARD_KEEP_DEEP);
     Conf_PrepareStopEntry();
 }
 
-void IOstatus_RTCMode(void)
+void IOstatus_RTCMode(UINT8 product_off)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
     /* RX can fall while the unpowered transceiver discharges. */
     Conf_MaskUartWakeup();
     Conf_PrepareStopEntry();
-    Conf_SetPortsAnalog(g_stLowPowerRtcStatus.mode == NORMAL_MODE ?
-        BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);
+    Conf_SetPortsAnalog(product_off ? BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);
     /* Release the USART pins before cutting both RS485 supply controls. */
     GPIO_ResetBits(GPIO_M_STB, PIN_M_STB);
     GPIO_SetBits(GPIO_CMNT_EN, PIN_CMNT_EN);
@@ -244,6 +233,31 @@ void IOstatus_DeepMode(void)
     IOstatus_Base();
 }
 
+void Board_ReleaseAfeBus(void)
+{
+    Conf_InitGpioMode(BOARD_AFE_I2C_GPIO,
+        BOARD_IO_PIN(BOARD_IO_AFE_SCL) | BOARD_IO_PIN(BOARD_IO_AFE_SDA),
+        GPIO_Mode_AIN, GPIO_Speed_2MHz);
+}
+
+#if PROJECT_CFG_SYSCLK_USE_HSE
+static void Conf_RestoreClock(void)
+{
+    UINT32 timeout = HSE_STARTUP_TIMEOUT;
+    RCC_HSEConfig(RCC_HSE_ON);
+    if (RCC_WaitForHSEStartUp() == SUCCESS)
+    {
+        RCC_SYSCLKConfig(RCC_SYSCLKSource_HSE);
+        while (RCC_GetSYSCLKSource() != RCC_CFGR_SWS_HSE && timeout != 0U)
+            --timeout;
+        if (RCC_GetSYSCLKSource() != RCC_CFGR_SWS_HSE)
+            RCC_SYSCLKConfig(RCC_SYSCLKSource_HSI);
+    }
+    SystemCoreClockUpdate();
+    InitDelay();
+}
+#endif
+
 void Sys_StopMode(void)
 {
     UINT32 primask = __get_PRIMASK();
@@ -256,11 +270,14 @@ void Sys_StopMode(void)
 
     __disable_irq();
     /* A serviced wake skips WFI; a pending wake can still release WFI. */
-    if (!g_stLowPowerRtcStatus.comm_wakeup && g_irq_t == NO_IRQ && !RTC_IsStopWakeup()) {
+    if (!Power_WakePending() && !RTC_IsStopWakeup()) {
+        __DSB();
         PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
     }
 
-    cpu_frequency_conf();
+#if PROJECT_CFG_SYSCLK_USE_HSE
+    Conf_RestoreClock();
+#endif
     if (primask == 0U) __enable_irq();
 }
 

@@ -59,7 +59,6 @@ typedef struct { uint16_t CAN_Prescaler; uint8_t CAN_Mode, CAN_SJW, CAN_BS1, CAN
 #define EXTI_Line17 (1U << 17)
 enum { EXTI0_IRQn, EXTI3_IRQn, EXTI9_5_IRQn, EXTI15_10_IRQn,
        USART1_IRQn, USART2_IRQn, USB_LP_CAN1_RX0_IRQn, TIM3_IRQn };
-enum { NORMAL_MODE, HICCUP_MODE, DEEP_MODE };
 #if TEST_RTC
 #define __FUNC_RTC__
 #endif
@@ -68,7 +67,8 @@ enum { NORMAL_MODE, HICCUP_MODE, DEEP_MODE };
 /* BOARD_TABLES */
 
 typedef struct { uint8_t time_enter_rtc; bool power_on; } Time_T;
-static struct { int mode; } g_stLowPowerRtcStatus;
+#define PWR_FLAG_WU 1U
+static void PWR_ClearFlag(unsigned flag) { assert(flag==PWR_FLAG_WU); }
 static struct { int kind, port; uint16_t pins; int value; } events[256];
 static unsigned event_count, stop_phase;
 static int modes[5][16], speeds[5][16];
@@ -121,8 +121,7 @@ static void Sci_StopForLowPower(void)
 {
     assert(stop_phase++==0 && !(exti_enabled&((1U<<3)|(1U<<7))));
 }
-static void Fault_PauseMeasurements(void) { assert(stop_phase++==1); }
-static void ADC_StopForLowPower(void) { assert(stop_phase++==2); }
+static void ADC_StopForLowPower(void) { assert(stop_phase++==1); }
 
 /* BOARD_INITIALIZATION */
 
@@ -221,13 +220,12 @@ static void test_boot_and_resume(void)
 static void test_stop_retention(void)
 {
     unsigned port,bit,mode;
-    for (mode=0; mode<3; ++mode) {
+    for (mode=0; mode<2; ++mode) {
         reset_case();
         GPIOA->ODR=(1U<<15);
         GPIOB->ODR=0xA55A;
-        g_stLowPowerRtcStatus.mode=mode;
-        IOstatus_RTCMode();
-        assert(stop_phase==3 && GPIOB->ODR==0xA55A);
+        IOstatus_RTCMode((UINT8)mode);
+        assert(stop_phase==2 && GPIOB->ODR==0xA55A);
         assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
         assert(events[0].kind==2 && events[0].port==0);
         assert((events[0].pins&((1U<<2)|(1U<<3)))==((1U<<2)|(1U<<3)));
@@ -238,7 +236,7 @@ static void test_stop_retention(void)
             assert(modes[port][bit]==(keep ? GPIO_Mode_AF_PP : GPIO_Mode_AIN));
         }
     }
-    reset_case(); IOstatus_DeepMode(); assert(stop_phase==3);
+    reset_case(); IOstatus_DeepMode(); assert(stop_phase==2);
     assert(GPIOA->ODR&(1U<<4));
     for (port=0; port<5; ++port) for (bit=0; bit<16; ++bit)
         assert(modes[port][bit]==(port==0 && bit==4 ? GPIO_Mode_Out_PP : GPIO_Mode_AIN));
@@ -247,18 +245,17 @@ static void test_stop_retention(void)
 static void test_wakeup(void)
 {
     uint32_t expected=(1U<<0)|(1U<<9)|(1U<<12);
-    reset_case(); InitWakeUp_Base();
+    reset_case(); Board_ArmStopWake(0U);
     assert(exti_enabled==((1U<<0)|(1U<<9)) && irq_count==2);
     assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Rising_Falling);
     reset_case();
-    g_stLowPowerRtcStatus.mode=HICCUP_MODE;
     exti_enabled=(1U<<3)|(1U<<7);
     GPIOA->ODR=(1U<<15);
-    IOstatus_RTCMode();
+    IOstatus_RTCMode(0U);
     assert(exti_enabled==0 && (cleared_pending&((1U<<3)|(1U<<7)))==((1U<<3)|(1U<<7)));
     assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
-    InitWakeUp_RTCMode();
+    Board_ArmStopWake(1U);
     assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Falling);
     assert(exti_enabled==expected);

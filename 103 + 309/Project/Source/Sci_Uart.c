@@ -180,7 +180,7 @@ static UINT8 Sci_ServicePort(struct SCI_PORT *port)
         port->protocol=SCI_DISCARD; /* Do not execute a nested prefix in bad data. */
         return 0U;
     }
-    SleepDeal_RecordExternalComm();
+    Power_RecordActivity();
     if (port->protocol == SCI_MODBUS)
         Sci_ModbusProcessFrame(&port->message);
     else

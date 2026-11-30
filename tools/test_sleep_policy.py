@@ -31,19 +31,10 @@ def main():
         if sep and key: env[key]=value
     compiler=sorted((vs/'VC/Tools/MSVC').glob('*/bin/Hostx64/x64/cl.exe'))[-1]
     code=(ROOT/'tools/sleep_policy_cases.c').read_text(encoding='utf-8')
-    for marker,name in (('SLEEP_SOURCE','SleepDeal.c'),('RTC_SOURCE','rtc_sleep.c')):
-        text=(SOURCE/name).read_text(encoding='utf-8')
-        code=code.replace('/* '+marker+' */','\n'.join(line for line in text.splitlines() if not line.startswith('#include')))
-    afe=(SOURCE/'rtc_sleep_afe_sh367309.c').read_text(encoding='utf-8')
-    code=code.replace('/* AFE_WAKE_SOURCE */',afe[afe.index('UINT8 RtcSleep_AfePortHasAfeWake('):])
-    port=(SOURCE/'rtc_sleep_port.c').read_text(encoding='utf-8')
-    code=code.replace('/* RESET_SLEEP_SOURCE */',function(port,'void RtcSleep_PortCommitResetSleep('))
-    code=code.replace('/* RTC_STOP_SOURCE */',function(port,'void RtcSleep_PortEnterStop('))
-    monitor=(SOURCE/'System_Monitor.c').read_text(encoding='utf-8')
-    timer='static UINT32 s_persistent_error_tick;\nstatic UINT8 s_persistent_error_tracking;\n'
-    timer+=function(monitor,'void SystemRuntime_PausePersistentFailureTimers(')+'\n'
-    timer+=function(monitor,'void SystemRuntime_ObservePersistentFailures(')
-    code=code.replace('/* ERROR_SLEEP_SOURCE */',timer)
+    policy=(SOURCE/'Power.c').read_text(encoding='utf-8')
+    code=code.replace('/* POWER_SOURCE */',policy.replace('#include "main.h"',''))
+    afe=(SOURCE/'DataDeal.c').read_text(encoding='utf-8')
+    code=code.replace('/* AFE_WAKE_SOURCE */',function(afe,'UINT8 AFE_RtcNeedsRun('))
     path=output/'sleep.c'; path.write_text(code,encoding='utf-8')
     for mode in (0,1):
         exe=output/f'sleep-{mode}.exe'
@@ -69,8 +60,11 @@ def main():
     if result.returncode: raise RuntimeError(result.stdout+result.stderr)
     subprocess.run([str(exe)],cwd=output,check=True)
     clock=(ROOT/'tools/rtc_clock_cases.c').read_text(encoding='utf-8')
-    clock=clock.replace('/* RTC_INIT_SOURCE */',function(
-        (SOURCE/'RTC.c').read_text(encoding='utf-8'),'UINT8 Init_RTC('))
+    rtc=(SOURCE/'RTC.c').read_text(encoding='utf-8')
+    clock=clock.replace('/* RTC_INIT_SOURCE */',function(rtc,'UINT8 Init_RTC('))
+    clock=clock.replace('/* RTC_ALARM_SOURCE */','\n'.join(function(rtc,signature) for signature in (
+        'UINT8 RTC_ArmStopWakeup(', 'UINT8 RTC_DisableStopWakeup(',
+        'UINT8 RTC_IsStopWakeup(', 'void RTCAlarm_IRQHandler(')))
     path=output/'rtc-clock.c'; path.write_text(clock,encoding='utf-8')
     exe=output/'rtc-clock.exe'
     result=subprocess.run([str(compiler),'/nologo','/W3','/TC','/std:c11',str(path),

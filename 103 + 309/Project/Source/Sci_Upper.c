@@ -1451,7 +1451,7 @@ void Sci_WrReg_0x06_BMS_FunctionON(struct RS485MSG *s)
     switch (id)
     {
     case 10U:
-        LowPower_Request(DEEP_MODE);
+        Power_RequestStop();
         break;
     default:
         Sci_SetWrError(s, RS485_ERROR_DATA_INVALID);

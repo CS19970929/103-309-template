@@ -7,8 +7,6 @@ struct {UINT16 u16VCellMin,u16VCellMax,u16VCell[32];
     struct {struct {UINT8 b1CellUvp,b1CellOvp;} bits;} unMdlFault_Third;
     struct {UINT16 u16Soc,u16Soh,u16CapacityNow,u16CapacityFull,u16CapacityFactory,u16Cycle_times;} SocElement;
 } g_stCellInfoReport;
-enum {NORMAL_MODE,HICCUP_MODE,DEEP_MODE,NO_SLEEP};
-static struct {UINT8 mode;} g_stLowPowerRtcStatus;
 #define RS485_CMD_ADDR_BALANCE_OV 0x2300U
 #define RS485_ACK_POS 0U
 #define RS485_ACK_NEG 1U
@@ -26,7 +24,7 @@ static void persistence_boot(void)
     unsigned i;
     
     persistence_current_ma=0;tick=0;
-    persistence_sample_ok=1U;g_stLowPowerRtcStatus.mode=NO_SLEEP;
+    persistence_sample_ok=1U;
     assert(StorageFlash_InitParameters());
     InitData_SOC();
     afe_config_pending=0;

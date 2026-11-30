@@ -136,11 +136,9 @@ typedef struct
 extern Time_T  sys_time;
 
 void InitIO(void);
-void InitWakeUp_Base(void);
-void InitWakeUp_RTCMode(void);
-void InitWakeUp_DeepMode(void);
-void IOstatus_Base(void);
-void IOstatus_RTCMode(void);
+void Board_ArmStopWake(UINT8 communication_wake);
+void Board_ReleaseAfeBus(void);
+void IOstatus_RTCMode(UINT8 product_off);
 void IOstatus_DeepMode(void);
 void LowPower_ClearWakeupPending(void);
 void LowPower_DisableWakeupExti(void);

@@ -42,6 +42,7 @@ typedef struct {
 
 UINT16 StorageFlash_GetDiagnostics(void);
 void StorageFlash_ReportSocFailure(void);
+UINT8 StorageFlash_SaveRuntime(void);
 UINT8 StorageFlash_InitParameters(void);
 UINT8 StorageFlash_SaveParameters(void);
 UINT8 StorageFlash_ResetConfig(void);

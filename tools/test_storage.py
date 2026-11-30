@@ -88,12 +88,10 @@ def main():
     code = code.replace('/* SOC_PERSISTENCE_TESTS */', cases.replace('/* SOC_AND_PARAMETER_SOURCE */', soc))
     runtime_cases = (ROOT / 'tools/storage_runtime_cases.c').read_text(encoding='utf-8')
     runtime = (SOURCE / 'Runtime.c').read_text(encoding='utf-8')
-    monitor = (SOURCE / 'System_Monitor.c').read_text(encoding='utf-8')
     runtime_source = '\n'.join(line for line in runtime.splitlines() if not line.startswith('#include'))
-    runtime_source += '\n' + function('void SystemRuntime_ObservePersistentFailures(', monitor)
     code = code.replace('/* STORAGE_RUNTIME_TESTS */',
                         runtime_cases.replace('/* IAP_SOURCE */', iap_source)
-                                     .replace('/* RUNTIME_AND_DELAY_SOURCE */', runtime_source))
+                                     .replace('/* RUNTIME_SOURCE */', runtime_source))
     path = output / 'storage.c'
     path.write_text(code, encoding='utf-8')
     exe = output / 'storage.exe'

@@ -9,6 +9,7 @@
 
 #define MTP_CONF			0x40
 #define MTP_BALANCEH		0x41
+#define MTP_BSTATUS1		0x43
 #define MTP_BSTATUS3		0x45
 #define MTP_TEMP1			0x46
 #define MTP_ADC2			0x6E
@@ -62,7 +63,6 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf);
 UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf);
 /* Only the main-loop monitor consumes final MTP transaction failures. */
 UINT8 AFE_TakeCommFailure(void);
-void InitAFE1_Sleep(void);
 void InitAFE1(void);
 /* The read result governs protection/SOC. Readable values can still be reported. */
 enum {

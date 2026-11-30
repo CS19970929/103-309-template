@@ -37,6 +37,8 @@
 
 // <q> Enable RTC
 #define PROJECT_CFG_RTC_ENABLE 1
+// <o> RUN inactivity before RTC sleep, seconds <1-3600>
+#define PROJECT_CFG_RTC_IDLE_SECONDS 5U
 
 // </h>
 
@@ -44,9 +46,9 @@
 #define PROJECT_SWITCH_MAINTAINED 0
 #define PROJECT_SWITCH_PUSHBUTTON 1
 // <o> Switch mode
-//   <0=> Maintained: shorted RUN, open NORMAL (50 ms debounce)
-//   <1=> Pushbutton: hold 3 s NORMAL; HICCUP IRQ wake/restart hold; NORMAL/DEEP 1 s wake/release
-// <i> Both modes retain charger wake and protective DEEP priority.
+//   <0=> Maintained: shorted RUN, open requests product off (50 ms debounce)
+//   <1=> Pushbutton: hold 3 s to turn off; product off and STOP need 1 s to wake
+// <i> Both switches retain charger wake and protective STOP priority.
 // <i> Maintained mode stays RUN while charger input is active; opening takes effect after removal.
 #ifndef PROJECT_CFG_SWITCH_MODE
 #define PROJECT_CFG_SWITCH_MODE 1

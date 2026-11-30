@@ -34,7 +34,7 @@ typedef enum _LogEventArray {
 void LogRecord_Init(void);
 void App_LogRecord(void);
 void LogRecord_RequestStartup(void);
-void LogRecord_RecordSleep(void);
+void LogRecord_AppendSleep(void);
 void LogRecord_AddElapsedSeconds(UINT32 seconds);
 void LogRecord_Save(void);
 void Sci_ACK_0x03_ReadRegs_EventRecord(UINT8 t_u8BuffTemp[]);

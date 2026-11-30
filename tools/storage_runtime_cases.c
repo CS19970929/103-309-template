@@ -1,20 +1,19 @@
-/* Uses the real Flash, Runtime, SOC and persistent-failure timer. Only board
- * peripherals and the transport polling functions are replaced on the host. */
+/* Uses real Flash, Runtime and SOC. Sleep-policy timing is tested separately. */
+#include "Power.h"
 static struct { UINT32 CSR; } host_rcc;
 #define RCC (&host_rcc)
-static UINT32 s_persistent_error_tick;
-static UINT8 s_persistent_error_tracking;
 static UINT8 ctl_low, afe_initialized, uart_initialized, timer_initialized;
-static UINT8 uart_busy;
-static UINT32 mos_closes, samples, uart_polls, iap_polls, deep_entries;
+static UINT32 mos_closes, samples, uart_polls, iap_polls, power_polls;
+static BMS_MODE test_mode;
+static UINT8 power_core_initialized;
 static volatile UINT8 u8FlashUpdateFlag;
 static unsigned resets, fault_irq_disabled;
 
-static UINT16 BootFlag_Read(void) { return FLASH_NORMAL_SLEEP_VALUE; }
+UINT16 BootFlag_Read(void) { return FLASH_NORMAL_SLEEP_VALUE; }
 static void RCC_ClearFlag(void) { RCC->CSR=0U; }
-static void Init_RTC(void) {}
+void Power_InitRtc(void) {}
 static void InitDelay(void) {}
-static void SleepDeal_HandleBootSleepStartup(void) {}
+void Power_WaitForStopWake(UINT16 flag) { assert(flag==FLASH_NORMAL_SLEEP_VALUE); }
 static void jtag_disableAndConfIO(void) {}
 static void InitNVIC(void) {}
 static void InitIO(void) { ctl_low=1U; }
@@ -42,9 +41,8 @@ static void App_CommonUpper(void) { assert(uart_initialized); ++uart_polls; }
 static void host_apply_flash_update(void);
 void App_FlashUpdate(void) { ++iap_polls; host_apply_flash_update(); }
 static void App_LogRecord(void) {}
-static void LowPower_Request(int mode) { g_stLowPowerRtcStatus.mode=(UINT8)mode; }
-static UINT8 Sci_IsAnyPortBusy(void) { return uart_busy; }
-static void rtc_sleep(void) { if (g_stLowPowerRtcStatus.mode==DEEP_MODE) ++deep_entries; }
+BMS_MODE Power_Mode(void) { return test_mode; }
+void Power_Run(UINT8 core_initialized) { ++power_polls; power_core_initialized=core_initialized; }
 
 void SystemRuntime_CaptureFaultSnapshot(void) {}
 void InitSystemMonitorData_EEPROM(void) {}
@@ -59,30 +57,30 @@ static UINT8 Fault_ApplyMosPermits(UINT8 charge, UINT8 discharge)
 }
 
 /* IAP_SOURCE */
-/* RUNTIME_AND_DELAY_SOURCE */
+/* RUNTIME_SOURCE */
 
 static void test_storage_runtime(void)
 {
-    ctl_low=afe_initialized=uart_initialized=timer_initialized=uart_busy=0U;
-    mos_closes=samples=uart_polls=iap_polls=deep_entries=0U;
-    g_stLowPowerRtcStatus.mode=NO_SLEEP;
+    ctl_low=afe_initialized=uart_initialized=timer_initialized=0U;
+    mos_closes=samples=uart_polls=iap_polls=power_polls=0U;
+    test_mode=BMS_RUN;
     memset((void *)FLASH_STORAGE_BEGIN,0xFF,8192U);
     *(UINT16 *)FLASH_CONFIG_A=0x1111U;
     RCC->CSR=RCC_CSR_SFTRSTF;
     cut_after=0; /* Actual failure to initialize CONFIG, independent of its prior format. */
     Runtime_Boot();
     cut_after=-1;
-    assert(s_runtime_mode==RUNTIME_STORAGE_FAULT_AT_BOOT && ctl_low && !afe_initialized);
+    assert(!s_core_initialized && ctl_low && !afe_initialized);
     assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
     assert(g_stCellInfoReport.u16VCell[31]==61001U);
     Runtime_RunOnce();
-    assert(uart_polls==1U && iap_polls==1U && !samples && !deep_entries);
+    assert(uart_polls==1U && iap_polls==1U && !samples && power_polls==1U && !power_core_initialized);
 
     assert(StorageFlash_ResetConfig()); mos_closes=0U;
     RCC->CSR=RCC_CSR_IWDGRSTF;
     cut_after=mutations; /* Statistics failure must not prevent entering RUN. */
     Runtime_Boot();
-    assert(s_runtime_mode==RUNTIME_RUN && afe_initialized && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    assert(s_core_initialized && afe_initialized && !SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
     StorageFlash_FlushStatistics();
     assert(StorageFlash_GetDiagnostics() & STORAGE_ERROR_STATS);
     Runtime_RunOnce();
@@ -96,21 +94,19 @@ static void test_storage_runtime(void)
     StorageFlash_ReportSocFailure();
     assert((StorageFlash_GetDiagnostics() & 15U)==15U);
     Runtime_RunOnce();
-    assert(s_runtime_mode==RUNTIME_RUN && samples==2U && !mos_closes);
+    assert(s_core_initialized && samples==2U && !mos_closes);
     cut_after=-1;
 
     assert(Storage_SaveConfig(0)==0);
     SystemError_SetActive(ERROR_EEPROM_STORE,1U);
     tick=UINT32_MAX-100U;
     Runtime_RunOnce();
-    assert(s_runtime_mode==RUNTIME_STORAGE_FAULT_IN_RUN && mos_closes==1U);
+    assert(s_core_initialized && power_core_initialized && ctl_low);
     assert(samples==2U && uart_polls==4U && iap_polls==4U);
-    tick+=30000U;
-    uart_busy=1U;
-    Runtime_RunOnce(); assert(!deep_entries);
-    uart_busy=0U;
-    Runtime_RunOnce(); assert(deep_entries==1U);
-    puts("PASS runtime: Flash-domain isolation, initial diagnostics and IAP service, busy UART delays DEEP");
+    test_mode=BMS_RTC;
+    Runtime_RunOnce();
+    assert(samples==2U && uart_polls==4U && iap_polls==4U && power_polls==5U);
+    puts("PASS runtime: Flash-domain isolation, boot diagnostics/IAP service and RTC skips RUN workload");
 }
 
 static void test_iap_snapshots(void)

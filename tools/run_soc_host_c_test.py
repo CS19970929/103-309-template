@@ -48,8 +48,8 @@ def run():
                   'static void Sci_WriteWordsFromRequest(', 'static void Sci_ApplyOtherElementSideEffects(',
                   'void Sci_WrRegs_0x10_OtherElement(', 'void Sci_WrReg_0x06_SetSocOnce(')
     production += '\n'.join(function(sci, signature) for signature in signatures)
-    production += '\n'.join(line for line in (SOURCE / 'LowPowerSleep.c').read_text(encoding='utf-8').splitlines()
-                            if not line.startswith('#include'))
+    production += function((SOURCE / 'Flash.c').read_text(encoding='utf-8'),
+                           'UINT8 StorageFlash_SaveRuntime(')
     cases = (ROOT / 'tools/soc_host_c_test.c').read_text(encoding='utf-8')
     cases = cases.replace('/* SMOOTHING_TESTS */', (ROOT / 'tools/soc_smoothing_cases.c').read_text(encoding='utf-8'))
     code = cases.replace('/* PARAMETER_TYPES */', parameters).replace('/* PRODUCTION_SOURCE */', production)

@@ -141,7 +141,7 @@ static UINT8 Fault_WriteMos(UINT8 charge_on, UINT8 discharge_on, UINT8 allow_ena
 
 UINT8 Fault_CanOpenCtl(void)
 {
-    return (UINT8)(s_host_mos_off != 3U &&
+    return (UINT8)(!Power_MosBlocked() && s_host_mos_off != 3U &&
         !g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp &&
         !SystemError_IsActive(ERROR_STATUS_TEMP_BREAK) &&
         !StorageFlash_ConfigRestartPending() &&
@@ -174,7 +174,7 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
     }
 
     /* Common shutdowns must never be released by reverse current. */
-    if (g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp ||
+    if (Power_MosBlocked() || g_stCellInfoReport.unMdlFault_Third.bits.b1TmosOtp ||
         SystemError_IsActive(ERROR_STATUS_TEMP_BREAK) ||
         s_host_mos_off == 3U || (!charge_on && !discharge_on))
         return Fault_WriteMos(0U, 0U, 0U);

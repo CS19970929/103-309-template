@@ -533,12 +533,6 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf)
 	return result;
 }
 
-void InitAFE1_Sleep(void)
-{
-    initAFE1_IIC();
-    (void)AFE_IsReady();
-}
-
 void initAFE1_IIC(void)
 {
 	Board_InitIoGroup(BOARD_INIT_AFE_I2C);
