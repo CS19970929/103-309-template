@@ -16,7 +16,6 @@ struct HOST_AFE_PARAMETERS AFE_Parameters_RS485_Struction;
 volatile struct SYSTEM_ERROR System_ErrFlag;
 
 UINT8 SeriesNum = 10U;
-UINT8 AFE_ParametersApplied(void) { return 1U; }
 struct HOST_LOW_POWER_STATUS g_stLowPowerRtcStatus = {NO_SLEEP};
 static UINT16 s_host_typec_out_current_mA;
 static UINT32 s_host_vbat_mV;
@@ -294,7 +293,7 @@ static void host_tick(UINT16 vmax, UINT16 vmin, UINT16 ichg, UINT16 idsg)
 	for (i=0U; i<32U; ++i) g_stCellInfoReport.u16VCell[i] = i<SeriesNum ? vmin : 61001U;
 	g_stCellInfoReport.u16VCell[0] = vmax;
 	++s_host_afe_current_sample_seq;
-	App_SOC(1U, 1U);
+	App_SOC(1U);
 }
 
 static void host_pack_step(double *cap_now, UINT16 idsg_a10, UINT16 ichg_a10)

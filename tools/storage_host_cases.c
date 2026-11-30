@@ -23,6 +23,7 @@ static UINT32 SysTime_Get10msTickCount(void) { return tick; }
 struct RS485MSG;
 #include "LogRecord.h"
 static int mutations, cut_after=-1, errors, error_after_commit;
+static int erase_verify_failed, program_verify_failed;
 static UINT8 host_active_errors[ERROR_NUM+1];
 UINT8 System_ERROR_UserCallback(enum SYSTEM_ERROR_COMMAND error) {
     if(error==ERROR_EEPROM_STORE) ++errors;
@@ -45,16 +46,19 @@ static FLASH_Status FLASH_ErasePage(uint32_t address) {
     assert(address>=FLASH_STORAGE_BEGIN && address<=FLASH_STORAGE_END-1024);
     assert((address & 1023)==0);
     if(!mutation_allowed()) return FLASH_ERROR_PG;
-    ++mutations; memset((void *)(uintptr_t)address,0xFF,1024); return FLASH_COMPLETE;
+    ++mutations; memset((void *)(uintptr_t)address,0xFF,1024);
+    if (erase_verify_failed)
+        *(UINT16 *)(address+1022U)=0U;
+    return FLASH_COMPLETE;
 }
 static FLASH_Status FLASH_ProgramHalfWord(uint32_t address,uint16_t value) {
     UINT16 *p=(UINT16 *)(uintptr_t)address;
     assert(address>=FLASH_STORAGE_BEGIN && address<FLASH_STORAGE_END && !(address & 1));
     if(!mutation_allowed()) return FLASH_ERROR_PG;
-    assert((*p & value)==value); ++mutations; *p=value;
+    assert((*p & value)==value); ++mutations;
+    *p=program_verify_failed ? 0U : value;
     return error_after_commit && value==0xA55A ? FLASH_ERROR_PG : FLASH_COMPLETE;
 }
-static UINT16 FlashReadOneHalfWord(UINT32 address) { return *(UINT16 *)(uintptr_t)address; }
 static void host_storage_init(void) {
     assert(VirtualAlloc((void *)0x08000000,0x20000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)==(void *)0x08000000);
     memset((void *)0x08000000,0xFF,0x20000);
@@ -81,7 +85,7 @@ static unsigned char saved[8192];
 static void save_flash(void) { memcpy(saved,(void *)FLASH_STORAGE_BEGIN,sizeof(saved)); }
 static void restore_flash(void) {
     memcpy((void *)FLASH_STORAGE_BEGIN,saved,sizeof(saved)); mutations=0; cut_after=-1;
-    s_config_address=0U;
+    s_config_ready=0U;
 }
 static void reload_log(void)
 {
@@ -341,7 +345,7 @@ static void test_config(void)
     }
     restore_flash();assert(StorageFlash_InitParameters());
     assert(Storage_SaveConfig(&candidate));
-    next=s_config_address==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
+    next=Storage_FindSnapshot(&s_config_area,0)==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
     actual=candidate; actual.mos_hot_release_offset_dc=actual.mos_hot_offset_dc;
     mutations=0;assert(!Storage_SaveConfig(&actual) && !mutations);
     assert(Storage_Erase(next));
@@ -373,15 +377,36 @@ static void test_config(void)
     for(i=0;i<8192;i++) assert(((const UINT8 *)0x0801C000U)[i]==0xB7U);
     {
         CONFIG_DATA trusted;
-        UINT32 active=s_config_address, previous_page=active==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
+        UINT32 active=Storage_FindSnapshot(&s_config_area,0);
+        UINT32 previous_page=active==FLASH_CONFIG_A ? FLASH_CONFIG_B : FLASH_CONFIG_A;
         assert(Storage_LoadConfig(&trusted));
         *(UINT8 *)(active+sizeof(STORAGE_RECORD))^=1U;
         assert(Storage_LoadConfig(&actual) && !memcmp(&actual,&trusted,sizeof(actual)));
         assert(Storage_FindSnapshot(&s_config_area,0)==previous_page);
-        assert(StorageFlash_SetBaudMode(3U) && s_config_address==active);
+        assert(StorageFlash_SetBaudMode(3U) && Storage_FindSnapshot(&s_config_area,0)==active);
         assert(Storage_RecordValid(previous_page,STORAGE_CONFIG_MAGIC,sizeof(CONFIG_DATA)));
     }
-    printf("PASS config: %d cut points, old/nonblank defaults, capacity guard, fallback, no-op and config-only reset\n",writes+1);
+    /* A peripheral COMPLETE status still needs page and body readback. */
+    assert(Storage_LoadConfig(&actual) && actual.baud_mode==3U);
+    erase_verify_failed=1;
+    assert(!StorageFlash_SetBaudMode(2U) && StorageFlash_GetBaudMode()==3U);
+    assert(!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
+    erase_verify_failed=0; program_verify_failed=1;
+    assert(!StorageFlash_SetBaudMode(2U) && StorageFlash_GetBaudMode()==3U);
+    program_verify_failed=0;
+    assert(StorageFlash_InitParameters() && StorageFlash_GetBaudMode()==3U);
+    assert(StorageFlash_SetBaudMode(2U));
+
+    /* Sequence zero succeeds UINT32_MAX. The older page is still valid. */
+    assert(Storage_Erase(FLASH_CONFIG_A) && Storage_Erase(FLASH_CONFIG_B));
+    assert(Storage_WriteRecord(FLASH_CONFIG_A,STORAGE_CONFIG_MAGIC,UINT32_MAX,&actual,sizeof(actual)));
+    assert(StorageFlash_InitParameters() && StorageFlash_GetBaudMode()==3U);
+    assert(StorageFlash_SetBaudMode(2U));
+    assert(Storage_RecordValid(FLASH_CONFIG_A,STORAGE_CONFIG_MAGIC,sizeof(CONFIG_DATA)));
+    assert(((const STORAGE_RECORD *)FLASH_CONFIG_B)->sequence==0U);
+    assert(StorageFlash_InitParameters() && StorageFlash_GetBaudMode()==2U);
+
+    printf("PASS config: %d cut points, old/nonblank defaults, bounds, readback errors, sequence wrap, fallback and reset\n",writes+1);
 }
 
 static void test_state_rotation(void)

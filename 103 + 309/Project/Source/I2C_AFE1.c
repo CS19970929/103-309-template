@@ -533,19 +533,10 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf)
 	return result;
 }
 
-// 0为sleep模式，1为idle模式
-void InitAFE1_Sleep(UINT8 mode)
+void InitAFE1_Sleep(void)
 {
-	Board_InitIoGroup(BOARD_INIT_AFE_I2C);
-
-	AFE_IsReady();
-	// 因为已经初始化过了，休眠的时候调用，不需要再次初始化参数
-	// 这玩意会复位模拟前端，导致MOS开关打开关闭反复
-
-	if (mode)
-	{
-		SH367309_Enable_AFE_Wdt_Cadc_Drivers();
-	}
+    initAFE1_IIC();
+    (void)AFE_IsReady();
 }
 
 void initAFE1_IIC(void)

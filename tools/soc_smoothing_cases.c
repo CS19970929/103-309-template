@@ -2,7 +2,7 @@
 static void smooth_tick(INT32 ma,UINT16 minimum,UINT16 maximum,UINT8 valid,UINT8 faults)
 {
     host_current_ma=ma;set_voltages(minimum,maximum);host_tick+=20U;
-    App_SOC(valid,faults);
+    App_SOC((UINT8)(valid && faults));
 }
 static void smooth_seconds(UINT32 seconds,INT32 ma,UINT16 minimum,UINT16 maximum)
 {
@@ -131,17 +131,15 @@ static void test_smooth_timing_and_invalid(void)
     assert(!SOC_HasPendingFull());
     smooth_seconds(9,0,3300,3550);assert(SOC_HasPendingFull());
     before=s_soc.now_as10;
-    for(i=0;i<1000;i++) App_SOC(1,1);
+    for(i=0;i<1000;i++) App_SOC(1U);
     assert(s_soc.now_as10==before);
-    host_tick+=100000U;App_SOC(1,1);assert(s_soc.now_as10==before);
+    host_tick+=100000U;App_SOC(1U);assert(s_soc.now_as10==before);
     for(i=0;i<30;i++) smooth_tick(0,3300,3550,0,1);
     assert(s_soc.now_as10==before);
     for(i=0;i<30;i++) smooth_tick(0,3300,3550,1,0);
     assert(s_soc.now_as10==before);
-    afe_config_pending=1;smooth_seconds(10,0,3300,3550);
-    assert(s_soc.now_as10==before);afe_config_pending=0;
-    set_voltages(0,3550);host_tick+=20;App_SOC(1,1);assert(s_soc.now_as10==before);
-    SeriesNum=17;set_voltages(3300,3550);host_tick+=20;App_SOC(1,1);
+    set_voltages(0,3550);host_tick+=20;App_SOC(1U);assert(s_soc.now_as10==before);
+    SeriesNum=17;set_voltages(3300,3550);host_tick+=20;App_SOC(1U);
     assert(s_soc.now_as10==before);
     SeriesNum=7;set_voltages(2700,4100);
     assert(!SOC_CellVoltagesValid()); /* Stable boot-time disconnection case. */

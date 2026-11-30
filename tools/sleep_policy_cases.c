@@ -107,7 +107,7 @@ static void BKP_WriteBackupRegister(int reg,UINT16 value) { bkp[reg]=value; }
 static UINT16 BKP_ReadBackupRegister(int reg) { return bkp[reg]; }
 static UINT8 LowPowerSleep_SaveResetState(void) { ++sleep_save_calls; return sleep_save_ok; }
 static void StorageFlash_FlushStatistics(void) {}
-static void InitAFE1_Sleep(int n) {}
+static void InitAFE1_Sleep(void) {}
 static UINT8 AFE_Sleep(void) { ++afe_sleep_calls; return afe_sleep_ok; }
 static void fake_reset(void) { ++deep_calls; }
 #define MCU_RESET() fake_reset()

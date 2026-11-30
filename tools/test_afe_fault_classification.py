@@ -61,9 +61,7 @@ static void DataLoad_CellVoltMaxMinFind(void) {}
 static void DataLoad_Temperature(void) {}
 static void DataLoad_TemperatureMaxMinFind(void) {}
 static void DataLoad_Current(void) {}
-static void App_SOC(UINT8 data_ok, UINT8 status_ok) {
-    (void)status_ok; soc_data_ok=data_ok;
-}
+static void App_SOC(UINT8 data_ok) { soc_data_ok=data_ok; }
 static void SleepDeal_UpdateOverdischarge(UINT8 uv, UINT8 data_ok) {
     (void)uv; (void)data_ok;
 }
@@ -257,10 +255,8 @@ def main():
     stubs = stubs.replace("struct { UINT8 SC, PF; }", "struct { UINT8 SC, PF, UV; }")
     stubs = stubs.replace("} REG_BSTATUS1;", "} REG_BSTATUS1;\n"
                          "    struct { struct { UINT8 EEPR_WR; } bits; } REG_BSTATUS3;")
-    stubs = stubs.replace("static UINT8 AFE_RunSampleOk(void) { return afe_sample_ok; }",
-                          "UINT8 AFE_RunSampleOk(void);")
-    stubs = stubs.replace("static UINT32 SysTime_Get200msTaskAge(void) { return tick - dispatch_tick; }",
-                          "UINT32 SysTime_Get200msTaskAge(void);")
+    stubs = stubs.replace(function(stubs, "static UINT8 AFE_RunSampleOk("),
+                          "UINT8 AFE_RunSampleOk(void);\nUINT32 SysTime_Get200msTaskAge(void);\n")
     stubs = stubs.replace(
         "static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }",
         "UINT8 AFE_ParametersApplied(void);")
@@ -274,7 +270,7 @@ def main():
     driver = "".join(function(driver, sig) for sig in (
         "static UINT8 SH367309_WriteConfBits(", "UINT8 SH367309_SetMosPermits("))
     defines = "\n".join(line for line in data.splitlines() if line.startswith(
-        ("#define AFE_CONFIRM_", "#define AFE_FAULT_", "#define AFE_RECOVERY_", "#define AFE_CONFIG_"))) + "\n"
+        ("#define AFE_CONFIRM_", "#define AFE_FAULT_", "#define AFE_MAX_CYCLE_GAP_", "#define AFE_CONFIG_"))) + "\n"
     types = data[data.index("/* Positive streaks"):data.index("UINT16 g_u16CalibCoefK")]
     types = types.replace("static AFE_CURRENT_RUNTIME s_current;\n", "")
     types = "typedef int8_t INT8;\n" + types

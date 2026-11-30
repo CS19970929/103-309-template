@@ -26,7 +26,6 @@ void FaultWarnRecord2(enum FaultFlag num)
 /* Only this module changes the software overcurrent latches and recovery time. */
 #define FAULT_REVERSE_CURRENT_A10 10U
 #define FAULT_CURRENT_RECOVERY_TICKS 3000U
-#define FAULT_REVERSE_MAX_AGE_TICKS 50U
 static UINT16 s_charge_recovery_ticks;
 static UINT16 s_discharge_recovery_ticks;
 
@@ -155,10 +154,7 @@ UINT8 Fault_CanOpenCtl(void)
 
 UINT8 Fault_ApplyMosPermits(UINT8 charge_on, UINT8 discharge_on)
 {
-    /* Host and thermal requests also reach this path between RUN samples.
-     * Use the dispatch clock to bound how long they can spend reverse evidence. */
-    UINT8 reverse_valid = (UINT8)(AFE_RunSampleOk() &&
-        SysTime_Get200msTaskAge() <= FAULT_REVERSE_MAX_AGE_TICKS);
+    UINT8 reverse_valid = AFE_RunSampleOk();
     UINT8 charge_block;
     UINT8 discharge_block;
 

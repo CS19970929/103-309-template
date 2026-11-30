@@ -82,7 +82,6 @@ UINT32 SysTime_Get10msTickCount(void);
 enum {NORMAL_MODE,HICCUP_MODE,DEEP_MODE,NO_SLEEP};
 struct HOST_LOW_POWER_STATUS {UINT8 mode;};
 extern struct HOST_LOW_POWER_STATUS g_stLowPowerRtcStatus;
-UINT8 AFE_ParametersApplied(void);
 extern UINT8 SeriesNum;
 #endif
 """

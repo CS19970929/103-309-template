@@ -146,8 +146,7 @@ int main(void) {
 FAULT_STUBS = r'''
 static UINT8 afe_sample_ok=1U;
 static UINT32 dispatch_tick;
-static UINT8 AFE_RunSampleOk(void) { return afe_sample_ok; }
-static UINT32 SysTime_Get200msTaskAge(void) { return tick - dispatch_tick; }
+static UINT8 AFE_RunSampleOk(void) { return (UINT8)(afe_sample_ok && tick - dispatch_tick <= 50U); }
 enum { AFE_SAMPLE_OK, AFE_SAMPLE_IO_ERROR, AFE_SAMPLE_NTC_ERROR, AFE_SAMPLE_CELL_ERROR };
 static UINT8 AFE_HasDataFault(void) { return 0U; }
 static void SOC_PauseCalibration(void) {}

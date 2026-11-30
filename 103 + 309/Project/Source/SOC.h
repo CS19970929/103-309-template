@@ -8,7 +8,7 @@
 enum SOC_TABLE_SELECT { SOC_TABLE_LIFEPO = 1, SOC_TABLE_TERNARYLI = 2 };
 
 void InitData_SOC(void);
-void App_SOC(uint8_t sample_valid, uint8_t fault_valid);
+void App_SOC(uint8_t sample_valid);
 void SOC_PauseCalibration(void);
 void SOC_ResetVoltageCalibration(void);
 /* Verified UV forces precise zero immediately; protection may not wait for Flash. */

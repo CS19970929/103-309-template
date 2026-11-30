@@ -16,7 +16,6 @@ static struct {UINT8 mode;} g_stLowPowerRtcStatus;
 #define RS485_ERROR_DATA_INVALID 3U
 struct RS485MSG {UINT8 u16Buffer[80],AckType,ErrorType;};
 static UINT8 afe_config_pending;
-static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }
 static UINT8 AFE_PreflightSettings(UINT16 a, UINT16 b, UINT16 c) { return 1U; }
 static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
 static void AFE_RequestParameterApply(void) { afe_config_pending=1; }
@@ -48,7 +47,7 @@ static void run_capacity_change_sample(void)
 {
     persistence_current_ma=-5000;
     tick+=20U;
-    App_SOC(1U,1U);
+    App_SOC(1U);
 }
 
 static void test_soc_persistence(void)
@@ -113,7 +112,7 @@ static void test_soc_persistence(void)
 
     persistence_current_ma=-100; mutations=0;
     g_stCellInfoReport.u16VCellMin=g_stCellInfoReport.u16VCell[1]=3040U;
-    for(i=0;i<150U;i++) {tick+=20U;App_SOC(1,1);}
+    for(i=0;i<150U;i++) {tick+=20U;App_SOC(1);}
     assert(!mutations && s_soc.low_entry_as10);
     entry=s_soc.low_entry_as10;
     assert(SOC_SaveSnapshot());
@@ -125,7 +124,7 @@ static void test_soc_persistence(void)
 
     persistence_current_ma=200;
     g_stCellInfoReport.u16VCellMax=g_stCellInfoReport.u16VCell[0]=3550U;
-    for(i=0;i<60U;i++) {tick+=20U;App_SOC(1,1);}
+    for(i=0;i<60U;i++) {tick+=20U;App_SOC(1);}
     assert(SOC_HasPendingFull() && SOC_SaveSnapshot());
     before=s_soc.now_as10;
     persistence_boot();

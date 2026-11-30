@@ -46,13 +46,7 @@ UINT8 AFE_Sleep(void)
 	return MTPWrite(MTP_CONF, 1U, &conf);
 }
 
-// 进入IDLE模式
-// 1，有错误，不能进入
-
-// 进入休眠模式
-
-// 1，出问题，同时上报系统AFE错误
-// 0，没问题
+/* The initial VADC conversion may take several polls. */
 UINT8 AFE_IsReady(void)
 {
     UINT8 attempt, flags;
@@ -64,22 +58,6 @@ UINT8 AFE_IsReady(void)
     }
     return 1U;
 }
-
-// 1：状态查询失败。0：成功
-
-/*******************************************************************************
-Function:EnableAFEWdtCadc()
-Description:使能CHG&DSG&PCHG输出，且使能WDT和CADC模块
-Input:
-Output:
-Others:
-*******************************************************************************/
-void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void)
-{
-    Fault_ApplyMosPermits(1U, 1U);
-}
-
-// 1：修改失败。0：修改成功
 
 /* CONF permits are independent of BSTATUS3's physical MOS output. */
 static UINT8 SH367309_WriteConfBits(UINT8 mask, UINT8 value, UINT8 allow_enable)
@@ -197,47 +175,22 @@ void Fault_ChangeToMCU(void)
 	SH367309_RecordFaultOnActive(&su8_CellDsgOtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.OTD, CellDsgOTp_Third);
 }
 
-static UINT8 App_SH367309_Monitor(void)
-{
-	if (MTPRead(MTP_BALANCEH, 5, &SH367309_Reg_Store.u8_MTP_BALANCEH))
-	{
-		SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
-								   SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
-
-		Fault_ChangeToMCU();
-		// 观察类型，不能被置位，置位说明有问题，配置不对
-		// SH367309_Reg_Store.REG_BSTATUS1.bits.PF;
-		// SH367309_Reg_Store.REG_BSTATUS1.bits.WDT;
-		// SH367309_Reg_Store.REG_BSTATUS3.bits.L0V;
-		// SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR;
-        SystemError_SetActive(ERROR_EEPROM_COM, SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR);
-        if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR) close_ctlc();
-
-		if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
-		{
-			System_ERROR_UserCallback(ERROR_SPI);
-		}
-
-		if (SH367309_Reg_Store.REG_BSTATUS1.bits.WDT)
-		{
-			System_ERROR_UserCallback(ERROR_UPPER);
-		}
-
-		if (SH367309_Reg_Store.REG_BSTATUS3.bits.L0V)
-		{
-			System_ERROR_UserCallback(ERROR_CLIENT);
-		}
-		return 1U;
-	}
-	else
-	{
-		// 读取失败，要做点什么事情？
-		// 进入深度休眠咯？
-	}
-	return 0U;
-}
-
 UINT8 App_SH367309(void)
 {
-    return App_SH367309_Monitor();
+    if (!MTPRead(MTP_BALANCEH, 5U, &SH367309_Reg_Store.u8_MTP_BALANCEH))
+        return 0U;
+
+    SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
+                               SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
+    Fault_ChangeToMCU();
+    SystemError_SetActive(ERROR_EEPROM_COM, SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR);
+    if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
+        close_ctlc();
+    if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
+        System_ERROR_UserCallback(ERROR_SPI);
+    if (SH367309_Reg_Store.REG_BSTATUS1.bits.WDT)
+        System_ERROR_UserCallback(ERROR_UPPER);
+    if (SH367309_Reg_Store.REG_BSTATUS3.bits.L0V)
+        System_ERROR_UserCallback(ERROR_CLIENT);
+    return 1U;
 }

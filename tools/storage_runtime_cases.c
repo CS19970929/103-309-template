@@ -125,7 +125,7 @@ static void test_iap_snapshots(void)
     persistence_boot(); reload_log();
     StorageFlash_InitStatistics(RCC_CSR_PORRSTF,BOOT_FLAG_RESET_VALUE);
     assert(SOC_RequestSetOnce(80U));
-    persistence_current_ma=-5000; tick+=20U; App_SOC(1U,1U);
+    persistence_current_ma=-5000; tick+=20U; App_SOC(1U);
     running_capacity=s_soc.now_as10;
     LogRecord_Append(BMS_START_UP);
     cut_after=mutations; StorageFlash_UpdateFaultStatistics(1U); cut_after=-1;
@@ -144,7 +144,7 @@ static void test_iap_snapshots(void)
     assert(StorageFlash_ReadStatistics(counts) && counts[0]==1U && counts[10]==1U);
 
     /* A storage failure cannot strand the product in RUN or erase the old image. */
-    persistence_current_ma=-5000; tick+=20U; App_SOC(1U,1U);
+    persistence_current_ma=-5000; tick+=20U; App_SOC(1U);
     LogRecord_Append(CHG_OTP);
     cut_after=mutations; u8FlashUpdateFlag=APP_RESTART_IAP; App_FlashUpdate(); cut_after=-1;
     assert(resets==2U && AppUpgrade_IsIapRequested());

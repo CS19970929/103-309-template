@@ -234,10 +234,13 @@ UINT8 Fault_ApplyMosPermits(UINT8 charge, UINT8 discharge) { assert(!charge && !
 '''
 combo+='\n'.join(line for line in (src/'ProductionID.c').read_text(encoding='utf-8').splitlines()
                 if not line.startswith('#include'))+'\n'
-combo+='''
-static UINT8 afe_sample_ok;
-static UINT8 AFE_RunSampleOk(void) { return afe_sample_ok; }
-'''
+combo += """static struct { INT8 streak; UINT8 fault; } s_afe_comm={3,0}, s_afe_sample;
+static UINT32 sample_dispatch_tick;
+static UINT8 AFE_ParametersApplied(void) { return 1U; }
+static UINT32 SysTime_Get200msTaskAge(void) { return tick - sample_dispatch_tick; }
+"""
+combo += next(line for line in data.splitlines() if line.startswith('#define AFE_MAX_CYCLE_GAP_TICKS')) + '\n'
+combo += func(data, 'UINT8 AFE_RunSampleOk(')
 soc_source=(src/'SOC.c').read_text(encoding='utf-8')
 combo+='\n'.join(line for line in soc_source.splitlines() if line.startswith('#define SOC_TIME_'))+'\n'
 combo+=func(soc_source,'UINT16 SOC_GetRemainingMinutes(')

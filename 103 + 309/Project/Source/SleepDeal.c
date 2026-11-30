@@ -117,7 +117,7 @@ void SleepDeal_Continue(UINT8 sleep_mode)
 
     close_ctlc();
 	SleepDeal_RecordSocSaveResult(LowPowerSleep_SaveResetState());
-	InitAFE1_Sleep(0);
+	InitAFE1_Sleep();
 	if (!AFE_Sleep()) {
 		close_ctlc();
 		SystemError_SetActive(ERROR_AFE1, 1U);

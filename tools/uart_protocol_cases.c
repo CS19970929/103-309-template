@@ -97,7 +97,8 @@ static void test_remaining_time(void)
     setup_report();
     g_stCellInfoReport.SocElement.u16CapacityFull=1000;
     g_stCellInfoReport.SocElement.u16CapacityNow=900;
-    afe_sample_ok=1;
+    sample_dispatch_tick=tick=UINT32_MAX-10U;
+    s_afe_sample.streak=1;
     measured_ma=1000;
     charge=(UINT16)((60000U+1000U-load-1U)/(1000U-load));
     assert(SOC_GetRemainingMinutes(1)==charge && !SOC_GetRemainingMinutes(0));
@@ -108,11 +109,14 @@ static void test_remaining_time(void)
     discharge=(UINT16)((540000U+1000U+load-1U)/(1000U+load));
     request(&s_port2,data3_request,7); Sci_ServicePort(&s_port2);
     assert(transmit(&s_port2,b)==22 && !le(b+6) && le(b+8)==discharge);
-    afe_sample_ok=0;
+    tick=sample_dispatch_tick+50U;
+    assert(SOC_GetRemainingMinutes(0)==discharge);
+    ++tick; /* The protocol's existing 500 ms limit also works across tick wrap. */
     request(&s_port2,data3_request,7); Sci_ServicePort(&s_port2);
     assert(transmit(&s_port2,b)==22 && le(b+6)==0xFFFFU && le(b+8)==0xFFFFU);
+    sample_dispatch_tick=tick; s_afe_sample.streak=0;
     assert(SOC_GetRemainingMinutes(0)==0xFFFFU && SOC_GetRemainingMinutes(1)==0xFFFFU);
-    afe_sample_ok=1; measured_ma=199;
+    s_afe_sample.streak=1; measured_ma=199;
     assert(SOC_GetRemainingMinutes(0)==0xFFFFU && SOC_GetRemainingMinutes(1)==0xFFFFU);
     request(&s_port1,data3_request,7); Sci_ServicePort(&s_port1);
     assert(transmit(&s_port1,b)==22 && le(b+6)==0xFFFFU && le(b+8)==0xFFFFU);
@@ -134,8 +138,8 @@ static void test_remaining_time(void)
     measured_ma=1000; assert(!SOC_GetRemainingMinutes(1)); /* now > full clamps. */
     g_stCellInfoReport.SocElement.u16CapacityNow=0;
     measured_ma=-1000; assert(!SOC_GetRemainingMinutes(0)); /* Empty while discharging. */
-    setup_report(); afe_sample_ok=0;
-    puts("PASS remaining time: real SOC getter, charge/discharge LE fields, measured current, idle/invalid samples and limits");
+    setup_report(); s_afe_sample.streak=0;
+    puts("PASS remaining time: real SOC getter, charge/discharge LE fields, measured current, idle/invalid samples, 500 ms and wrap");
 }
 
 static void battery_number_request(UINT8 *b,const char *number)

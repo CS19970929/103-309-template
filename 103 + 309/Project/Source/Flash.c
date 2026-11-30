@@ -1,16 +1,6 @@
 #include "main.h"
 #include <stddef.h>
 
-static UINT16 FlashReadOneHalfWord(UINT32 faddr);
-
-/* Watchable last hardware error: 1 erase, 2 erase verify,
- * 3 program, 4 program verify, 5 record verify. Zero means no error. */
-static volatile struct {
-    UINT32 address;
-    UINT16 status;
-    UINT8 stage;
-} s_flash_error;
-
 #define FLASH_SIZE_REG_ADDR ((UINT32)0x1FFFF7E0)
 
 #define APP_UPGRADE_MAILBOX_ADDR ((UINT32)0x20004FE0)
@@ -23,7 +13,7 @@ typedef struct { UINT32 magic, magic_inv, request, request_inv, crc; } APP_UPGRA
 #define STORAGE_ERROR_LOG   4U
 #define STORAGE_ERROR_STATS 8U
 static UINT8 s_storage_error_domains;
-static UINT32 s_config_address;
+static UINT8 s_config_ready;
 static CONFIG_DATA s_config_current;
 static UINT8 s_config_restart_pending;
 static void Storage_RecordResult(UINT8 domain, UINT8 success)
@@ -34,96 +24,13 @@ static void Storage_RecordResult(UINT8 domain, UINT8 success)
 
 UINT16 StorageFlash_GetDiagnostics(void)
 {
-    return (UINT16)(s_storage_error_domains | (s_config_address ? 0x0100U : 0U));
+    return (UINT16)(s_storage_error_domains | (s_config_ready ? 0x0100U : 0U));
 }
 
 void StorageFlash_ReportSocFailure(void)
 {
     Storage_RecordResult(STORAGE_ERROR_SOC, 0U);
 }
-
-static FLASH_Status FlashErasePageVerified(uint32_t page_addr)
-{
-	UINT32 offset;
-	FLASH_Status result;
-
-	result = FLASH_ErasePage(page_addr);
-	if (result != FLASH_COMPLETE)
-	{
-		s_flash_error.address=page_addr;
-		s_flash_error.status=(UINT16)result;
-		s_flash_error.stage=1U;
-		return result;
-	}
-
-	for (offset = 0; offset < FLASH_STORAGE_PAGE_SIZE; offset += 2)
-	{
-		if (FlashReadOneHalfWord(page_addr + offset) != 0xFFFF)
-		{
-			s_flash_error.address=page_addr+offset;
-			s_flash_error.status=(UINT16)FLASH_ERROR_PG;
-			s_flash_error.stage=2U;
-			return FLASH_ERROR_PG;
-		}
-	}
-
-	return FLASH_COMPLETE;
-}
-
-static FLASH_Status FlashProgramHalfWordVerified(uint32_t addr, uint16_t data)
-{
-	FLASH_Status result;
-
-	result = FLASH_ProgramHalfWord(addr, data);
-	if (result != FLASH_COMPLETE)
-	{
-		s_flash_error.address=addr;
-		s_flash_error.status=(UINT16)result;
-		s_flash_error.stage=3U;
-		return result;
-	}
-
-	if (FlashReadOneHalfWord(addr) != data)
-	{
-		s_flash_error.address=addr;
-		s_flash_error.status=(UINT16)FLASH_ERROR_PG;
-		s_flash_error.stage=4U;
-		return FLASH_ERROR_PG;
-	}
-
-	return FLASH_COMPLETE;
-}
-
-static FLASH_Status FlashProgramBytesVerified(uint32_t addr, const UINT8 *data, UINT16 length)
-{
-	UINT16 offset = 0;
-	UINT16 half_word;
-	FLASH_Status result = FLASH_COMPLETE;
-
-	while (offset < length)
-	{
-		half_word = data[offset];
-		if ((offset + 1) < length)
-		{
-			half_word |= ((UINT16)data[offset + 1] << 8);
-		}
-		else
-		{
-			half_word |= 0xFF00;
-		}
-
-		result = FlashProgramHalfWordVerified(addr + offset, half_word);
-		if (result != FLASH_COMPLETE)
-		{
-			return result;
-		}
-		offset += 2;
-	}
-
-	return result;
-}
-
-static UINT8 StorageFlash_IsAreaBlank(uint32_t addr, UINT16 length);
 
 /* A record becomes visible only after its final half-word is committed. */
 #define STORAGE_RECORD_COMMIT 0xA55AU
@@ -182,19 +89,54 @@ static UINT8 Storage_AddressValid(UINT32 address, UINT32 length)
                    (address & 1U)==0U);
 }
 
-static UINT8 Storage_Erase(UINT32 address)
+static UINT8 Storage_IsAreaBlank(UINT32 address, UINT16 length)
 {
-    FLASH_Status result;
-    if (!Storage_HasCapacity() ||
-        address<FLASH_STORAGE_BEGIN || address>FLASH_STORAGE_END-FLASH_STORAGE_PAGE_SIZE ||
-        (address & (FLASH_STORAGE_PAGE_SIZE-1U))!=0U)
+    const volatile UINT16 *words = (const volatile UINT16 *)address;
+    UINT16 i;
+
+    if ((address & 1U) || (length & 1U) || !Storage_HasCapacity() ||
+        address < FLASH_STORAGE_BEGIN || address >= FLASH_STORAGE_END ||
+        length > FLASH_STORAGE_END - address)
         return 0U;
+    for (i = 0U; i < length / 2U; ++i)
+        if (words[i] != 0xFFFFU)
+            return 0U;
+    return 1U;
+}
+
+static void Storage_BeginWrite(void)
+{
     Feed_IWatchDog;
     FLASH_Unlock();
     FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
-    result=FlashErasePageVerified(address);
+}
+
+static UINT8 Storage_Erase(UINT32 address)
+{
+    FLASH_Status result;
+
+    if ((address & (FLASH_STORAGE_PAGE_SIZE - 1U)) ||
+        !Storage_AddressValid(address, FLASH_STORAGE_PAGE_SIZE))
+        return 0U;
+    Storage_BeginWrite();
+    result = FLASH_ErasePage(address);
     FLASH_Lock();
-    return (UINT8)(result==FLASH_COMPLETE);
+    return (UINT8)(result == FLASH_COMPLETE && Storage_IsAreaBlank(address, FLASH_STORAGE_PAGE_SIZE));
+}
+
+/* The caller has checked the entire aligned, erased destination. */
+static UINT8 Storage_ProgramBytes(UINT32 address, const void *data, UINT16 length)
+{
+    const UINT8 *bytes = (const UINT8 *)data;
+    UINT16 offset;
+
+    for (offset = 0U; offset < length; offset += 2U)
+    {
+        UINT16 word = (UINT16)(bytes[offset] | ((UINT16)bytes[offset + 1U] << 8));
+        if (word != 0xFFFFU && FLASH_ProgramHalfWord(address + offset, word) != FLASH_COMPLETE)
+            return 0U;
+    }
+    return (UINT8)(memcmp((const void *)address, data, length) == 0);
 }
 
 static UINT8 Storage_RecordValid(UINT32 address, UINT32 magic, UINT16 length)
@@ -209,33 +151,27 @@ static UINT8 Storage_RecordValid(UINT32 address, UINT32 magic, UINT16 length)
 static UINT8 Storage_WriteRecord(UINT32 address, UINT32 magic, UINT32 sequence,
                                 const void *payload, UINT16 length)
 {
-    STORAGE_RECORD h;
-    FLASH_Status result;
-    if (payload==0 || (address & 3U)!=0U || (length & 1U)!=0U ||
-        !Storage_AddressValid(address,sizeof(h)+(UINT32)length) ||
-        !StorageFlash_IsAreaBlank(address,(UINT16)(sizeof(h)+length))) return 0U;
-    h.magic=magic; h.sequence=sequence; h.length=length;
-    h.format=STORAGE_SNAPSHOT_FORMAT; h.commit=0xFFFFU;
-    h.crc=Storage_RecordCrc(&h,payload);
-    Feed_IWatchDog;
-    FLASH_Unlock();
-    FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
-    result=FlashProgramBytesVerified(address,(const UINT8 *)&h,14U);
-    if (result==FLASH_COMPLETE)
-        result=FlashProgramBytesVerified(address+sizeof(h),(const UINT8 *)payload,length);
-    if (result==FLASH_COMPLETE)
-        result=FlashProgramHalfWordVerified(address+14U,STORAGE_RECORD_COMMIT);
+    STORAGE_RECORD header;
+
+    if (!payload || (address & 3U) || (length & 1U) ||
+        !Storage_AddressValid(address, sizeof(header) + (UINT32)length) ||
+        !Storage_IsAreaBlank(address, (UINT16)(sizeof(header) + length)))
+        return 0U;
+    header.magic = magic;
+    header.sequence = sequence;
+    header.length = length;
+    header.format = STORAGE_SNAPSHOT_FORMAT;
+    header.crc = Storage_RecordCrc(&header, payload);
+
+    Storage_BeginWrite();
+    if (Storage_ProgramBytes(address, &header, offsetof(STORAGE_RECORD, commit)) &&
+        Storage_ProgramBytes(address + sizeof(header), payload, length))
+        (void)FLASH_ProgramHalfWord(address + offsetof(STORAGE_RECORD, commit), STORAGE_RECORD_COMMIT);
     FLASH_Lock();
-    /* A readable committed record is authoritative even if the peripheral
-     * reported an error after programming its final half-word. */
-    if (Storage_RecordValid(address,magic,length) &&
-        memcmp((const void *)(address+sizeof(h)),payload,length)==0) return 1U;
-    if (result==FLASH_COMPLETE) {
-        s_flash_error.address=address;
-        s_flash_error.status=(UINT16)FLASH_ERROR_PG;
-        s_flash_error.stage=5U;
-    }
-    return 0U;
+
+    /* The committed bytes decide success if the final program status was uncertain. */
+    return (UINT8)(Storage_RecordValid(address, magic, length) &&
+        memcmp((const void *)(address + sizeof(header)), payload, length) == 0);
 }
 
 /* Four product-owned areas store complete, fixed-size snapshots. Each
@@ -307,7 +243,7 @@ static UINT32 Storage_SaveSnapshot(const STORAGE_AREA *area, UINT32 latest, cons
         page = latest & ~(FLASH_STORAGE_PAGE_SIZE - 1U);
         for (slot = latest + span; slot < page + area->slots * span; slot += span)
         {
-            if (StorageFlash_IsAreaBlank(slot, (UINT16)span))
+            if (Storage_IsAreaBlank(slot, (UINT16)span))
                 return Storage_WriteRecord(slot, area->magic, sequence, payload, area->length) ? slot : 0U;
         }
         /* Keep the last committed snapshot while preparing the other page. */
@@ -316,7 +252,7 @@ static UINT32 Storage_SaveSnapshot(const STORAGE_AREA *area, UINT32 latest, cons
     else
         page = area->page_a;
 
-    if (!StorageFlash_IsAreaBlank(page, FLASH_STORAGE_PAGE_SIZE) && !Storage_Erase(page))
+    if (!Storage_IsAreaBlank(page, FLASH_STORAGE_PAGE_SIZE) && !Storage_Erase(page))
         return 0U;
     return Storage_WriteRecord(page, area->magic, sequence, payload, area->length) ? page : 0U;
 }
@@ -332,7 +268,7 @@ static const STORAGE_AREA s_config_area = {
 
 static UINT8 Storage_LoadConfig(CONFIG_DATA *data)
 {
-    if (!s_config_address || !data) return 0U;
+    if (!s_config_ready || !data) return 0U;
     *data=s_config_current;
     return 1U;
 }
@@ -349,16 +285,16 @@ static UINT8 Storage_SaveConfig(const CONFIG_DATA *data)
     Storage_RecordResult(STORAGE_ERROR_CONFIG, (UINT8)(saved != 0U));
     if (saved)
     {
-        s_config_address = saved;
+        s_config_ready = 1U;
         s_config_current = *data;
         return 1U;
     }
 
     /* Keep operating only if Flash still backs the parameters running in RAM. */
-    if (!previous || !s_config_address ||
+    if (!previous || !s_config_ready ||
         memcmp((const void *)(previous + sizeof(STORAGE_RECORD)), &s_config_current, sizeof(*data)))
     {
-        s_config_address = 0U;
+        s_config_ready = 0U;
         SystemError_SetActive(ERROR_EEPROM_STORE, 1U);
     }
     return 0U;
@@ -366,7 +302,7 @@ static UINT8 Storage_SaveConfig(const CONFIG_DATA *data)
 
 UINT16 StorageFlash_GetBaudMode(void)
 {
-    return s_config_address ? s_config_current.baud_mode : 1U;
+    return s_config_ready ? s_config_current.baud_mode : 1U;
 }
 
 UINT8 StorageFlash_SetBaudMode(UINT16 mode)
@@ -379,7 +315,7 @@ UINT8 StorageFlash_SetBaudMode(UINT16 mode)
 
 UINT8 StorageFlash_ReadSerialNumber(UINT8 *serial, UINT16 length)
 {
-    if (!serial || length != sizeof(s_config_current.serial) || !s_config_address ||
+    if (!serial || length != sizeof(s_config_current.serial) || !s_config_ready ||
         !s_config_current.identity_flags) return 0U;
     memcpy(serial, s_config_current.serial, length);
     return 1U;
@@ -396,7 +332,7 @@ UINT8 StorageFlash_WriteSerialNumber(const UINT8 *serial, UINT16 length)
 
 UINT8 StorageFlash_ReadBatteryNumber(UINT8 number[BATTERY_NUMBER_LENGTH])
 {
-    if (!number || !s_config_address) return 0U;
+    if (!number || !s_config_ready) return 0U;
     memcpy(number, s_config_current.battery_number, BATTERY_NUMBER_LENGTH);
     return 1U;
 }
@@ -407,24 +343,6 @@ UINT8 StorageFlash_WriteBatteryNumber(const UINT8 number[BATTERY_NUMBER_LENGTH])
     if (!number || !Storage_LoadConfig(&config)) return 0U;
     memcpy(config.battery_number,number,BATTERY_NUMBER_LENGTH);
     return Storage_SaveConfig(&config);
-}
-
-static UINT8 StorageFlash_IsAreaBlank(uint32_t addr, UINT16 length)
-{
-	UINT16 offset;
-
-	if (!Storage_HasCapacity() || addr < FLASH_STORAGE_BEGIN ||
-	    addr >= FLASH_STORAGE_END || length > FLASH_STORAGE_END - addr)
-		return 0U;
-	for (offset = 0; offset < length; offset += 2)
-	{
-		if (FlashReadOneHalfWord(addr + offset) != 0xFFFF)
-		{
-			return 0;
-		}
-	}
-
-	return 1;
 }
 
 static UINT8 Storage_SocValid(const void *payload)
@@ -541,6 +459,9 @@ typedef struct {
     UINT16 active_faults;
     UINT16 reserved;
 } STORAGE_STATS_DATA;
+
+typedef char StorageHistoryLayoutCheck[(sizeof(STORAGE_FLASH_LOG_DATA) == 202U &&
+                                        sizeof(STORAGE_STATS_DATA) == 48U) ? 1 : -1];
 
 enum { STATS_UNAVAILABLE, STATS_SAVED, STATS_DIRTY };
 static struct {
@@ -665,7 +586,7 @@ UINT8 StorageFlash_ResetConfig(void)
 {
     CONFIG_DATA config;
     Config_BuildDefaults(&config);
-    if (s_config_address) {
+    if (s_config_ready) {
         config.chg_k_q10 = s_config_current.chg_k_q10;
         config.chg_b_q10_a = s_config_current.chg_b_q10_a;
         config.dsg_k_q10 = s_config_current.dsg_k_q10;
@@ -685,12 +606,13 @@ UINT8 StorageFlash_ResetConfig(void)
 UINT8 StorageFlash_InitParameters(void)
 {
     CONFIG_DATA defaults;
+    UINT32 latest = Storage_FindSnapshot(&s_config_area, 0);
 
     s_config_restart_pending = 0U;
-    s_config_address = Storage_FindSnapshot(&s_config_area, 0);
-    if (s_config_address)
+    s_config_ready = (UINT8)(latest != 0U);
+    if (latest)
     {
-        memcpy(&s_config_current, (const void *)(s_config_address + sizeof(STORAGE_RECORD)),
+        memcpy(&s_config_current, (const void *)(latest + sizeof(STORAGE_RECORD)),
                sizeof(s_config_current));
     }
     else
@@ -707,11 +629,6 @@ UINT8 StorageFlash_InitParameters(void)
 }
 
 /* App-to-IAP mailbox. */
-static UINT16 FlashReadOneHalfWord(UINT32 faddr)
-{
-	return *(vu16 *)faddr;
-}
-
 static volatile APP_UPGRADE_MAILBOX *AppUpgrade_Mailbox(void)
 {
 	return (volatile APP_UPGRADE_MAILBOX *)APP_UPGRADE_MAILBOX_ADDR;

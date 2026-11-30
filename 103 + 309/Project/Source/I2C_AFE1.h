@@ -62,7 +62,7 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf);
 UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf);
 /* Only the main-loop monitor consumes final MTP transaction failures. */
 UINT8 AFE_TakeCommFailure(void);
-void InitAFE1_Sleep(UINT8 mode);
+void InitAFE1_Sleep(void);
 void InitAFE1(void);
 /* The read result governs protection/SOC. Readable values can still be reported. */
 enum {

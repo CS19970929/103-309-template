@@ -54,7 +54,6 @@ UINT8 AFE_RunSampleOk(void) { return sample_ok; }
 #define RS485_ERROR_DATA_INVALID 3U
 struct RS485MSG { UINT8 u16Buffer[80],AckType,ErrorType; };
 static UINT8 afe_config_pending,SeriesNum,parameter_failure;
-static UINT8 AFE_ParametersApplied(void) { return (UINT8)!afe_config_pending; }
 static UINT32 g_u32CS_Res_AFE;
 UINT8 StorageFlash_SaveParameters(void) { return (UINT8)!parameter_failure; }
 static UINT16 AFE_GetParameterApplyStatus(void) { return 2U; }
@@ -91,7 +90,7 @@ static void run_seconds(UINT32 seconds,INT32 measured_ma,UINT16 voltage_mv) {
     UINT32 ticks=seconds*5U;
     host_current_ma=measured_ma;
     set_voltages(voltage_mv,voltage_mv);
-    while(ticks-- != 0U) { host_tick+=20U; App_SOC(sample_ok,1U); }
+    while(ticks-- != 0U) { host_tick+=20U; App_SOC(sample_ok); }
 }
 static UINT32 expected_capacity(UINT16 capacity_a10,UINT8 start,INT32 ma,UINT32 seconds) {
     int64_t full=(int64_t)capacity_a10*3600;
@@ -312,7 +311,7 @@ static void test_random_profile(void) {
         g_stCellInfoReport.u16VCellMin=(UINT16)(2000U+random%2500U);
         if(sample_ok) reference+=(int64_t)host_current_ma*200;
         if(reference<0) reference=0;if(reference>full) reference=full;
-        host_tick+=20U;App_SOC(sample_ok,1U);
+        host_tick+=20U;App_SOC(sample_ok);
         if(n%997U==0U) {
             assert(SOC_SaveSnapshot());expected=(UINT32)(reference/100000);
             error=(int64_t)stored.remaining_as10-expected;assert(error>=-1 && error<=1);

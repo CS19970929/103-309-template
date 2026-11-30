@@ -376,14 +376,13 @@ static void soc_update_calibration(INT32 current_ma, UINT32 elapsed)
     s_cal.remainder = 0U;
 }
 
-void App_SOC(UINT8 sample_valid, UINT8 fault_valid)
+void App_SOC(UINT8 sample_valid)
 {
     INT32 current_ma = AfeCurrent_GetCurrent_mA();
     UINT32 elapsed;
     UINT8 current_valid = (UINT8)(sample_valid && g_stLowPowerRtcStatus.mode != DEEP_MODE);
     if (s_soc.full_as10 != 0U && current_valid) soc_integrate_current(current_ma);
-    if (s_soc.full_as10 != 0U && current_valid && fault_valid &&
-        AFE_ParametersApplied() && SOC_CellVoltagesValid()) {
+    if (s_soc.full_as10 != 0U && current_valid && SOC_CellVoltagesValid()) {
         elapsed = soc_calibration_elapsed();
         /* Reuse the 10s confirmation to reject tiny positive noise pulses.
          * This only retires an old low reference; it never qualifies full. */

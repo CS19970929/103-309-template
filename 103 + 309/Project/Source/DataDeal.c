@@ -23,7 +23,7 @@ const unsigned char SeriesSelect_AFE1[16][16] = {
 
 #define AFE_CONFIRM_SAMPLES 3
 #define AFE_FAULT_DEEP_TICKS 30000U
-#define AFE_RECOVERY_MAX_STEP_TICKS 50U
+#define AFE_MAX_CYCLE_GAP_TICKS 50U
 #define AFE_CONFIG_RETRY_TICKS 500U
 #define AFE_CONFIG_MAX_ATTEMPTS 3U
 #define AFE_CONFIG_VERIFIED 0xFFU
@@ -614,8 +614,10 @@ void AFE_ResumeRunAfterStop(void)
 
 UINT8 AFE_RunSampleOk(void)
 {
+    /* The shared dispatch clock also bounds host ETA and asynchronous MOS requests. */
     return (UINT8)(s_afe_comm.streak > 0 && s_afe_sample.streak > 0 &&
-        !s_afe_comm.fault && AFE_ParametersApplied());
+        !s_afe_comm.fault && AFE_ParametersApplied() &&
+        SysTime_Get200msTaskAge() <= AFE_MAX_CYCLE_GAP_TICKS);
 }
 
 UINT8 AFE_RunReady(void)
@@ -756,8 +758,8 @@ void App_AFEGet(void)
 
     data_ok = AFE_RunSampleOk();
     if (data_ok)
-        Fault_UpdateCurrentProtection(was_usable && elapsed <= AFE_RECOVERY_MAX_STEP_TICKS ? elapsed : 0U);
-    App_SOC(data_ok, status_ok);
+        Fault_UpdateCurrentProtection(was_usable && elapsed <= AFE_MAX_CYCLE_GAP_TICKS ? elapsed : 0U);
+    App_SOC(data_ok);
     if (status_ok)
         SleepDeal_UpdateOverdischarge(g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp, data_ok);
     else
@@ -766,7 +768,7 @@ void App_AFEGet(void)
     mos_ok = Fault_ApplyMosPermits(1U, 1U);
     if (data_ok)
         Sci_CustomerUpdateCounters();
-    if (mos_ok && AFE_RunReady() && Fault_CanOpenCtl())
+    if (mos_ok && data_ok && AFE_RunReady() && Fault_CanOpenCtl())
         open_ctlc();
     AFE_ApplyPendingConfiguration();
 }
