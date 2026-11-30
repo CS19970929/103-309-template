@@ -210,13 +210,13 @@ static void IOstatus_Base(void)
     Conf_PrepareStopEntry();
 }
 
-void IOstatus_RTCMode(UINT8 product_off)
+void IOstatus_RTCMode(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
     /* RX can fall while the unpowered transceiver discharges. */
     Conf_MaskUartWakeup();
     Conf_PrepareStopEntry();
-    Conf_SetPortsAnalog(product_off ? BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);
+    Conf_SetPortsAnalog(BOARD_KEEP_RTC);
     /* Release the USART pins before cutting both RS485 supply controls. */
     GPIO_ResetBits(GPIO_M_STB, PIN_M_STB);
     GPIO_SetBits(GPIO_CMNT_EN, PIN_CMNT_EN);

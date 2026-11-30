@@ -565,7 +565,7 @@ UINT8 AFE_RunSampleOk(void)
 {
     /* The shared dispatch clock also bounds host ETA and asynchronous MOS requests. */
     return (UINT8)(s_afe_comm.streak > 0 && s_afe_sample.streak > 0 &&
-        !s_afe_comm.fault && AFE_ParametersApplied() &&
+        !s_afe_comm.fault && !s_afe_sample.fault && AFE_ParametersApplied() &&
         SysTime_Get200msTaskAge() <= AFE_MAX_CYCLE_GAP_TICKS);
 }
 
@@ -704,7 +704,7 @@ void App_AFEGet(void)
         Fault_UpdateCurrentProtection(was_usable && elapsed <= AFE_MAX_CYCLE_GAP_TICKS ? elapsed : 0U);
     (void)Fault_ApplyMosPermits(1U, 1U);
     App_SOC(data_ok);
-    Power_ObserveUv(status_ok, data_ok);
+    Power_ObserveUv(status_ok, (UINT8)(data_ok && elapsed <= AFE_MAX_CYCLE_GAP_TICKS));
     if (data_ok)
         Sci_CustomerUpdateCounters();
     AFE_ApplyPendingConfiguration();

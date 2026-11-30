@@ -219,12 +219,12 @@ static void test_boot_and_resume(void)
 
 static void test_stop_retention(void)
 {
-    unsigned port,bit,mode;
-    for (mode=0; mode<2; ++mode) {
+    unsigned port,bit;
+    {
         reset_case();
         GPIOA->ODR=(1U<<15);
         GPIOB->ODR=0xA55A;
-        IOstatus_RTCMode((UINT8)mode);
+        IOstatus_RTCMode();
         assert(stop_phase==2 && GPIOB->ODR==0xA55A);
         assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
         assert(events[0].kind==2 && events[0].port==0);
@@ -252,7 +252,7 @@ static void test_wakeup(void)
     reset_case();
     exti_enabled=(1U<<3)|(1U<<7);
     GPIOA->ODR=(1U<<15);
-    IOstatus_RTCMode(0U);
+    IOstatus_RTCMode();
     assert(exti_enabled==0 && (cleared_pending&((1U<<3)|(1U<<7)))==((1U<<3)|(1U<<7)));
     assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
     Board_ArmStopWake(1U);

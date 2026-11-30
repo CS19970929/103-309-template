@@ -147,7 +147,7 @@ static UINT8 Sci_ServicePort(struct SCI_PORT *port)
             if (port->tx_timeouts != 0xFFFFU) ++port->tx_timeouts;
             if (port->message.reset_after_tx==APP_RESTART_CONFIG)
                 u8FlashUpdateFlag=APP_RESTART_CONFIG;
-            Sci_ArmReceiver(port); /* Never reset or upgrade after a TX timeout. */
+            Sci_ArmReceiver(port); /* IAP needs TC. A committed CONFIG still restarts. */
         }
     }
     else if (!(port->usart->SR & USART_SR_RXNE))

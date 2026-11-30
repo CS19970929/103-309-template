@@ -151,14 +151,15 @@ static UINT8 Power_OffWakeConfirmed(void)
 
 void Power_WaitForStopWake(UINT16 flag)
 {
-    if (Power_ReadBackupPair(BKP_DR4) == POWER_SOC_SAVE_FAILED)
+    UINT8 soc_save_failed = (UINT8)(Power_ReadBackupPair(BKP_DR4) == POWER_SOC_SAVE_FAILED);
+    if (soc_save_failed)
         StorageFlash_ReportSocFailure();
     if (flag != FLASH_DEEP_SLEEP_VALUE && flag != FLASH_UNDERVOLTAGE_SLEEP_VALUE)
         return;
 
     s_mode = BMS_STOP;
     /* An already-accounted UV must not erase newly charged capacity. */
-    s_uv_zeroed = (UINT8)(flag == FLASH_UNDERVOLTAGE_SLEEP_VALUE);
+    s_uv_zeroed = (UINT8)(flag == FLASH_UNDERVOLTAGE_SLEEP_VALUE && !soc_save_failed);
     IOstatus_DeepMode();
     LowPower_DisableWakeupExti();
     (void)RTC_DisableStopWakeup();
@@ -189,8 +190,8 @@ void Power_ObserveUv(UINT8 status_valid, UINT8 sample_valid)
         s_uv_tracking = 0U;
         return;
     }
-    if (s_uv_tracking || min_mv == 0U || min_mv >
-        (UINT32)AFE_Parameters_RS485_Struction.u16VcellUvp.curValue + POWER_UV_MARGIN_MV)
+    if (s_uv_tracking || (!s_uv_zeroed && (min_mv == 0U || min_mv >
+        (UINT32)AFE_Parameters_RS485_Struction.u16VcellUvp.curValue + POWER_UV_MARGIN_MV)))
         return;
 
     s_uv_since = SysTime_Get10msTickCount();
@@ -374,7 +375,7 @@ void Power_Run(UINT8 core_initialized)
     s_mode = BMS_RTC;
     (void)Power_TakeWake();
     LowPower_DisableWakeupExti();
-    IOstatus_RTCMode(s_product_off);
+    IOstatus_RTCMode();
     AFE_PauseRunSampling();
     Board_ArmStopWake((UINT8)!s_product_off);
 }

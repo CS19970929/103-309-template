@@ -36,7 +36,7 @@ static UINT8 TwiWrite(UINT8 id, UINT8 addr, UINT8 len, UINT8 *p) {
 
 APP_STUBS = r'''
 static UINT8 ctl, afe_status, input_sample;
-static UINT8 MCUO_DEBUG_LED1, soc_data_ok, published_comm_fault;
+static UINT8 MCUO_DEBUG_LED1, soc_data_ok, uv_sample_ok, published_comm_fault;
 static unsigned published, config_calls, config_fails, counter_calls, calibration_calls;
 static void SystemRuntime_SetAfeStatus(UINT8 index, UINT8 ok) {
     assert(index==0U); afe_status=ok;
@@ -61,6 +61,7 @@ static void DataLoad_Current(void) {}
 static void App_SOC(UINT8 data_ok) { soc_data_ok=data_ok; }
 static void Power_ObserveUv(UINT8 status_valid, UINT8 data_ok) {
     assert(!data_ok || status_valid);
+    uv_sample_ok=data_ok;
 }
 static void Sci_CustomerUpdateCounters(void) { ++counter_calls; }
 static UINT8 SH367309_ApplyConfig(void) { ++config_calls; return (UINT8)!config_fails; }
@@ -77,6 +78,7 @@ static void reset_monitor(void) {
     s_host_mos_off=0U; s_afe_comm_failed=0U;
     read_failures=write_failures=status_fail=fail_write=bad_verify=0;
     reads=writes=forced_ctl_close=0; input_sample=ctl=afe_status=0U;
+    uv_sample_ok=0U;
     published=config_calls=config_fails=counter_calls=calibration_calls=0U;
     tick=s_last_200ms_dispatch=s_config_attempt_tick=0U;
     s_config_attempts=AFE_CONFIG_VERIFIED;
@@ -102,7 +104,7 @@ int main(void) {
         assert(!(hardware_conf&0x30U) && !ctl);
     }
     /* Recovery cannot erase the host request or a separate protection. */
-    input_sample=0U; cycles(2U); assert(AFE_HasDataFault() && !ctl);
+    input_sample=0U; cycles(2U); assert(AFE_HasDataFault() && !ctl && !soc_data_ok);
     cycles(1U); assert(!AFE_HasDataFault() && !ctl && s_host_mos_off==3U);
     assert(Fault_SetHostMosOff(0U)); cycles(1U); assert(ctl && AFE_RunReady());
     assert((hardware_conf&0x30U)==0x30U && published==7U && soc_data_ok);
@@ -176,6 +178,10 @@ int main(void) {
     tick+=19U; App_AFEGet(); assert(published==1U);
     ++tick; App_AFEGet(); assert(published==2U && s_afe_sample.streak==-2);
     cycles(1U); assert(AFE_HasDataFault());
+    reset_monitor(); cycles(3U); assert(uv_sample_ok);
+    tick+=AFE_MAX_CYCLE_GAP_TICKS; App_AFEGet(); assert(uv_sample_ok);
+    tick+=AFE_MAX_CYCLE_GAP_TICKS+1U; App_AFEGet(); assert(soc_data_ok && !uv_sample_ok);
+    cycles(1U); assert(uv_sample_ok);
     reset_monitor(); input_sample=3U; tick=20U; App_AFEGet();
     for(i=0;i<100U;i++) App_AFEGet();
     assert(!AFE_HasDataFault() && s_afe_sample.streak==-1);
@@ -208,7 +214,7 @@ int main(void) {
     reset_monitor(); AFE_RequestParameterApply(); config_fails=1U; cycles(100U);
     assert(AFE_GetParameterApplyStatus()==3U && config_calls==3U && !ctl && !calibration_calls);
     puts("PASS AFE classification: boot/wake open wire, I2C/CRC retries, NTC/PF,");
-    puts("     MOS/host/reverse arbitration, recovery, RTC pause, no replay and tick wrap");
+    puts("     MOS/host/reverse arbitration, recovery, RTC pause, no replay, UV gap and tick wrap");
     return 0;
 }
 '''

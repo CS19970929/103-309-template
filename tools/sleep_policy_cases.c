@@ -74,7 +74,7 @@ static UINT8 RTC_ArmStopWakeup(UINT32 seconds) {
 static UINT8 RTC_DisableStopWakeup(void) { rtc_event=0U; return 1U; }
 static UINT8 RTC_IsStopWakeup(void) { return rtc_event; }
 static void Board_ReleaseAfeBus(void) { assert(!adc_on); }
-static void IOstatus_RTCMode(UINT8 off) { assert(!off || !ct); adc_on=0U; }
+static void IOstatus_RTCMode(void) { assert(!Power_MosBlocked() || !ct); adc_on=0U; }
 static void IOstatus_DeepMode(void) { adc_on=ct=0U; }
 static void LowPower_DisableWakeupExti(void) { comm_wake=0U; }
 static void Board_ArmStopWake(UINT8 communication) { comm_wake=communication; }
@@ -276,6 +276,9 @@ static void test_stop_policy(void)
     assert(!s_uv_tracking && !zeroes);
     uv_sample(1U,1U,2990U); assert(zeroes==1U);
     tick+=10000U; uv_sample(1U,1U,2990U); assert(zeroes==1U);
+    uv_sample(1U,0U,2990U); assert(!s_uv_tracking && zeroes==1U);
+    tick+=8001U; uv_sample(1U,1U,3030U); Power_Run(1U);
+    assert(!resets && s_uv_tracking && zeroes==1U);
     uv_sample(0U,1U,3300U); tick+=8001U; Power_Run(1U);
     assert(!s_uv_tracking && !resets);
     tick=UINT32_MAX-4000U; uv_sample(1U,1U,2990U); assert(zeroes==2U);
@@ -316,7 +319,7 @@ static void test_boot_wait(void)
         assert(Power_Mode()==BMS_RUN && !arms && !adc_on && !ct);
         assert(stops==2U+via_key && reported==1U-via_key);
         assert(BootFlag_Read()==(via_key ? BOOT_FLAG_RESET_VALUE : FLASH_SLEEP_CHARGER_WAKE_VALUE));
-        assert(!zeroes && s_uv_zeroed && !comm_wake);
+        assert(!zeroes && s_uv_zeroed==via_key && !comm_wake);
         if (via_key) assert(delays==KEY_WAKE_STEPS);
     }
     puts("PASS STOP boot: valid external wake only, ignores RS485/held key, SOC failure evidence survives reset");

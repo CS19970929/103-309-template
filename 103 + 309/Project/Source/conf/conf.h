@@ -108,7 +108,7 @@ extern Time_T  sys_time;
 void InitIO(void);
 void Board_ArmStopWake(UINT8 communication_wake);
 void Board_ReleaseAfeBus(void);
-void IOstatus_RTCMode(UINT8 product_off);
+void IOstatus_RTCMode(void);
 void IOstatus_DeepMode(void);
 void LowPower_ClearWakeupPending(void);
 void LowPower_DisableWakeupExti(void);

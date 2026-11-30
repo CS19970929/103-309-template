@@ -208,7 +208,7 @@ void App_SOC(UINT8 sample_valid)
         SOC_ResetVoltageCalibration();
     else
     {
-        if (current_ma <= -SOC_ENDPOINT_CURRENT_MA || min_mv <= OtherElement.u16Soc_V_0)
+        if (current_ma <= -SOC_ENDPOINT_CURRENT_MA)
             SOC_ResetVoltageCalibration();
         else if (s_soc.full_state != SOC_FULL_CONFIRMED)
         {

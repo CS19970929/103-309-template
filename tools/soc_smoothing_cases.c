@@ -25,10 +25,10 @@ static void test_smooth_full(void)
     smooth_seconds(15,200,3300,3549);
     assert(!SOC_HasPendingFull());
     /* One qualifying charge sample and a second voltage confirmation. */
-    smooth_tick(200,3150,4000,1U);
+    smooth_tick(200,3040,4000,1U);
     assert(!SOC_HasPendingFull());
     g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp=1U;
-    smooth_tick(0,3150,3990,1U);
+    smooth_tick(0,3040,3990,1U);
     assert(SOC_HasPendingFull());
     previous=s_soc.now_as10;
     last=soc_percent();

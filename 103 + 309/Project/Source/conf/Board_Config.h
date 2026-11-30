@@ -60,10 +60,8 @@ typedef enum {
 
 enum {
     BOARD_KEEP_NONE = 0U,
-    BOARD_KEEP_NORMAL = 1U,
-    BOARD_KEEP_HICCUP = 2U,
-    BOARD_KEEP_DEEP = 4U,
-    BOARD_KEEP_RTC = BOARD_KEEP_NORMAL | BOARD_KEEP_HICCUP
+    BOARD_KEEP_RTC = 1U,
+    BOARD_KEEP_DEEP = 2U
 };
 
 typedef struct {
