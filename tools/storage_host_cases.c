@@ -515,6 +515,129 @@ static void test_upgrade_with_damaged_current_log(void)
     puts("PASS upgrade: current-format log CRC failure remains diagnosable and the pages are preserved");
 }
 
+/* Fixed on-Flash ABI fixture: independent of Storage_WriteRecord/Storage_CrcUpdate.
+ * The Windows host is little-endian, just like the STM32F103 target. */
+static void fixture_put16(UINT8 *p, UINT16 value)
+{
+    p[0]=(UINT8)value;
+    p[1]=(UINT8)(value>>8);
+}
+
+static void fixture_put32(UINT8 *p, UINT32 value)
+{
+    fixture_put16(p,(UINT16)value);
+    fixture_put16(p+2,(UINT16)(value>>16));
+}
+
+static UINT16 fixture_crc(UINT16 crc, const UINT8 *p, UINT16 length)
+{
+    UINT16 i;
+    UINT8 bit;
+    for (i=0U;i<length;i++) {
+        for (bit=0U;bit<8U;bit++) {
+            UINT16 feedback=(UINT16)((crc ^ (p[i]>>bit)) & 1U);
+            crc=(UINT16)(crc>>1);
+            if (feedback) crc^=0xA001U;
+        }
+    }
+    return crc;
+}
+
+static void fixture_record(UINT8 *p, UINT32 magic, UINT32 sequence,
+                           UINT16 format, const void *payload, UINT16 length)
+{
+    UINT16 crc;
+    fixture_put32(p,magic);
+    fixture_put32(p+4,sequence);
+    fixture_put16(p+8,length);
+    fixture_put16(p+12,format);
+    fixture_put16(p+14,0xA55AU);
+    memcpy(p+16,payload,length);
+    crc=fixture_crc(0xFFFFU,p,10U);
+    crc=fixture_crc(crc,p+12,2U);
+    fixture_put16(p+10,fixture_crc(crc,p+16,length));
+}
+
+static void test_normal_upgrade_preserves_data(void)
+{
+    STORAGE_CONFIG_IMAGE image;
+    CONFIG_DATA config;
+    STORAGE_FLASH_SOC_DATA soc, actual_soc;
+    STORAGE_LOG_CHECKPOINT log={0};
+    STORAGE_STATS_DATA stats={0};
+    UINT8 records[100][2], point, expected[156];
+    UINT32 counts[FLASH_STATISTICS_COUNT], generation;
+    UINT16 length;
+    UINT8 *entry;
+
+    for (generation=0U;generation<=1U;generation++) {
+        memset((void *)FLASH_STORAGE_BEGIN,0xFF,8192U);
+        memset(&image,0,sizeof(image));
+        Config_BuildDefaults(&image.data);
+        image.data.idle_deep_min=30U;
+        image.data.baud_mode=2U;
+        image.data.chg_b_q10_a=-123;
+        image.data.identity_flags=1U;
+        memcpy(image.data.serial,"SHIP-123",8U);
+        memcpy(image.data.battery_number,"BAT12345678",11U);
+        image.generation=generation;
+        length=generation ? 140U : 132U;
+        fixture_record((UINT8 *)FLASH_CONFIG_A,0x43464731UL,7U,0x5302U,&image,length);
+        memset(&soc,0,sizeof(soc));
+        soc.basis_as10=36000U;
+        soc.remaining_as10=12345U;
+        soc.cycles_x100=765U;
+        soc.discharged_remainder_as10=17U;
+        soc.flags=1U;
+        fixture_record((UINT8 *)FLASH_STATE_B,0x53544131UL,9U,0x5302U,&soc,28U);
+        log.point=1U;
+        log.records[0][0]=VCELL_OVP;
+        log.records[0][1]=2U;
+        fixture_record((UINT8 *)FLASH_LOG_A,0x4C4F4732UL,3U,0x5301U,&log,202U);
+        entry=(UINT8 *)FLASH_LOG_A+218U;
+        fixture_put16(entry,(UINT16)(VCELL_OVP | (3U<<8)));
+        fixture_put16(entry+2,fixture_crc(0xFFFFU,entry,2U));
+        fixture_put16(entry+4,0xA55AU);
+        stats.count[0]=4U;
+        stats.count[10]=7U;
+        stats.active_faults=1U;
+        fixture_record((UINT8 *)FLASH_STATS_B,0x53545331UL,5U,0x5301U,&stats,48U);
+        entry=(UINT8 *)FLASH_STATS_B+64U;
+        entry[0]=1U; entry[1]=0U;
+        fixture_put16(entry+2,2U);
+        fixture_put16(entry+4,fixture_crc(0xFFFFU,entry,4U));
+        fixture_put16(entry+6,0xA55AU);
+        save_flash();
+        mutations=0;
+        host_reset_generation=0U;
+        s_storage_error_domains=0U;
+        assert(StorageFlash_InitParameters() && Storage_LoadConfig(&config));
+        assert(!memcmp(&config,&image.data,132U));
+        assert(s_config_current.generation==generation && !s_config_current.reset_pending);
+        assert(StorageFlash_LoadSocData(&actual_soc) && !memcmp(&soc,&actual_soc,28U));
+        assert(StorageFlash_LoadLogData(&point,records) && point==2U);
+        assert(!memcmp(records[0],log.records[0],2U) && records[1][0]==VCELL_OVP && records[1][1]==3U);
+        StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
+        assert(StorageFlash_ReadStatistics(counts) && counts[0]==4U && counts[1]==1U && counts[10]==7U);
+        assert(!mutations && !memcmp(saved,(const void *)FLASH_STORAGE_BEGIN,sizeof(saved)));
+        assert(StorageFlash_GetDiagnostics()==0x0100U);
+
+        /* A normal parameter write retains the old page and exact old format,
+         * including the optional initialization metadata. Other domains are untouched. */
+        assert(StorageFlash_SetBaudMode(3U));
+        image.data.baud_mode=3U;
+        memset(expected,0xFF,sizeof(expected));
+        fixture_record(expected,0x43464731UL,8U,0x5302U,&image,length);
+        assert(!memcmp(expected,(const void *)FLASH_CONFIG_B,(size_t)(16U+length)));
+        assert(!memcmp(saved,(const void *)FLASH_CONFIG_A,1024U));
+        assert(!memcmp(saved+2048,(const void *)FLASH_STATE_A,6144U));
+        assert(StorageFlash_InitParameters() && Storage_LoadConfig(&config));
+        assert(!memcmp(&config,&image.data,132U));
+        assert(s_config_current.generation==generation && !s_config_current.reset_pending);
+    }
+    puts("PASS normal upgrade: independent 132/140-byte CONFIG, SOC, LOG, STATS; no reset or format change");
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     static UINT8 original[0x20000];
@@ -539,5 +662,6 @@ int wmain(int argc, wchar_t **argv)
         test_default_rebuild(original);
     }
     test_upgrade_with_damaged_current_log();
+    test_normal_upgrade_preserves_data();
     return 0;
 }
