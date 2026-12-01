@@ -18,9 +18,7 @@ struct { UINT16 u16VCellMin,u16VCellMax,u16VCell[32];
 static STORAGE_FLASH_SOC_DATA stored;
 static UINT8 stored_valid,write_failure,current_fresh=1U;
 static unsigned transient_save_failures, sleep_save_errors, sleep_watchdog_feeds;
-#define ERROR_EEPROM_STORE 1
 #define Feed_IWatchDog (++sleep_watchdog_feeds)
-static void System_ERROR_UserCallback(int error) { assert(error==ERROR_EEPROM_STORE); ++sleep_save_errors; }
 static INT32 host_current_ma;
 static unsigned save_attempts;
 static UINT32 host_tick;
@@ -62,8 +60,7 @@ static void AFE_RequestParameterApply(void) { AFE_PARAM_WRITE_Flag=1U; }
 void StorageFlash_ReportSocFailure(void) { ++sleep_save_errors; }
 enum {NORMAL_MODE,HICCUP_MODE,DEEP_MODE,NO_SLEEP};
 static struct {UINT8 mode;} g_stLowPowerRtcStatus;
-static unsigned can_sleeps,statistics_flushes;
-static void Can_PrepareSleep(void) { ++can_sleeps; }
+static unsigned statistics_flushes;
 void StorageFlash_FlushStatistics(void) { ++statistics_flushes; }
 /* PRODUCTION_SOURCE */
 static void reset_case(UINT16 capacity_a10,UINT8 soc) {
