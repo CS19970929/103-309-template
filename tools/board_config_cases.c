@@ -73,7 +73,11 @@ static struct { int kind, port; uint16_t pins; int value; } events[256];
 static unsigned event_count, stop_phase;
 static int modes[5][16], speeds[5][16];
 static unsigned irq_count;
-static uint32_t exti_enabled, cleared_pending;
+static struct { uint32_t IMR; } test_exti;
+#define EXTI (&test_exti)
+#define exti_enabled test_exti.IMR
+static uint32_t cleared_pending;
+static unsigned elapsed_ms, pb12_release_ms, pb12_assert_ms;
 static int exti_port[16], exti_trigger[16];
 static uint32_t output_bits[5][16], input_bits[5][16];
 
@@ -92,6 +96,24 @@ static void GPIO_WriteBit(GPIO_TypeDef *gpio, uint16_t pin, BitAction level)
 }
 static void GPIO_SetBits(GPIO_TypeDef *gpio, uint16_t pins) { GPIO_WriteBit(gpio,pins,Bit_SET); }
 static void GPIO_ResetBits(GPIO_TypeDef *gpio, uint16_t pins) { GPIO_WriteBit(gpio,pins,Bit_RESET); }
+static BitAction GPIO_ReadInputDataBit(GPIO_TypeDef *gpio, uint16_t pin)
+{
+    return gpio->IDR & pin ? Bit_SET : Bit_RESET;
+}
+static void __delay_ms(UINT16 ms)
+{
+    assert(!(exti_enabled&(1U<<12)));
+    assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
+    elapsed_ms += ms;
+    if (pb12_release_ms && elapsed_ms>=pb12_release_ms) {
+        GPIOB->IDR &= ~(1U<<12);
+        pb12_release_ms=0;
+    }
+    if (pb12_assert_ms && elapsed_ms>=pb12_assert_ms) {
+        GPIOB->IDR |= 1U<<12;
+        pb12_assert_ms=0;
+    }
+}
 static void GPIO_Init(GPIO_TypeDef *gpio, GPIO_InitTypeDef *config)
 {
     unsigned bit;
@@ -151,6 +173,7 @@ static void reset_case(void)
     }
     event_count=stop_phase=irq_count=0;
     exti_enabled=cleared_pending=0;
+    elapsed_ms=pb12_release_ms=pb12_assert_ms=0;
 }
 
 static void test_board_contract(void)
@@ -253,16 +276,30 @@ static void test_wakeup(void)
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Rising_Falling);
     reset_case();
     g_stLowPowerRtcStatus.mode=HICCUP_MODE;
-    exti_enabled=(1U<<3)|(1U<<7);
+    exti_enabled=(1U<<3)|(1U<<7)|(1U<<12);
     GPIOA->ODR=(1U<<15);
     IOstatus_RTCMode();
     assert(exti_enabled==0 && (cleared_pending&((1U<<3)|(1U<<7)))==((1U<<3)|(1U<<7)));
     assert((GPIOA->ODR&(1U<<4)) && !(GPIOA->ODR&(1U<<15)));
+    GPIOB->IDR=1U<<12;
+    pb12_release_ms=6U;
     InitWakeUp_RTCMode();
     assert(exti_port[0]==0 && exti_trigger[0]==EXTI_Trigger_Rising);
     assert(exti_port[9]==0 && exti_trigger[9]==EXTI_Trigger_Falling);
+    assert(elapsed_ms==10U && !(exti_enabled&(1U<<12)));
+    cleared_pending=0;
+    pb12_assert_ms=elapsed_ms+2U;
+    Conf_ArmRtcCommIfIdle();
+    assert(elapsed_ms==12U && !(exti_enabled&(1U<<12)) && cleared_pending==0);
+    Conf_ArmRtcCommIfIdle();
+    assert(elapsed_ms==12U && !(exti_enabled&(1U<<12)) && cleared_pending==0);
+    GPIOB->IDR=0;
+    Conf_ArmRtcCommIfIdle();
+    assert(elapsed_ms==15U && cleared_pending==(1U<<12));
     assert(exti_enabled==expected);
     assert(exti_port[12]==1 && exti_trigger[12]==EXTI_Trigger_Rising);
+    Conf_ArmRtcCommIfIdle();
+    assert(elapsed_ms==15U);
     LowPower_DisableWakeupExti(); assert(exti_enabled==0);
     assert((cleared_pending&((1U<<0)|(1U<<3)|(1U<<9)|(1U<<12)|(1U<<13)))==
            ((1U<<0)|(1U<<3)|(1U<<9)|(1U<<12)|(1U<<13)));

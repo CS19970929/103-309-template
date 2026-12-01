@@ -16,6 +16,8 @@ Time_T sys_time = {
                                  RCC_APB2Periph_GPIOA | \
                                  RCC_APB2Periph_GPIOB | \
                                  RCC_APB2Periph_GPIOC)
+#define RTC_COMM_POWER_SETTLE_MS 10U
+#define RTC_COMM_IDLE_STABLE_MS 3U
 
 static GPIO_TypeDef * const s_gpio_ports[] = { GPIOA, GPIOB, GPIOC, GPIOD, GPIOE };
 static const uint8_t s_gpio_port_sources[] = {
@@ -88,7 +90,7 @@ static uint32_t Conf_WakeupLine(BoardWakeupId id)
     return BOARD_IO_PIN(g_board_wakeup[id].io);
 }
 
-static void Conf_InitWakeupInputExti(const BoardWakeupConfig *config)
+static void Conf_InitWakeupInputExti(const BoardWakeupConfig *config, FunctionalState enabled)
 {
     const BoardIoConfig *io = &g_board_io[config->io];
     EXTI_InitTypeDef exti;
@@ -102,7 +104,7 @@ static void Conf_InitWakeupInputExti(const BoardWakeupConfig *config)
             exti.EXTI_Line = BOARD_IO_PIN(config->io);
             exti.EXTI_Mode = EXTI_Mode_Interrupt;
             exti.EXTI_Trigger = config->trigger;
-            exti.EXTI_LineCmd = ENABLE;
+            exti.EXTI_LineCmd = enabled;
             EXTI_Init(&exti);
             Board_EnableIrq(&config->irq);
             return;
@@ -197,15 +199,35 @@ void InitWakeUp_Base(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_WAKEUP_CLOCKS, ENABLE);
     jtag_disableAndConfIO();
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CHARGER]);
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_SWITCH]);
+    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CHARGER], ENABLE);
+    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_SWITCH], ENABLE);
 }
 
 void InitWakeUp_RTCMode(void)
 {
     InitWakeUp_Base();
     LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_SWITCH), EXTI_Trigger_Falling, ENABLE);
-    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CMNT]);
+    Conf_InitWakeupInputExti(&g_board_wakeup[BOARD_WAKE_CMNT], DISABLE);
+    /* PB12 pulses high for several milliseconds after the rails turn off. */
+    __delay_ms(RTC_COMM_POWER_SETTLE_MS);
+}
+
+static void Conf_ArmRtcCommIfIdle(void)
+{
+    const BoardWakeupConfig *wake = &g_board_wakeup[BOARD_WAKE_CMNT];
+    const uint16_t pin = BOARD_IO_PIN(wake->io);
+    GPIO_TypeDef *gpio = BOARD_IO_GPIO(wake->io);
+    uint8_t elapsed;
+
+    if (EXTI->IMR & pin) return;
+    /* A held or unstable line stays masked; the next RTC cycle can retry. */
+    for (elapsed=0U; elapsed<RTC_COMM_IDLE_STABLE_MS; ++elapsed) {
+        if (GPIO_ReadInputDataBit(gpio, pin)!=Bit_RESET) return;
+        __delay_ms(1U);
+    }
+    if (GPIO_ReadInputDataBit(gpio, pin)!=Bit_RESET) return;
+    EXTI_ClearITPendingBit(pin);
+    LowPower_ConfigWakeupExti(pin, wake->trigger, ENABLE);
 }
 
 void InitWakeUp_DeepMode(void)
@@ -225,6 +247,7 @@ void IOstatus_RTCMode(void)
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
     /* RX can fall while the unpowered transceiver discharges. */
     Conf_MaskUartWakeup();
+    LowPower_ConfigWakeupExti(Conf_WakeupLine(BOARD_WAKE_CMNT), EXTI_Trigger_Rising, DISABLE);
     Conf_PrepareStopEntry();
     Conf_SetPortsAnalog(g_stLowPowerRtcStatus.mode == NORMAL_MODE ?
         BOARD_KEEP_NORMAL : BOARD_KEEP_HICCUP);
@@ -247,6 +270,8 @@ void IOstatus_DeepMode(void)
 void Sys_StopMode(void)
 {
     UINT32 primask = __get_PRIMASK();
+    if (g_stLowPowerRtcStatus.mode==HICCUP_MODE && g_irq_t==NO_IRQ)
+        Conf_ArmRtcCommIfIdle();
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_PWR, ENABLE);
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, ENABLE);
     TIM_Cmd(TIM3, DISABLE);

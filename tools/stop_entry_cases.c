@@ -10,13 +10,15 @@ typedef uint32_t UINT32;
 #define TIM_IT_Update 1
 #define TIM3_IRQn 4
 #define NO_IRQ 0
+#define HICCUP_MODE 1
 static int g_irq_t, rtc_wake;
 #define ENABLE 1
 #define DISABLE 0
 #define PWR_Regulator_LowPower 1
 #define PWR_STOPEntry_WFI 1
-static volatile struct { uint8_t comm_wakeup; } g_stLowPowerRtcStatus;
+static volatile struct { uint8_t comm_wakeup, mode; } g_stLowPowerRtcStatus;
 static int irq_masked, inject_edge, stop_calls, clock_restores;
+static void Conf_ArmRtcCommIfIdle(void) { assert(!irq_masked); }
 static void RCC_APB1PeriphClockCmd(int peripheral,int state) {}
 static void TIM_Cmd(int timer,int state) {}
 static void TIM_ClearITPendingBit(int timer,int flags) {}
