@@ -7,6 +7,8 @@
 #define SOC_TABLE_SIZE 42
 enum SOC_TABLE_SELECT { SOC_TABLE_LIFEPO = 1, SOC_TABLE_TERNARYLI = 2 };
 
+struct STORAGE_FLASH_SOC_DATA;
+void SOC_BuildDefaultSnapshot(struct STORAGE_FLASH_SOC_DATA *data, uint16_t capacity_deci_ah);
 void InitData_SOC(void);
 void App_SOC(uint8_t sample_valid, uint8_t fault_valid);
 void SOC_PauseCalibration(void);

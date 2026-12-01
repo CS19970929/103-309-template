@@ -12,7 +12,15 @@ SOURCE = ROOT / '103 + 309/Project/Source'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--flash-backup', type=Path, action='append', default=[],
+                        help='Read-only 128 KiB full Flash backup for a CONFIG/SOC reset regression')
+    args = parser.parse_args()
+    backups = [path.resolve(strict=True) for path in args.flash_backup]
+    for path in backups:
+        if path.stat().st_size != 0x20000:
+            parser.error(f'Expected a 128 KiB Flash backup: {path}')
+    for index, path in enumerate(backups, 1):
+        print(f'Board Flash backup {index}: {path}', flush=True)
     temp_root = Path(tempfile.gettempdir()) / 'CodexTemp/103-309-copy'
     temp_root.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix='storage-host-', dir=temp_root))
@@ -42,7 +50,6 @@ def main():
     data = (SOURCE / 'DataDeal.h').read_text(encoding='utf-8')
     headers = (SOURCE / 'conf/Project_Config.h').read_text(encoding='utf-8') + '\n'
     headers += '#if PROJECT_CFG_BAT_CHEMISTRY == 1\n#define LIFEPO\n#else\n#define TERNARYLI\n#endif\n'
-    headers += 'enum { SOC_TABLE_LIFEPO=1, SOC_TABLE_TERNARYLI=2 };\n'
     headers += conf[conf.index('#define   CURR_10A'):conf.index('typedef enum GPIO_TYPE')]
     headers += data[data.index('enum tagInfoForKBArray {'):data.index('enum AFE_CURRENT_ZERO_STATUS_E')]
     for name in ('Fault.h','Heat_Cool.h','SH367309_DataDeal.h'):
@@ -102,7 +109,7 @@ def main():
                             capture_output=True, text=True, errors='replace')
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)
-    subprocess.run([str(exe)], cwd=output, check=True)
+    subprocess.run([str(exe), *(str(path) for path in backups)], cwd=output, check=True)
 
     task = (SOURCE / 'DataDeal.c').read_text(encoding='utf-8')
     task = task[task.index('void App_AFEGet(void)'):]

@@ -220,7 +220,9 @@ vendor=(ROOT/'103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0/drivers/stm32f10x
 flash_stub=flash_stub.replace('/* RESET_FLAGS */','\n'.join(line for line in vendor.splitlines()
     if line.lstrip().startswith('#define') and 'RCC_CSR_' in line))
 flash=(src/'Flash.c').read_text(encoding='utf-8').split('/* App-to-IAP mailbox. */')[0]
-combo+=flash_stub+'\nvoid close_ctlc(void);\nUINT8 Fault_ApplyMosPermits(UINT8,UINT8);\n'+'\n'.join(line for line in flash.splitlines() if not line.startswith('#include'))
+combo+=flash_stub+'\n#include "SOC.h"\n#define PROJECT_CFG_STORAGE_RESET_GENERATION 0U\n'
+combo+='void close_ctlc(void);\nUINT8 Fault_ApplyMosPermits(UINT8,UINT8);\n'
+combo+='\n'.join(line for line in flash.splitlines() if not line.startswith('#include'))
 # The storage suite runs the real Config.c validators. This fixture isolates UART.
 combo+=r'''
 UINT8 Config_IsValid(const CONFIG_DATA *config) { return (UINT8)(config!=0); }
@@ -231,6 +233,7 @@ void Config_BuildDefaults(CONFIG_DATA *config) {
 void Config_Apply(const CONFIG_DATA *config) {}
 void Config_CaptureParameters(CONFIG_DATA *config) {}
 void Config_PackAfe(CONFIG_DATA *config,const UINT16 *words) {}
+void SOC_BuildDefaultSnapshot(STORAGE_FLASH_SOC_DATA *data, uint16_t capacity_deci_ah) { assert(0); }
 void close_ctlc(void) {}
 UINT8 Fault_ApplyMosPermits(UINT8 charge, UINT8 discharge) { assert(!charge && !discharge); return 1U; }
 void ReadEEPROM_EventRecord_Parameters(void) {}

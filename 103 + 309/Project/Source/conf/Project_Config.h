@@ -17,6 +17,15 @@
 // <q> Enable host write registers
 #define PROJECT_CFG_HOST_WRITE_ENABLE 1
 
+// <o> CONFIG/SOC default initialization generation (0 = disabled)
+// <i> Use a higher generation only for an intentional one-time reset.
+#ifndef PROJECT_CFG_STORAGE_RESET_GENERATION
+#define PROJECT_CFG_STORAGE_RESET_GENERATION 0U
+#endif
+#if PROJECT_CFG_STORAGE_RESET_GENERATION < 0 || PROJECT_CFG_STORAGE_RESET_GENERATION > 0xFFFFFFFFUL
+#error "CONFIG/SOC reset generation must fit in uint32_t"
+#endif
+
 // <o> APP system clock source (8 MHz)
 //   <0=> HSI internal oscillator
 //   <1=> HSE external crystal

@@ -25,7 +25,7 @@
 
 #define BOOT_FLAG_RESET_VALUE            FLASH_SLEEP_RESET_VALUE
 
-typedef struct {
+typedef struct STORAGE_FLASH_SOC_DATA {
     UINT32 remaining_as10, basis_as10, cycles_x100, discharged_remainder_as10;
     UINT32 low_entry_as10;
     UINT16 low_context_start_mv, low_context_afe_uv_mv, low_context_series_count;

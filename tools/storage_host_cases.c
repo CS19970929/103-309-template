@@ -22,7 +22,7 @@ static UINT32 SysTime_Get10msTickCount(void) { return tick; }
 struct RS485MSG;
 #include "LogRecord.h"
 #define PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC 0
-static int mutations, cut_after=-1, errors, error_after_commit;
+static int mutations, cut_after=-1, errors, error_after_commit, torn_mutation;
 static UINT8 host_active_errors[ERROR_NUM+1];
 UINT8 System_ERROR_UserCallback(enum SYSTEM_ERROR_COMMAND error) {
     if(error==ERROR_EEPROM_STORE) ++errors;
@@ -44,13 +44,19 @@ static int mutation_allowed(void) { return cut_after<0 || mutations<cut_after; }
 static FLASH_Status FLASH_ErasePage(uint32_t address) {
     assert(address>=FLASH_STORAGE_BEGIN && address<=FLASH_STORAGE_END-1024);
     assert((address & 1023)==0);
-    if(!mutation_allowed()) return FLASH_ERROR_PG;
+    if(!mutation_allowed()) {
+        if(torn_mutation) memset((void *)(uintptr_t)address,0xFF,512);
+        return FLASH_ERROR_PG;
+    }
     ++mutations; memset((void *)(uintptr_t)address,0xFF,1024); return FLASH_COMPLETE;
 }
 static FLASH_Status FLASH_ProgramHalfWord(uint32_t address,uint16_t value) {
     UINT16 *p=(UINT16 *)(uintptr_t)address;
     assert(address>=FLASH_STORAGE_BEGIN && address<FLASH_STORAGE_END && !(address & 1));
-    if(!mutation_allowed()) return FLASH_ERROR_PG;
+    if(!mutation_allowed()) {
+        if(torn_mutation) *p &= (UINT16)(value | 0x0080U);
+        return FLASH_ERROR_PG;
+    }
     assert((*p & value)==value); ++mutations; *p=value;
     return error_after_commit && value==0xA55A ? FLASH_ERROR_PG : FLASH_COMPLETE;
 }
@@ -66,6 +72,10 @@ static void host_storage_init(void) {
 /* PARAMETER_HEADERS */
 #undef PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC
 #define PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC 0
+static UINT32 host_reset_generation;
+#undef PROJECT_CFG_STORAGE_RESET_GENERATION
+#define PROJECT_CFG_STORAGE_RESET_GENERATION host_reset_generation
+#include "SOC.h"
 struct PRT_E2ROM_PARAS PRT_E2ROMParas;
 struct OTHER_ELEMENT OtherElement;
 UINT16 g_u16CalibCoefK[KB_NUM];
@@ -375,8 +385,93 @@ static void test_state_rotation(void)
 /* SOC_PERSISTENCE_TESTS */
 /* STORAGE_RUNTIME_TESTS */
 
-int main(void)
+static void assert_rebuilt(const UINT8 *original, UINT32 generation)
 {
+    CONFIG_DATA defaults, config;
+    STORAGE_FLASH_SOC_DATA defaults_soc, soc;
+    Config_BuildDefaults(&defaults);
+    SOC_BuildDefaultSnapshot(&defaults_soc,defaults.capacity_deci_ah);
+    assert(Storage_LoadConfig(&config) && !memcmp(&defaults,&config,sizeof(config)));
+    assert(StorageFlash_LoadSocData(&soc) && !memcmp(&defaults_soc,&soc,sizeof(soc)));
+    assert(Storage_StateLatest()==FLASH_STATE_A &&
+        StorageFlash_IsAreaBlank(FLASH_STATE_A+STORAGE_STATE_SPAN,
+                                 2U*FLASH_STORAGE_PAGE_SIZE-STORAGE_STATE_SPAN));
+    assert(s_config_current.generation==generation && !s_config_current.reset_pending);
+    assert(StorageFlash_GetDiagnostics()==0x0100U);
+    assert(!memcmp((const void *)FLASH_ADDR_IAP_START,original,
+                   FLASH_CONFIG_A-FLASH_ADDR_IAP_START));
+    assert(!memcmp((const void *)FLASH_LOG_A,original+(FLASH_LOG_A-FLASH_ADDR_IAP_START),
+                   FLASH_STORAGE_END-FLASH_LOG_A));
+}
+
+static void test_default_rebuild(const UINT8 *original)
+{
+    int writes, cut;
+    CONFIG_DATA changed;
+    STORAGE_FLASH_SOC_DATA soc;
+    void *flash=(void *)FLASH_ADDR_IAP_START;
+    const size_t flash_size=FLASH_STORAGE_END-FLASH_ADDR_IAP_START;
+
+    memcpy(flash,original,flash_size);
+    s_storage_error_domains=0U;
+    host_reset_generation=1U;
+    memcpy(flash,original,flash_size);
+    mutations=0;
+    assert(StorageFlash_InitParameters());
+    writes=mutations;
+    assert_rebuilt(original,1U);
+
+    for (cut=0;cut<=writes;cut++) {
+        memcpy(flash,original,flash_size);
+        host_reset_generation=1U;
+        mutations=0;
+        cut_after=cut;
+        torn_mutation=1;
+        if (!StorageFlash_InitParameters()) {
+            assert(SystemError_IsActive(ERROR_STATUS_EEPROM_STORE) &&
+                   !(StorageFlash_GetDiagnostics() & 0x0100U));
+            assert(!StorageFlash_ResetConfig());
+            /* A committed request must also resume in a build with reset disabled. */
+            if (s_config_current.reset_pending) host_reset_generation=0U;
+        }
+        torn_mutation=0;
+        cut_after=-1;
+        assert(StorageFlash_InitParameters());
+        assert_rebuilt(original,1U);
+    }
+
+    assert(Storage_LoadConfig(&changed));
+    changed.idle_deep_min=30U;
+    assert(Storage_SaveConfig(&changed));
+    changed.baud_mode=3U;
+    assert(Storage_SaveConfig(&changed)); /* Rotate both pages after the reset. */
+    assert(StorageFlash_LoadSocData(&soc));
+    soc.remaining_as10=17U;
+    assert(StorageFlash_SaveSocData(&soc));
+    for (host_reset_generation=0U;host_reset_generation<=1U;host_reset_generation++) {
+        CONFIG_DATA current;
+        STORAGE_FLASH_SOC_DATA current_soc;
+        mutations=0;
+        assert(StorageFlash_InitParameters() && Storage_LoadConfig(&current));
+        assert(StorageFlash_LoadSocData(&current_soc));
+        assert(!memcmp(&current,&changed,sizeof(current)) && current_soc.remaining_as10==17U);
+        assert(!mutations);
+    }
+    assert(StorageFlash_InitParameters());
+    assert_rebuilt(original,2U);
+    host_reset_generation=1U;
+    mutations=0;
+    assert(StorageFlash_InitParameters() && !mutations);
+    assert_rebuilt(original,2U);
+    host_reset_generation=0U;
+    printf("PASS CONFIG/SOC rebuild: %d cut points, resume with reset disabled, same/lower generation no writes, next generation resets, preserved surrounding Flash\n",
+           writes+1);
+}
+
+int wmain(int argc, wchar_t **argv)
+{
+    static UINT8 original[0x20000];
+    int i;
     host_storage_init();
     test_config();
     test_state_rotation();
@@ -384,5 +479,17 @@ int main(void)
     test_statistics();
     test_soc_persistence();
     test_storage_runtime();
+
+    /* Opaque legacy bytes in all four target pages, including both SOC pages. */
+    memset(original,0xA3,sizeof(original));
+    test_default_rebuild(original);
+    for (i=1;i<argc;i++) {
+        FILE *backup;
+        assert(_wfopen_s(&backup,argv[i],L"rb")==0);
+        assert(fread(original,1,sizeof(original),backup)==sizeof(original) && fgetc(backup)==EOF);
+        fclose(backup);
+        printf("Board Flash backup %d\n",i);
+        test_default_rebuild(original);
+    }
     return 0;
 }

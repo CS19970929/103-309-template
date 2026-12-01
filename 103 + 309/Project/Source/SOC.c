@@ -118,18 +118,27 @@ UINT8 SOC_SaveSnapshot(void)
     return StorageFlash_SaveSocData(&data);
 }
 
+void SOC_BuildDefaultSnapshot(STORAGE_FLASH_SOC_DATA *data, uint16_t capacity_deci_ah)
+{
+    memset(data,0,sizeof(*data));
+    data->basis_as10=(UINT32)capacity_deci_ah*3600U;
+    data->remaining_as10=(UINT32)((uint64_t)data->basis_as10*SOC_DEFAULT_PERCENT/100U);
+#if defined(LIFEPO)
+    data->cycles_x100=300U;
+#else
+    data->cycles_x100=100U;
+#endif
+}
+
 void InitData_SOC(void)
 {
     STORAGE_FLASH_SOC_DATA data;
     memset(&s_soc,0,sizeof(s_soc));
     SOC_PauseCalibration();
-    s_soc.full_as10=(UINT32)OtherElement.u16Soc_Ah*3600U;
-#if defined(LIFEPO)
-    s_soc.cycle_x100=300U;
-#else
-    s_soc.cycle_x100=100U;
-#endif
-    s_soc.now_as10=(UINT32)((uint64_t)s_soc.full_as10*SOC_DEFAULT_PERCENT/100U);
+    SOC_BuildDefaultSnapshot(&data,OtherElement.u16Soc_Ah);
+    s_soc.full_as10=data.basis_as10;
+    s_soc.now_as10=data.remaining_as10;
+    s_soc.cycle_x100=data.cycles_x100;
     if (s_soc.full_as10 && StorageFlash_LoadSocData(&data)) {
         s_soc.now_as10=(UINT32)((uint64_t)data.remaining_as10*s_soc.full_as10/data.basis_as10);
         s_soc.cycle_x100=data.cycles_x100;
