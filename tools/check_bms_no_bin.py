@@ -20,7 +20,7 @@ def main():
     parser.add_argument('--switch-mode', type=int, choices=[0, 1],
                         help='Override the switch mode in the disposable project only')
     parser.add_argument('--storage-reset-generation', type=int,
-                        help='Override the CONFIG/SOC reset generation in the disposable project only')
+                        help='Override the storage initialization generation in the disposable project only')
     args = parser.parse_args()
     if args.storage_reset_generation is not None and not 0 <= args.storage_reset_generation <= 0xFFFFFFFF:
         parser.error('--storage-reset-generation must fit in uint32_t')

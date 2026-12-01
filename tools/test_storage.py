@@ -13,7 +13,7 @@ SOURCE = ROOT / '103 + 309/Project/Source'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--flash-backup', type=Path, action='append', default=[],
-                        help='Read-only 128 KiB full Flash backup for a CONFIG/SOC reset regression')
+                        help='Read-only 128 KiB full Flash backup for the upgrade initialization regression')
     args = parser.parse_args()
     backups = [path.resolve(strict=True) for path in args.flash_backup]
     for path in backups:

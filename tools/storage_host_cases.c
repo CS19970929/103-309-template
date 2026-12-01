@@ -385,8 +385,9 @@ static void test_state_rotation(void)
 /* SOC_PERSISTENCE_TESTS */
 /* STORAGE_RUNTIME_TESTS */
 
-static void assert_rebuilt(const UINT8 *original, UINT32 generation)
+static void assert_rebuilt(const UINT8 *original, const UINT8 *preserved_log, UINT32 generation)
 {
+    static const UINT8 empty_records[FLASH_STORAGE_LOG_RECORD_COUNT][2]={0};
     CONFIG_DATA defaults, config;
     STORAGE_FLASH_SOC_DATA defaults_soc, soc;
     Config_BuildDefaults(&defaults);
@@ -397,16 +398,27 @@ static void assert_rebuilt(const UINT8 *original, UINT32 generation)
         StorageFlash_IsAreaBlank(FLASH_STATE_A+STORAGE_STATE_SPAN,
                                  2U*FLASH_STORAGE_PAGE_SIZE-STORAGE_STATE_SPAN));
     assert(s_config_current.generation==generation && !s_config_current.reset_pending);
+    ReadEEPROM_EventRecord_Parameters();
+    assert(StorageFlash_IsLogReadable() && Storage_LogLatestPage());
+    if (preserved_log)
+        assert(!memcmp((const void *)FLASH_LOG_A,preserved_log,FLASH_STATS_A-FLASH_LOG_A));
+    else
+        assert(!s_log_record.point && !memcmp(s_log_record.records,empty_records,sizeof(empty_records)));
+    assert(!SystemError_IsActive(ERROR_STATUS_EEPROM_STORE));
     assert(StorageFlash_GetDiagnostics()==0x0100U);
     assert(!memcmp((const void *)FLASH_ADDR_IAP_START,original,
                    FLASH_CONFIG_A-FLASH_ADDR_IAP_START));
-    assert(!memcmp((const void *)FLASH_LOG_A,original+(FLASH_LOG_A-FLASH_ADDR_IAP_START),
-                   FLASH_STORAGE_END-FLASH_LOG_A));
+    assert(!memcmp((const void *)FLASH_STATS_A,original+(FLASH_STATS_A-FLASH_ADDR_IAP_START),
+                   FLASH_STORAGE_END-FLASH_STATS_A));
 }
 
 static void test_default_rebuild(const UINT8 *original)
 {
     int writes, cut;
+    const UINT8 *preserved_log;
+    UINT8 journal_after_rebuild[FLASH_STATS_A-FLASH_LOG_A];
+    UINT8 stats_readable;
+    UINT32 previous_counts[FLASH_STATISTICS_COUNT], counts[FLASH_STATISTICS_COUNT];
     CONFIG_DATA changed;
     STORAGE_FLASH_SOC_DATA soc;
     void *flash=(void *)FLASH_ADDR_IAP_START;
@@ -414,15 +426,25 @@ static void test_default_rebuild(const UINT8 *original)
 
     memcpy(flash,original,flash_size);
     s_storage_error_domains=0U;
+    preserved_log=Storage_LogLatestPage() ? original+(FLASH_LOG_A-FLASH_ADDR_IAP_START) : NULL;
+    ReadEEPROM_EventRecord_Parameters();
+    if (!preserved_log)
+        assert(!StorageFlash_IsLogReadable() && (StorageFlash_GetDiagnostics() & 4U));
+    stats_readable=(UINT8)(Storage_StatsPage()!=0U);
+    if (stats_readable) {
+        StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
+        assert(StorageFlash_ReadStatistics(previous_counts));
+    }
     host_reset_generation=1U;
-    memcpy(flash,original,flash_size);
     mutations=0;
     assert(StorageFlash_InitParameters());
     writes=mutations;
-    assert_rebuilt(original,1U);
+    assert_rebuilt(original,preserved_log,1U);
 
     for (cut=0;cut<=writes;cut++) {
         memcpy(flash,original,flash_size);
+        s_storage_error_domains=0U;
+        s_log_damaged=0U;
         host_reset_generation=1U;
         mutations=0;
         cut_after=cut;
@@ -437,9 +459,16 @@ static void test_default_rebuild(const UINT8 *original)
         torn_mutation=0;
         cut_after=-1;
         assert(StorageFlash_InitParameters());
-        assert_rebuilt(original,1U);
+        assert_rebuilt(original,preserved_log,1U);
+    }
+    if (stats_readable) {
+        StorageFlash_InitStatistics(RCC_CSR_SFTRSTF,FLASH_DEEP_SLEEP_VALUE);
+        assert(StorageFlash_ReadStatistics(counts) && !memcmp(counts,previous_counts,sizeof(counts)));
+        assert(StorageFlash_GetDiagnostics()==0x0100U);
     }
 
+    assert(StorageFlash_AppendLog(VCELL_OVP,1U));
+    memcpy(journal_after_rebuild,(const void *)FLASH_LOG_A,sizeof(journal_after_rebuild));
     assert(Storage_LoadConfig(&changed));
     changed.idle_deep_min=30U;
     assert(Storage_SaveConfig(&changed));
@@ -455,17 +484,35 @@ static void test_default_rebuild(const UINT8 *original)
         assert(StorageFlash_InitParameters() && Storage_LoadConfig(&current));
         assert(StorageFlash_LoadSocData(&current_soc));
         assert(!memcmp(&current,&changed,sizeof(current)) && current_soc.remaining_as10==17U);
+        assert(!memcmp((const void *)FLASH_LOG_A,journal_after_rebuild,sizeof(journal_after_rebuild)));
         assert(!mutations);
     }
     assert(StorageFlash_InitParameters());
-    assert_rebuilt(original,2U);
+    assert_rebuilt(original,journal_after_rebuild,2U);
     host_reset_generation=1U;
     mutations=0;
     assert(StorageFlash_InitParameters() && !mutations);
-    assert_rebuilt(original,2U);
+    assert_rebuilt(original,journal_after_rebuild,2U);
     host_reset_generation=0U;
-    printf("PASS CONFIG/SOC rebuild: %d cut points, resume with reset disabled, same/lower generation no writes, next generation resets, preserved surrounding Flash\n",
-           writes+1);
+    printf("PASS upgrade: %d cut points, log %s, diagnostic 0x0100, same/lower generation no writes, lifetime statistics unchanged\n",
+           writes+1,preserved_log ? "preserved" : "reinitialized");
+}
+
+static void test_upgrade_with_damaged_current_log(void)
+{
+    const UINT32 log_offset=FLASH_LOG_A-FLASH_STORAGE_BEGIN;
+    memset((void *)FLASH_CONFIG_A,0xFF,FLASH_STATS_A-FLASH_CONFIG_A);
+    s_storage_error_domains=0U;
+    assert(StorageFlash_ClearLog());
+    *(UINT8 *)(FLASH_LOG_A+sizeof(STORAGE_RECORD))^=1U;
+    save_flash();
+    host_reset_generation=1U;
+    assert(StorageFlash_InitParameters());
+    ReadEEPROM_EventRecord_Parameters();
+    assert(!StorageFlash_IsLogReadable() && StorageFlash_GetDiagnostics()==0x0104U);
+    assert(!memcmp((const void *)FLASH_LOG_A,saved+log_offset,FLASH_STATS_A-FLASH_LOG_A));
+    host_reset_generation=0U;
+    puts("PASS upgrade: current-format log CRC failure remains diagnosable and the pages are preserved");
 }
 
 int wmain(int argc, wchar_t **argv)
@@ -480,7 +527,7 @@ int wmain(int argc, wchar_t **argv)
     test_soc_persistence();
     test_storage_runtime();
 
-    /* Opaque legacy bytes in all four target pages, including both SOC pages. */
+    /* Opaque legacy bytes in both copies of CONFIG, SOC and LOG. */
     memset(original,0xA3,sizeof(original));
     test_default_rebuild(original);
     for (i=1;i<argc;i++) {
@@ -491,5 +538,6 @@ int wmain(int argc, wchar_t **argv)
         printf("Board Flash backup %d\n",i);
         test_default_rebuild(original);
     }
+    test_upgrade_with_damaged_current_log();
     return 0;
 }

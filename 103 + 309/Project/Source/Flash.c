@@ -651,6 +651,20 @@ UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta)
 
 UINT8 StorageFlash_ClearLog(void) { return Storage_LogAppend(STORAGE_LOG_CLEAR); }
 
+static UINT8 Storage_InitLogFormatForUpgrade(void)
+{
+    UINT32 page;
+    for (page=FLASH_LOG_A; page<=FLASH_LOG_B; page+=FLASH_STORAGE_PAGE_SIZE) {
+        const STORAGE_RECORD *header=(const void *)page;
+        /* A committed current-format header leaves CRC and entry faults to
+         * the normal reader. A torn upgrade write has no commit marker. */
+        if (header->magic==STORAGE_LOG_MAGIC && header->format==STORAGE_RECORD_FORMAT &&
+            header->length==sizeof(STORAGE_LOG_CHECKPOINT) &&
+            header->commit==STORAGE_RECORD_COMMIT) return 1U;
+    }
+    return StorageFlash_ClearLog();
+}
+
 /* Lifetime statistics have their own pages and never depend on the log ring.
  * Falling edges must also be stored, so a continuous fault is not counted again
  * after reset or the customer's clear command. */
@@ -855,7 +869,7 @@ UINT8 StorageFlash_ResetConfig(void)
     return 1U;
 }
 
-static UINT8 Storage_RebuildConfigAndSoc(UINT32 generation)
+static UINT8 Storage_InitializeUpgrade(UINT32 generation)
 {
     STORAGE_CONFIG_IMAGE image=s_config_current;
     STORAGE_FLASH_SOC_DATA soc;
@@ -868,8 +882,9 @@ static UINT8 Storage_RebuildConfigAndSoc(UINT32 generation)
         if (!Config_IsValid(&image.data) ||
             !Storage_CommitConfig(s_config_address,&image)) return 0U;
     }
-    /* The pending CONFIG stays committed until both SOC pages and the new
-     * snapshot are ready. A reset can replay these steps safely. */
+    /* Keep the pending CONFIG committed until the log format and SOC snapshot
+     * are ready. A retry skips the log as soon as the new checkpoint commits. */
+    if (!Storage_InitLogFormatForUpgrade()) return 0U;
     for (page=FLASH_STATE_A; page<=FLASH_STATE_B; page+=FLASH_STORAGE_PAGE_SIZE) {
         if (!StorageFlash_IsAreaBlank(page,FLASH_STORAGE_PAGE_SIZE) && !Storage_Erase(page)) {
             StorageFlash_ReportSocFailure();
@@ -903,7 +918,7 @@ UINT8 StorageFlash_InitParameters(void)
                record->length);
     }
     if (Storage_ConfigResetRequired(PROJECT_CFG_STORAGE_RESET_GENERATION) &&
-        !Storage_RebuildConfigAndSoc(PROJECT_CFG_STORAGE_RESET_GENERATION)) goto failed;
+        !Storage_InitializeUpgrade(PROJECT_CFG_STORAGE_RESET_GENERATION)) goto failed;
     if (!Storage_LoadConfig(&config)) {
         Config_BuildDefaults(&config);
         if (!(StorageFlash_IsAreaBlank(FLASH_CONFIG_A,2U*FLASH_STORAGE_PAGE_SIZE) ||
