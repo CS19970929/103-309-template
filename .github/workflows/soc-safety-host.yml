@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/soc-cell-voltage-openwire-20261116
+      - refactor/c073-storage-compatible-20261201
   pull_request:
     paths:
       - "103 + 309/Project/Source/SOC.c"

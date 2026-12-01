@@ -634,6 +634,34 @@ static void test_normal_upgrade_preserves_data(void)
         assert(StorageFlash_InitParameters() && Storage_LoadConfig(&config));
         assert(!memcmp(&config,&image.data,132U));
         assert(s_config_current.generation==generation && !s_config_current.reset_pending);
+
+        /* New records must also match the frozen old writer's byte layout.
+         * Keep the existing checkpoint/entries intact when appending. */
+        soc.remaining_as10=12346U;
+        assert(StorageFlash_SaveSocData(&soc));
+        fixture_record(expected,0x53544131UL,10U,0x5302U,&soc,28U);
+        assert(!memcmp(expected,(const void *)(FLASH_STATE_B+44U),44U));
+        assert(!memcmp(saved+(FLASH_STATE_B-FLASH_STORAGE_BEGIN),
+                       (const void *)FLASH_STATE_B,44U));
+
+        assert(StorageFlash_AppendLog(VCELL_OVP,4U));
+        fixture_put16(expected,(UINT16)(VCELL_OVP | (4U<<8)));
+        fixture_put16(expected+2,fixture_crc(0xFFFFU,expected,2U));
+        fixture_put16(expected+4,0xA55AU);
+        assert(!memcmp(expected,(const void *)(FLASH_LOG_A+224U),6U));
+        assert(!memcmp(saved+(FLASH_LOG_A-FLASH_STORAGE_BEGIN),
+                       (const void *)FLASH_LOG_A,224U));
+
+        StorageFlash_UpdateFaultStatistics(4U);
+        expected[0]=1U; expected[1]=0U;
+        fixture_put16(expected+2,4U);
+        fixture_put16(expected+4,fixture_crc(0xFFFFU,expected,4U));
+        fixture_put16(expected+6,0xA55AU);
+        assert(!memcmp(expected,(const void *)(FLASH_STATS_B+72U),8U));
+        assert(!memcmp(saved+(FLASH_STATS_B-FLASH_STORAGE_BEGIN),
+                       (const void *)FLASH_STATS_B,72U));
+        assert(StorageFlash_ReadStatistics(counts) && counts[0]==4U &&
+               counts[1]==1U && counts[2]==1U && counts[10]==7U);
     }
     puts("PASS normal upgrade: independent 132/140-byte CONFIG, SOC, LOG, STATS; no reset or format change");
 }
