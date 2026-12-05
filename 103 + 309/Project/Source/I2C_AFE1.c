@@ -1,84 +1,5 @@
 #include "main.h"
 
-AFEDATA Registers_AFE1;
-struct SH367309_Read SH367309_Read_AFE1;
-UINT8 AFE1_LastFlag2ConversionFlags;
-
-#define LENGTH_TBLTEMP_AFE_10K ((UINT16)56)
-#define AFE3520_CELL_MAX ((UINT8)(sizeof(Registers_AFE1.Cell) / sizeof(Registers_AFE1.Cell[0])))
-#define AFE3520_TEMP_ADC_MAX ((UINT16)32768u)
-const UINT16 iSheldTemp_10K_AFE[LENGTH_TBLTEMP_AFE_10K] = {
-	// AD(k¦¸*100)		(Temp+40)*10
-	11611,
-	100, //-30
-	8935,
-	150, //-25
-	6943,
-	200, //-20
-	5442,
-	250, //-15
-	4300,
-	300, //-10
-	3422,
-	350, //-5
-	2751,
-	400, // 0
-	2214,
-	450, // 5
-	1801,
-	500, // 10
-	1470,
-	550, // 15
-	1209,
-	600, // 20
-	1000,
-	650, // 25
-	831,
-	700, // 30
-	694,
-	750, // 35
-	583,
-	800, // 40
-	492,
-	850, // 45
-	416,
-	900, // 50
-	355,
-	950, // 55
-	303,
-	1000, // 60
-	260,
-	1050, // 65
-	224,
-	1100, // 70
-	193,
-	1150, // 75
-	167,
-	1200, // 80
-	146,
-	1250, // 85
-	127,
-	1300, // 90
-	111,
-	1350, // 95
-	98,
-	1400, // 100
-	86,
-	1450, // 105
-};
-
-static UINT32 AFE3520_TempCodeToNtcX100(UINT16 adc_code)
-{
-	if (adc_code >= AFE3520_TEMP_ADC_MAX)
-	{
-		return 65535u;
-	}
-
-	return ((UINT32)1000u * adc_code) / (AFE3520_TEMP_ADC_MAX - adc_code);
-}
-
-// Õâ¸öcodeÊÇÉ¶
-// const UINT8 code CRC8Table[]=
 const UINT8 CRC8Table[] = { // 120424-1			CRC Table
 	0x00, 0x07, 0x0E, 0x09, 0x1C, 0x1B, 0x12, 0x15, 0x38, 0x3F, 0x36, 0x31, 0x24, 0x23, 0x2A, 0x2D,
 	0x70, 0x77, 0x7E, 0x79, 0x6C, 0x6B, 0x62, 0x65, 0x48, 0x4F, 0x46, 0x41, 0x54, 0x53, 0x5A, 0x5D,
@@ -119,7 +40,7 @@ void Delay4us(void)
 #endif
 
 #if 0
-	//µ±Îª5Ê±£¬6.7us
+	//å½“ä¸º5æ—¶ï¼Œ6.7us
 	for(i=0; i<5; i++) {
 		//system clock = 8MHz
 	}
@@ -527,12 +448,12 @@ UINT8 TwiRead(UINT8 SlaveID, UINT16 RdAddr, UINT8 Length, UINT8 *RdBuf)
 				{
 					*RdBuf = TempBuf[4 + i];
 					RdBuf++;
-// ÏÂÃæµÄÎÊÌâÔÚÓÚ£¬Èç¹û´«½øÀ´µÄÊýÖµ²»ÊÇ16Î»£¬ÊÇ8Î»£¬ÓÖÓÐÎÊÌâ¡£
-// »¹ÊÇÍâ²¿×Ô¼ºÐ´Ò»¸ö´óÐ¡¶Ë×ª»»º¯Êý×Ô¼º¿´Çé¿öÊÇ·ñ´¦Àí
+// ä¸‹é¢çš„é—®é¢˜åœ¨äºŽï¼Œå¦‚æžœä¼ è¿›æ¥çš„æ•°å€¼ä¸æ˜¯16ä½ï¼Œæ˜¯8ä½ï¼Œåˆæœ‰é—®é¢˜ã€‚
+// è¿˜æ˜¯å¤–éƒ¨è‡ªå·±å†™ä¸€ä¸ªå¤§å°ç«¯è½¬æ¢å‡½æ•°è‡ªå·±çœ‹æƒ…å†µæ˜¯å¦å¤„ç†
 #if 0
-                    //ÎÊÌâÔÚÓÚ030µÄÐ¡¶Ë´æ´¢
+                    //é—®é¢˜åœ¨äºŽ030çš„å°ç«¯å­˜å‚¨
 					if(i == Length - 1 && Length%2) {
-						*(RdBuf) = TempBuf[4+i];		//µ±È¡ÆæÊý¸öÊý¾Ý£¬×îºóÒ»¸ö£¬Ã»ÐÎ³É¶ÔµÄÄÇ¸ö¹ÂÁãÁãµÄÊý¾Ý
+						*(RdBuf) = TempBuf[4+i];		//å½“å–å¥‡æ•°ä¸ªæ•°æ®ï¼Œæœ€åŽä¸€ä¸ªï¼Œæ²¡å½¢æˆå¯¹çš„é‚£ä¸ªå­¤é›¶é›¶çš„æ•°æ®
 					}
 					else {
 	                    if(i%2) {
@@ -726,9 +647,9 @@ UINT8 TwiRead_old(UINT8 SlaveID, UINT16 RdAddr, UINT8 Length, UINT8 *RdBuf)
 
 #endif
 
-// RAMÀàÐÍ¼Ä´æÆ÷£¬ÓÃÕâ¸öº¯ÊýÐ´£¬´óÓÚ0x40µÄÀàÐÍ
-// Output: result:1--OK£¬0--Error
-// Õâ¸ö·µ»ØÖµ¾Í²»¸ÄÁË£¬ºÍÄ¿Ç°ÌåÏµÏà·´£¬±ðµÄº¯Êý·µ»ØÀ´¾ÍÐÐ
+// RAMç±»åž‹å¯„å­˜å™¨ï¼Œç”¨è¿™ä¸ªå‡½æ•°å†™ï¼Œå¤§äºŽ0x40çš„ç±»åž‹
+// Output: result:1--OKï¼Œ0--Error
+// è¿™ä¸ªè¿”å›žå€¼å°±ä¸æ”¹äº†ï¼Œå’Œç›®å‰ä½“ç³»ç›¸åï¼Œåˆ«çš„å‡½æ•°è¿”å›žæ¥å°±è¡Œ
 UINT8 MTPWrite(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf)
 {
 	UINT8 result;
@@ -760,9 +681,9 @@ UINT8 MTPWrite(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf)
 	return result;
 }
 
-// 0x00----0x19£¬Ð´EEPROM¼Ä´æÆ÷ÓÃÕâ¸öº¯Êý
-// Output: result:1--OK£¬0--Error
-// Õâ¸ö·µ»ØÖµ¾Í²»¸ÄÁË£¬ºÍÄ¿Ç°ÌåÏµÏà·´£¬±ðµÄº¯Êý·µ»ØÀ´¾ÍÐÐ
+// 0x00----0x19ï¼Œå†™EEPROMå¯„å­˜å™¨ç”¨è¿™ä¸ªå‡½æ•°
+// Output: result:1--OKï¼Œ0--Error
+// è¿™ä¸ªè¿”å›žå€¼å°±ä¸æ”¹äº†ï¼Œå’Œç›®å‰ä½“ç³»ç›¸åï¼Œåˆ«çš„å‡½æ•°è¿”å›žæ¥å°±è¡Œ
 UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf)
 {
 	UINT8 result;
@@ -794,8 +715,8 @@ UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf)
 	return result;
 }
 
-// Output: result:1--OK£¬0--Error
-// Õâ¸ö·µ»ØÖµ¾Í²»¸ÄÁË£¬ºÍÄ¿Ç°ÌåÏµÏà·´£¬±ðµÄº¯Êý·µ»ØÀ´¾ÍÐÐ
+// Output: result:1--OKï¼Œ0--Error
+// è¿™ä¸ªè¿”å›žå€¼å°±ä¸æ”¹äº†ï¼Œå’Œç›®å‰ä½“ç³»ç›¸åï¼Œåˆ«çš„å‡½æ•°è¿”å›žæ¥å°±è¡Œ
 UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf)
 {
 	UINT8 result = 1;
@@ -827,7 +748,7 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf)
 	return result;
 }
 
-// 0ÎªsleepÄ£Ê½£¬1ÎªidleÄ£Ê½
+// 0ä¸ºsleepæ¨¡å¼ï¼Œ1ä¸ºidleæ¨¡å¼
 void InitAFE1_Sleep(UINT8 mode)
 {
 	GPIO_InitTypeDef GPIO_InitStructure;
@@ -836,11 +757,11 @@ void InitAFE1_Sleep(UINT8 mode)
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // è¾“å‡ºé«˜
 
 	AFE_IsReady();
-	// ÒòÎªÒÑ¾­³õÊ¼»¯¹ýÁË£¬ÐÝÃßµÄÊ±ºòµ÷ÓÃ£¬²»ÐèÒªÔÙ´Î³õÊ¼»¯²ÎÊý
-	// ÕâÍæÒâ»á¸´Î»Ä£ÄâÇ°¶Ë£¬µ¼ÖÂMOS¿ª¹Ø´ò¿ª¹Ø±Õ·´¸´
+	// å› ä¸ºå·²ç»åˆå§‹åŒ–è¿‡äº†ï¼Œä¼‘çœ çš„æ—¶å€™è°ƒç”¨ï¼Œä¸éœ€è¦å†æ¬¡åˆå§‹åŒ–å‚æ•°
+	// è¿™çŽ©æ„ä¼šå¤ä½æ¨¡æ‹Ÿå‰ç«¯ï¼Œå¯¼è‡´MOSå¼€å…³æ‰“å¼€å…³é—­åå¤
 	// SH367309_UpdataAfeConfig();
 
 	if (mode)
@@ -857,9 +778,9 @@ void initAFE1_IIC(void)
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // è¾“å‡ºé«˜
 
-	// Ô¤³äMOS£¬Ä£ÄâÇ°¶ËÇý¶¯µÄ²¹³ä
+	// é¢„å……MOSï¼Œæ¨¡æ‹Ÿå‰ç«¯é©±åŠ¨çš„è¡¥å……
 	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_12;
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
@@ -881,7 +802,7 @@ void InitAFE1(void)
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // è¾“å‡ºé«˜
 
 	AFE_Reset();
 	AFE_IsReady();
@@ -889,101 +810,16 @@ void InitAFE1(void)
 	SH367309_Enable_AFE_Wdt_Cadc_Drivers();
 }
 
-/*µ÷ÊÔÐÄµÃ
-1£¬I2CÃ»ÓÐÉÏÀ­£¬µ¼ÖÂAFE·¢ËÍÊý¾Ý²¨ÐÎÒì³££¬ÉÏ²»µ½3.3V
-2£¬²¨ÐÎÕý³£ºó£¬·¢ÏÖ¶Á»ØÀ´µÄÊý¾ÝÓÐÎÊÌâ
-3£¬µÚÒ»Ê±¼äÓ¦¸ÃÊÇ¹Û²ì´æ´¢Êý¾ÝµÄÊý×éµÄÊµ¼ÊÖµºÍ×Ô´øÉÏÎ»»ú¶ÁÈ¡µÄÖµ×÷¶Ô±È£¬¶ø²»ÊÇÍ¨¹ý·ÖÎö²¨ÐÎ£¬ÔÙÂß¼­·ÖÎöÒÇ½âÎö²¨ÐÎ£¬ÕâÑùÌ«ÂýÁË¡£
-4£¬¹ûÈ»»¹ÊÇ030Ð¡¶Ë´æ´¢µ¼ÖÂµÄÊý¾ÝÏà·´´íÎó
+/*è°ƒè¯•å¿ƒå¾—
+1ï¼ŒI2Cæ²¡æœ‰ä¸Šæ‹‰ï¼Œå¯¼è‡´AFEå‘é€æ•°æ®æ³¢å½¢å¼‚å¸¸ï¼Œä¸Šä¸åˆ°3.3V
+2ï¼Œæ³¢å½¢æ­£å¸¸åŽï¼Œå‘çŽ°è¯»å›žæ¥çš„æ•°æ®æœ‰é—®é¢˜
+3ï¼Œç¬¬ä¸€æ—¶é—´åº”è¯¥æ˜¯è§‚å¯Ÿå­˜å‚¨æ•°æ®çš„æ•°ç»„çš„å®žé™…å€¼å’Œè‡ªå¸¦ä¸Šä½æœºè¯»å–çš„å€¼ä½œå¯¹æ¯”ï¼Œè€Œä¸æ˜¯é€šè¿‡åˆ†æžæ³¢å½¢ï¼Œå†é€»è¾‘åˆ†æžä»ªè§£æžæ³¢å½¢ï¼Œè¿™æ ·å¤ªæ…¢äº†ã€‚
+4ï¼Œæžœç„¶è¿˜æ˜¯030å°ç«¯å­˜å‚¨å¯¼è‡´çš„æ•°æ®ç›¸åé”™è¯¯
 */
 
 /*
-1£¬&Registers_AFE1--Îª½á¹¹ÌåµÄÊ×µØÖ·£¬²»¹ý¸ÃµØÖ·ÀàÐÍÎª½á¹¹ÌåÀàÐÍ(Êµ¼ÊÉÏÒ²ÊÇ½á¹¹ÌåµÚÒ»¸ö×Ö½ÚµÄµØÖ·)
-2£¬(UINT8*)&Registers_AFE1--°Ñ¸Ã½á¹¹ÌåÀàÐÍµÄµØÖ·×ª»¯ÎªUINT8ÀàÐÍµÄµØÖ·(Êµ¼ÊÉÏÊýÖµÃ»±ä£¬Ò²ÊÇ½á¹¹ÌåµÚÒ»¸ö×Ö½ÚµÄµØÖ·£¬ÀàÐÍ±äÁË¶øÒÑ)
-3£¬(UINT8)&Registers_AFE1--°Ñ¸ÃµØÖ·Öµ(32Î»Êý¾Ý)Ç¿ÖÆ×ª»¯Îª8Î»Êý¾Ý£¬ÀýÈç0x2000 0A17×ªÎª0x17
+1ï¼Œ&Registers_AFE1--ä¸ºç»“æž„ä½“çš„é¦–åœ°å€ï¼Œä¸è¿‡è¯¥åœ°å€ç±»åž‹ä¸ºç»“æž„ä½“ç±»åž‹(å®žé™…ä¸Šä¹Ÿæ˜¯ç»“æž„ä½“ç¬¬ä¸€ä¸ªå­—èŠ‚çš„åœ°å€)
+2ï¼Œ(UINT8*)&Registers_AFE1--æŠŠè¯¥ç»“æž„ä½“ç±»åž‹çš„åœ°å€è½¬åŒ–ä¸ºUINT8ç±»åž‹çš„åœ°å€(å®žé™…ä¸Šæ•°å€¼æ²¡å˜ï¼Œä¹Ÿæ˜¯ç»“æž„ä½“ç¬¬ä¸€ä¸ªå­—èŠ‚çš„åœ°å€ï¼Œç±»åž‹å˜äº†è€Œå·²)
+3ï¼Œ(UINT8)&Registers_AFE1--æŠŠè¯¥åœ°å€å€¼(32ä½æ•°æ®)å¼ºåˆ¶è½¬åŒ–ä¸º8ä½æ•°æ®ï¼Œä¾‹å¦‚0x2000 0A17è½¬ä¸º0x17
 */
-UINT8 UpdateVoltageFromBqMaximo(void)
-{
-	UINT8 i, result = 0;
-	UINT8 cell_count;
-	UINT32 u32temp = 0;
 
-	if (!sh36735_read_regs(0x40, (uint8_t *)&Registers_AFE1.sonf1, (0x46 - 0x40 + 1)))
-	{
-		result |= AFE_UPDATE_ERR_SCONF;
-	}
-	if (!sh36735_read_regs(0x47, (uint8_t *)&Registers_AFE1.OWV_ALARMH, (0x57 - 0x47 + 1)))
-	{
-		result |= AFE_UPDATE_ERR_THRESHOLD;
-	}
-	// sh36735_read_regs(0x5B, (uint8_t *)&Registers_AFE1.bstatus1, (0x5c - 0x5b + 1));
-	if (!sh36735_read_regs(0x58, (uint8_t *)&Registers_AFE1.flag1, (0x5C - 0x58 + 1)))
-	{
-		result |= AFE_UPDATE_ERR_STATUS;
-	}
-	else
-	{
-		/* Reading FLAG2 clears VADC/CADC flags in the AFE. Latch them here. */
-		AFE1_LastFlag2ConversionFlags = Registers_AFE1.flag2.all & AFE_FLAG2_CONVERSION_MASK;
-	}
-#if 1
-	// sh36735_read_regs(0x5D, (uint8_t *)&Registers_AFE1.Temp1, (0x90 - 0x5D + 1));
-	if (!sh36735_read_regs(0x5D, (uint8_t *)&Registers_AFE1.Temp1, (0x96 - 0x5D + 1)))
-	{
-		result |= AFE_UPDATE_ERR_ADC;
-	}
-#endif
-	if (result != AFE_UPDATE_OK)
-	{
-		sys_time.crc_err = true;
-		System_ERROR_UserCallback(ERROR_SPI);
-		return result;
-	}
-	sys_time.crc_err = false;
-	System_ERROR_UserCallback(ERROR_REMOVE_SPI);
-	// sh36735_read_regs(0x40, (uint8_t *)Registers_AFE1.sonf1, (0x99 - 0x40 + 1));
-	SystemStatus.bits.b1Status_MOS_CHG = Registers_AFE1.bstatus1.bits.CHG_FET & GPIO_ReadOutputDataBit(GPIO_M_CCC, PIN_M_CCC);
-	SystemStatus.bits.b1Status_MOS_DSG = Registers_AFE1.bstatus1.bits.DSG_FET;
-
-	// if (MTPRead(MTP_TEMP1, sizeof(Registers_AFE1), (UINT8 *)&Registers_AFE1))
-	{ // demo´úÂë·µ»Ø1ÎªOK£¬
-		cell_count = (SeriesNum > AFE3520_CELL_MAX) ? AFE3520_CELL_MAX : SeriesNum;
-		for (i = 0; i < cell_count; i++)
-		{
-			SH367309_Read_AFE1.u16VCell[i] = ((UINT32)U16_SwapEndian(Registers_AFE1.Cell[i]) * 5 >> 5); ////Vcell*5/32
-		}
-		for (; i < AFE3520_CELL_MAX; i++)
-		{
-			SH367309_Read_AFE1.u16VCell[i] = 0;
-		}
-
-		u32temp = AFE3520_TempCodeToNtcX100(U16_SwapEndian(Registers_AFE1.Temp1));
-		UPDNLMT16(u32temp, 65535, 0);
-		SH367309_Read_AFE1.u16TempBat[0] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
-		u32temp = AFE3520_TempCodeToNtcX100(U16_SwapEndian(Registers_AFE1.Temp2));
-		UPDNLMT16(u32temp, 65535, 0);
-		SH367309_Read_AFE1.u16TempBat[1] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
-		u32temp = AFE3520_TempCodeToNtcX100(U16_SwapEndian(Registers_AFE1.Temp3));
-		UPDNLMT16(u32temp, 65535, 0);
-		SH367309_Read_AFE1.u16TempBat[2] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
-		u32temp = AFE3520_TempCodeToNtcX100(U16_SwapEndian(Registers_AFE1.Temp4));
-		UPDNLMT16(u32temp, 65535, 0);
-		SH367309_Read_AFE1.u16TempBat[3] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
-
-		u32temp = AFE3520_TempCodeToNtcX100(U16_SwapEndian(Registers_AFE1.TempI));
-		UPDNLMT16(u32temp, 65535, 0);
-		SH367309_Read_AFE1.u16TempBat[4] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
-
-		// µçÁ÷Òª²»Òª¼ÓÂË²¨1s³ýÒÔ4£¬demoÊÇÕâÑùµÄ£¬ÏÖÔÚÏÈ¹Û²ìÒ»ÏÂ
-		// SH367309_Read_AFE1.i16Current = (UINT16)((UINT32)U16_SwapEndian(Registers_AFE1.Cadc)*200/(21470*RSENSE));		//TODO
-		SH367309_Read_AFE1.u16Current = U16_SwapEndian(Registers_AFE1.Cadc);
-		// SH367309_Read_AFE1.vbatB = ((uint32_t)U16_SwapEndian(Registers_AFE1.VTOP) *5 >> 5 * 25);
-		SH367309_Read_AFE1.vbatB = (((UINT32)U16_SwapEndian(Registers_AFE1.VTOP) * 125u) >> 5);  ////Vcell*5/32
-		SH367309_Read_AFE1.vbatC = (((UINT32)U16_SwapEndian(Registers_AFE1.VCHGR) * 125u) >> 5); ////Vcell*5/32
-	}
-
-	//	else
-	//	{
-	//		result = 1;
-	//	}
-	return result;
-}

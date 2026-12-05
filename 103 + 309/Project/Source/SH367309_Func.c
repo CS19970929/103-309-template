@@ -69,11 +69,7 @@ void AFE_Reset(void)
 }
 
 // 进入休眠模式
-void AFE_Sleep(void)
-{
-	(void)CellBalance_ForceOff();
-	sh36735_write_reg_u8(AFE_SCONF1, 0xAA);
-}
+
 
 // 进入IDLE模式
 // 1，有错误，不能进入
@@ -186,15 +182,9 @@ void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void)
 // #define isOTD
 // #define isUTD
 
-static bool SH_AFE_IsFlag2Protect(AFE_ProtectType AFE_Protect)
-{
-	return (((UINT16)AFE_Protect & (UINT16)AFE_REG_FLAG2) != 0u);
-}
 
-static UINT8 SH_AFE_GetProtectMask(AFE_ProtectType AFE_Protect)
-{
-	return (UINT8)((UINT16)AFE_Protect & 0xFFu);
-}
+
+
 
 void SH_AFE_GetProtectStatus(void)
 {
@@ -237,58 +227,7 @@ void SH_AFE_GetProtectStatus(void)
 	}
 }
 
-bool SH_AFE_ClearProtectFlag(AFE_ProtectType AFE_Protect)
-{
-#if 1
-	bool is_flag2 = SH_AFE_IsFlag2Protect(AFE_Protect);
-	uint8_t flag_mask = SH_AFE_GetProtectMask(AFE_Protect);
-	uint8_t flag_reg = is_flag2 ? AFE_FLAG2 : AFE_FLAG1;
-	uint8_t flag_value;
-	uint8_t write_reg;
-	uint8_t readback = 0;
 
-	if (0u == flag_mask)
-	{
-		return false;
-	}
-
-	if (!sh36735_read_regs(AFE_SCONF2, &write_reg, 1) ||
-	    !sh36735_write_reg_u8(AFE_SCONF2, (uint8_t)(write_reg | 0x80u)))
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return false;
-	}
-
-	/* W0C: preserve all other protection bits, even if newly asserted. */
-	flag_value = (uint8_t)~flag_mask;
-	if (is_flag2)
-		flag_value &= 0xFCu;
-	if (!sh36735_write_reg_u8(flag_reg, flag_value))
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return false;
-	}
-
-	if (!sh36735_read_regs(flag_reg, &readback, 1))
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return false;
-	}
-
-	if (is_flag2)
-	{
-		Registers_AFE1.flag2.all = readback;
-		AFE1_LastFlag2ConversionFlags |= (readback & AFE_FLAG2_CONVERSION_MASK);
-	}
-	else
-	{
-		Registers_AFE1.flag1.all = readback;
-	}
-
-	/* A still-active protection is not a transport error. */
-	return ((readback & flag_mask) == 0u);
-#endif
-}
 
 #if 0
 void ProtectOV(void)
@@ -318,40 +257,7 @@ void ProtectOV(void)
 }
 #endif
 
-void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
-{
-    uint8_t value;
-    uint8_t readback;
-    uint8_t mask;
 
-    if (Type != GPIO_CHG && Type != GPIO_DSG)
-        return;
-
-    if (OnOFF && !afe_is_configured())
-        return;
-
-    if (Type == GPIO_CHG && !OnOFF)
-        GPIO_ResetBits(GPIO_M_CCC, PIN_M_CCC);
-
-    mask = (Type == GPIO_CHG) ? 0x01u : 0x02u;
-    if (!sh36735_read_regs(AFE_SCONF2, &value, 1))
-        goto fail;
-
-    value = OnOFF ? (uint8_t)(value | mask) : (uint8_t)(value & ~mask);
-    value |= 0x80u;
-    if (!sh36735_write_reg_u8(AFE_SCONF2, value) ||
-        !sh36735_read_regs(AFE_SCONF2, &readback, 1) ||
-        ((readback ^ value) & 0x7Fu) != 0u)
-        goto fail;
-
-    Registers_AFE1.sonf2.all = readback;
-    if (Type == GPIO_CHG && OnOFF)
-        GPIO_SetBits(GPIO_M_CCC, PIN_M_CCC);
-    return;
-
-fail:
-    System_ERROR_UserCallback(ERROR_SPI);
-}
 
 void Fault_ChangeToMCU(void)
 {

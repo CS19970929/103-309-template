@@ -1,17 +1,7 @@
 #include "main.h"
+#include "afe.h"
 
 UINT8 SeriesNum = 16;
-static bool s_afe_configured = false;
-
-bool afe_is_configured(void)
-{
-    return s_afe_configured;
-}
-
-#define AFE3520_SCONF6_PROTECT_EN ((UINT8)0x7fu)
-#define AFE3520_READBACK_MASK_ALL ((UINT8)0xffu)
-#define AFE3520_SCONF2_CHECK_MASK ((UINT8)0x7fu)
-
 const unsigned char SeriesSelect_AFE1[16][16] = {
 	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 1�?
 	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 2�?
@@ -36,22 +26,17 @@ void InitDevice(void);
 void InitSci(void);
 void App_Sci(void);
 void InitSystemWakeUp(void);
-static UINT8 AFE3520_WriteRegChecked(UINT8 reg, UINT8 val);
-static UINT8 AFE3520_WriteRegMaskedChecked(UINT8 reg, UINT8 val, UINT8 mask);
-static UINT8 AFE3520_ReadbackRegChecked(UINT8 reg, UINT8 val, UINT8 mask);
-static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos);
-
 int main(void)
 {
 	InitDevice(); // 初�?�化外�??
 	InitVar();	  // 初�?�化变�??
-	s_afe_configured = (InitAFE3520_Registers(0, 0) == 0u);
+	(void)afe_init();
 	while (1)
 	{
 		App_SysTime();
-		if (!s_afe_configured && g_st_SysTimeFlag.bits.b1Sys1000msFlag3)
+		if (!afe_is_configured() && g_st_SysTimeFlag.bits.b1Sys1000msFlag3)
 		{
-			s_afe_configured = (InitAFE3520_Registers(0, 0) == 0u);
+			(void)afe_init();
 		}
 		App_AFEGet();
 		App_WarnCtrl();
@@ -77,100 +62,6 @@ int main(void)
 		Feed_IWatchDog;
 #endif
 	}
-}
-
-static UINT8 AFE3520_WriteRegChecked(UINT8 reg, UINT8 val)
-{
-	return AFE3520_WriteRegMaskedChecked(reg, val, AFE3520_READBACK_MASK_ALL);
-}
-
-static UINT8 AFE3520_WriteRegMaskedChecked(UINT8 reg, UINT8 val, UINT8 mask)
-{
-	if (!sh36735_write_reg_u8(reg, val))
-	{
-		return 1;
-	}
-
-	return AFE3520_ReadbackRegChecked(reg, val, mask);
-}
-
-static UINT8 AFE3520_ReadbackRegChecked(UINT8 reg, UINT8 val, UINT8 mask)
-{
-	UINT8 readback = 0;
-
-	if (!sh36735_read_regs(reg, &readback, 1))
-	{
-		return 1;
-	}
-
-	return ((readback & mask) == (val & mask)) ? 0 : 1;
-}
-
-static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
-{
-	UINT8 result = 0;
-	UINT8 protect_en = AFE3520_SCONF6_PROTECT_EN;
-	UINT8 otc;
-	UINT8 utc;
-	UINT8 otd;
-	UINT8 utd;
-	UINT16 ov_thd = 4250 / 5;
-	UINT16 uv_thd = 2650 / 5;
-	float Rt;
-
-	result |= AFE3520_WriteRegChecked(AFE_SCONF1, 0);
-
-	Registers_AFE1.sonf2.all |= 0x80;
-	Registers_AFE1.sonf2.bits.PD_EN = 0;
-	Registers_AFE1.sonf2.bits.CHGMOS = chgmos;
-	Registers_AFE1.sonf2.bits.DSGMOS = dsgmos;
-	Registers_AFE1.sonf2.bits.PUMP_EN = 0;
-	result |= AFE3520_WriteRegMaskedChecked(AFE_SCONF2, Registers_AFE1.sonf2.all, AFE3520_SCONF2_CHECK_MASK);
-
-	AFE3520_SyncSeriesNum(SeriesNum);
-	Registers_AFE1.sonf4 = SeriesNum;
-	result |= AFE3520_WriteRegChecked(AFE_SCONF4, Registers_AFE1.sonf4);
-	//���������ǿ�ƴ򿪷ŵ�
-	Registers_AFE1.sonf5 = 0x18;
-	//�������ǿ�ƴ򿪷ŵ�
-	// Registers_AFE1.sonf5 = 0x38;
-	result |= AFE3520_WriteRegChecked(AFE_SCONF5, Registers_AFE1.sonf5);
-
-	Registers_AFE1.sonf3.bits.CRLD_EN = 0;
-	result |= AFE3520_WriteRegChecked(AFE_SCONF3, Registers_AFE1.sonf3.all);
-	result |= AFE3520_WriteRegChecked(AFE_SCONF6, protect_en);
-
-	result |= AFE3520_WriteRegChecked(AFE_OVT_OVH, (UINT8)((ov_thd >> 8) & 0x3));
-	result |= AFE3520_WriteRegChecked(AFE_OVL, (UINT8)(ov_thd & 0xff));
-	result |= AFE3520_WriteRegChecked(AFE_UVT_UVH, (UINT8)((uv_thd >> 8) & 0x3));
-	result |= AFE3520_WriteRegChecked(AFE_UVL, (UINT8)(uv_thd & 0xff));
-	result |= AFE3520_WriteRegChecked(AFE_OCD2V_OCD2T, 3);
-	result |= AFE3520_WriteRegChecked(AFE_OCCV_OCCT, 7);
-
-	Rt = 3.55f;
-	otc = (UINT8)(Rt * 512 / (10 + Rt));
-	Rt = 27.513f;
-	utc = (UINT8)(Rt * 512 / (10 + Rt));
-	Rt = 1.935f;
-	otd = (UINT8)(Rt * 512 / (10 + Rt));
-	Rt = 116.11f;
-	utd = (UINT8)(Rt * 512 / (10 + Rt));
-	result |= AFE3520_WriteRegChecked(AFE_REG_OTC, otc);
-	result |= AFE3520_WriteRegChecked(AFE_REG_UTC, utc);
-	result |= AFE3520_WriteRegChecked(AFE_REG_OTD, otd);
-	result |= AFE3520_WriteRegChecked(AFE_REG_UTD, utd);
-
-	if (result != 0)
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-	}
-	else
-	{
-		System_ERROR_UserCallback(ERROR_REMOVE_SPI);
-	}
-
-	/* Protection flags are cleared only by the recovery policy. */
-	return result;
 }
 
 void InitDevice(void)
@@ -204,8 +95,6 @@ void InitDevice(void)
 	InitMosRelay_DOx();
 	InitData_SOC(); // 必须放在读完eeprom数据后面
 
-	bsp_InitSPIBus();
-	sh36735_spi_sw_init();
 
 #ifdef wdog_enable
 	Init_IWDG();

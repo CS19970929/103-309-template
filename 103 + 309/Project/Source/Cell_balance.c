@@ -1,4 +1,5 @@
 #include "main.h"
+#include "afe.h"
 
 #define CB_BALANCE_REG_RETRY_MAX ((UINT8)3)
 #define CB_BALANCE_REG_BYTES     ((UINT8)3)
@@ -14,6 +15,7 @@ UINT8 g_u8CBn_StatusFlag = 0;
 UINT8 g_u8CBn_AFECloseFlag = 1;
 
 static UINT32 s_u32CB_ActiveMask = 0;
+static bool s_balance_dirty = true;
 static UINT8 s_u8CB_RefreshCnt = 0;
 static UINT8 s_u8CB_FilterCnt[CB_BALANCE_CELL_MAX] = {0};
 
@@ -51,26 +53,8 @@ static UINT32 CB_GetCellMask(UINT8 cell_index)
 
 static UINT8 CB_AfeWriteBalanceMaskU24(UINT32 balance_mask)
 {
-	UINT8 retry;
-	UINT8 balance_h = (UINT8)((balance_mask >> 16) & 0xFFu);
-	UINT8 balance_m = (UINT8)((balance_mask >> 8) & 0xFFu);
-	UINT8 balance_l = (UINT8)(balance_mask & 0xFFu);
-
-	for (retry = 0; retry < CB_BALANCE_REG_RETRY_MAX; ++retry)
-	{
-		if (sh36735_write_reg_u8(AFE_BALANCEH, balance_h)
-			&& sh36735_write_reg_u8(AFE_BALANCEM, balance_m)
-			&& sh36735_write_reg_u8(AFE_BALANCEL, balance_l))
-		{
-			System_ERROR_UserCallback(ERROR_REMOVE_SPI);
-			return 0;
-		}
-
-		Delay1ms(1);
-	}
-
-	System_ERROR_UserCallback(ERROR_SPI);
-	return 1;
+    s_balance_dirty = !afe_set_balance(balance_mask);
+    return s_balance_dirty ? 1u : 0u;
 }
 
 static void CB_UpdateSoftwareStatus(UINT32 active_mask)
@@ -245,7 +229,7 @@ void App_CellBalance(void)
 		target_mask = CB_BuildTargetMask(s_u32CB_ActiveMask);
 	}
 
-	if ((target_mask != s_u32CB_ActiveMask)
+	if (s_balance_dirty || (target_mask != s_u32CB_ActiveMask)
 		|| ((s_u32CB_ActiveMask != 0u) && (++s_u8CB_RefreshCnt >= CB_BALANCE_REFRESH_CNT)))
 	{
 		s_u8CB_RefreshCnt = 0;
