@@ -320,6 +320,11 @@ static UINT8 s_u8AfeLastUpdateErr = AFE_UPDATE_OK;
 
 static bool s_measure_valid;
 
+void bms_invalidate_sample(void)
+{
+    s_measure_valid = false;
+}
+
 bool bms_sample_valid(void)
 {
     return s_measure_valid && afe_is_configured();
@@ -540,40 +545,12 @@ static AFE_ProtectType AFE_GetLoadRemoveProtectFlags(void)
 
 static UINT8 AFE_LoadRemoveSetCrld(UINT8 crld_en)
 {
-	if (crld_en == AFE_LOAD_REMOVE_CRLD_ENABLE)
-	{
-		Registers_AFE1.sonf7 &= (UINT8)(~AFE_LOAD_REMOVE_RLD_500UA_MASK);
-		if (!sh36735_write_reg_u8(AFE_SCONF7, Registers_AFE1.sonf7))
-		{
-			System_ERROR_UserCallback(ERROR_SPI);
-			return 0;
-		}
-	}
-
-	Registers_AFE1.sonf3.bits.CRLD_EN = crld_en;
-	if (!sh36735_write_reg_u8(AFE_SCONF3, Registers_AFE1.sonf3.all))
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return 0;
-	}
-	if (!sh36735_read_regs(AFE_SCONF3, (uint8_t *)&Registers_AFE1.sonf3.all, 1))
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return 0;
-	}
-
-	return (Registers_AFE1.sonf3.bits.CRLD_EN == crld_en) ? 1u : 0u;
+	return afe_set_load_detection(crld_en == AFE_LOAD_REMOVE_CRLD_ENABLE);
 }
 
 static UINT8 AFE_LoadRemoveRefreshStatus(void)
 {
-	if (!sh36735_read_regs(AFE_BSTATUS2, (uint8_t *)&Registers_AFE1.bstatus2.all, 1))
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return 0;
-	}
-
-	return 1;
+	return afe_refresh_load_status();
 }
 
 static UINT8 AFE_IsLoadRemoved(void)
@@ -616,7 +593,8 @@ UINT8 func_LoadRemove(AFE_ProtectType clear_AFE_Protect_type)
 	{
 		if ((state != 0u) || ((UINT16)active_protect != 0u))
 		{
-			(void)AFE_LoadRemoveSetCrld(AFE_LOAD_REMOVE_CRLD_DISABLE);
+			if (!AFE_LoadRemoveSetCrld(AFE_LOAD_REMOVE_CRLD_DISABLE))
+				return 0;
 		}
 		state = 0;
 		load_removed_delay_cnt = 0;
@@ -736,73 +714,31 @@ void App_AFEGet(void)
 	}
 
 	
+	/* Report hardware events before trying to recover them. */
+	fault_report(&cov1_flag, is_AFE_COV, CellOvp_Third);
+	fault_report(&cuv1_flag, is_AFE_CUV, CellUvp_Third);
+	fault_report(&otc1_flag, is_AFE_OTC, CellChgOTp_Third);
+	fault_report(&utc1_flag, is_AFE_UTC, CellChgUTp_Third);
+	fault_report(&otd1_flag, is_AFE_OTD, CellDsgOTp_Third);
+	fault_report(&utd1_flag, is_AFE_UTD, CellDsgUTp_Third);
+	fault_report(&occ1_flag, is_AFE_OCC, IchgOcp_Third);
+	fault_report(&ocd1_flag, is_AFE_ODC, IdischgOcp_Third);
+
 	if (is_AFE_COV && g_stCellInfoReport.u16VCellMax < PRT_E2ROMParas.u16VcellOvp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_OV);
-	else if (is_AFE_CUV && g_stCellInfoReport.u16VCellMin > PRT_E2ROMParas.u16VcellUvp_Rcv)
+	if (is_AFE_CUV && g_stCellInfoReport.u16VCellMin > PRT_E2ROMParas.u16VcellUvp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_UV);
-	else if (is_AFE_OCC)
-	{
-		if (!is_charger_online())
-			SH_AFE_ClearProtectFlag(AFE_FLAG_OCC);
-
-		// todo c+电压采集
-#if 0
-		static uint8_t state = 0;
-		switch (state)
-		{
-		case 0:
-			// Registers_AFE1.sonf3.bits.CRLD_EN = 2;
-			write = Registers_AFE1.sonf3.all | 0x08;
-			sh36735_write_reg_u8(AFE_SCONF3, write);
-			sh36735_read_regs(AFE_SCONF3, (uint8_t *)&Registers_AFE1.sonf3.all, 1);
-			if (Registers_AFE1.sonf3.bits.CRLD_EN = 2)
-				state = 1;
-			break;
-		case 1:
-			if (Registers_AFE1.bstatus2.bits.LOADOFF)
-			{
-				SH_AFE_ClearProtectFlag(AFE_FLAG_SC);
-				state = 0;
-
-				Registers_AFE1.sonf3.bits.CRLD_EN = 0;
-				sh36735_write_reg_u8(AFE_SCONF3, Registers_AFE1.sonf3.all);
-				sh36735_read_regs(AFE_SCONF3, (uint8_t *)&Registers_AFE1.sonf3.all, 1);
-				if (Registers_AFE1.sonf3.bits.CRLD_EN = 0)
-					state = 0;
-			}
-			break;
-		default:
-
-			break;
-		}
-#endif
-	}
-	else if (is_AFE_ODC)
-	{
+	if (is_AFE_OCC && !is_charger_online())
+		SH_AFE_ClearProtectFlag(AFE_FLAG_OCC);
+	if ((UINT16)load_remove_flags != 0u)
 		(void)func_LoadRemove(load_remove_flags);
-	}
-	else if (IS_AFE_SC)
-	{
-		(void)func_LoadRemove(load_remove_flags);
-	}
-	else if (is_AFE_OTC && g_stCellInfoReport.u16TempMax < PRT_E2ROMParas.u16TChgOTp_Rcv)
+	if (is_AFE_OTC && g_stCellInfoReport.u16TempMax < PRT_E2ROMParas.u16TChgOTp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_OTC);
-	else if (is_AFE_UTC && g_stCellInfoReport.u16TempMin > PRT_E2ROMParas.u16TchgUTp_Rcv)
+	if (is_AFE_UTC && g_stCellInfoReport.u16TempMin > PRT_E2ROMParas.u16TchgUTp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_UTC);
-	else if (is_AFE_OTD && g_stCellInfoReport.u16TempMax < PRT_E2ROMParas.u16TdischgOTp_Rcv)
+	if (is_AFE_OTD && g_stCellInfoReport.u16TempMax < PRT_E2ROMParas.u16TdischgOTp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_OTD);
-	else if (is_AFE_UTD && g_stCellInfoReport.u16TempMin > PRT_E2ROMParas.u16TdischgUTp_Rcv)
+	if (is_AFE_UTD && g_stCellInfoReport.u16TempMin > PRT_E2ROMParas.u16TdischgUTp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_UTD);
-
-		fault_report(&cov1_flag, is_AFE_COV, CellOvp_Third);
-		fault_report(&cuv1_flag, is_AFE_CUV, CellUvp_Third);
-		fault_report(&otc1_flag, is_AFE_OTC, CellChgOTp_Third);
-		fault_report(&utc1_flag, is_AFE_UTC, CellChgUTp_Third);
-		fault_report(&otd1_flag, is_AFE_OTD, CellDsgOTp_Third);
-		fault_report(&utd1_flag, is_AFE_UTD, CellDsgUTp_Third);
-		fault_report(&occ1_flag, is_AFE_OCC, IchgOcp_Third);
-		fault_report(&ocd1_flag, is_AFE_ODC, IdischgOcp_Third);
-
-
 	// test_read_afe_param();
 }

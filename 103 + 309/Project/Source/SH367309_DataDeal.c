@@ -5,25 +5,25 @@
 int AFE_PARAM_WRITE_Flag = 1;
 int AFE_ResetFlag = 0;
 
-const UINT16 AFE_OCD1V_OCCV[16] = {20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 160, 180, 200};					   // Ò»¼¶·Åµç¹ıÁ÷ºÍ³äµç¹ıÁ÷£¬µ¥Î»mv
-const UINT16 AFE_SCV[16] = {50, 80, 110, 140, 170, 200, 230, 260, 290, 320, 350, 400, 500, 600, 800, 1000};					   // ¶ÌÂ·±£»¤µçÑ¹£¬µ¥Î»mv
-const UINT16 AFE_OVT_UVT[16] = {100, 200, 300, 400, 600, 800, 1000, 2000, 3000, 4000, 6000, 8000, 10000, 20000, 30000, 40000}; // ¹ıÑ¹µÍÑ¹ÑÓÊ±Ê±¼ä¡£µ¥Î»ms
-const UINT16 AFE_SCT[16] = {0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960};					   // ¶ÌÂ·ÑÓÊ±,µ¥Î»us¡£
-const UINT16 AFE_OCD1T[16] = {50, 100, 200, 400, 600, 800, 1000, 2000, 4000, 6000, 8000, 10000, 15000, 20000, 30000, 40000};   // ·Åµç¹ıÁ÷1ÑÓÊ±¡£µ¥Î»ms
-const UINT16 AFE_OCCT_OCD2T[16] = {10, 20, 40, 60, 80, 100, 200, 400, 600, 800, 1000, 2000, 4000, 8000, 10000, 20000};		   // ·Åµç¹ıÁ÷2ºÍ³äµç¹ıÁ÷ÑÓÊ±¡£µ¥Î»ms
+const UINT16 AFE_OCD1V_OCCV[16] = {20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 160, 180, 200};					   // ä¸€çº§æ”¾ç”µè¿‡æµå’Œå……ç”µè¿‡æµï¼Œå•ä½mv
+const UINT16 AFE_SCV[16] = {50, 80, 110, 140, 170, 200, 230, 260, 290, 320, 350, 400, 500, 600, 800, 1000};					   // çŸ­è·¯ä¿æŠ¤ç”µå‹ï¼Œå•ä½mv
+const UINT16 AFE_OVT_UVT[16] = {100, 200, 300, 400, 600, 800, 1000, 2000, 3000, 4000, 6000, 8000, 10000, 20000, 30000, 40000}; // è¿‡å‹ä½å‹å»¶æ—¶æ—¶é—´ã€‚å•ä½ms
+const UINT16 AFE_SCT[16] = {0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960};					   // çŸ­è·¯å»¶æ—¶,å•ä½usã€‚
+const UINT16 AFE_OCD1T[16] = {50, 100, 200, 400, 600, 800, 1000, 2000, 4000, 6000, 8000, 10000, 15000, 20000, 30000, 40000};   // æ”¾ç”µè¿‡æµ1å»¶æ—¶ã€‚å•ä½ms
+const UINT16 AFE_OCCT_OCD2T[16] = {10, 20, 40, 60, 80, 100, 200, 400, 600, 800, 1000, 2000, 4000, 8000, 10000, 20000};		   // æ”¾ç”µè¿‡æµ2å’Œå……ç”µè¿‡æµå»¶æ—¶ã€‚å•ä½ms
 
 AFE_ROM_PARAMETERS_TypeDef AFE_ROM_PARAMETERS_Struction = {0};
 AFE_Parameters_RS485_Typedef AFE_Parameters_RS485_Struction = AFE_PARAMETERS_RS485_STRUCTION_DEFAULT;
 
-/* ÓÃµ½µÄÍâ²¿µÄÊı¾İ */
+/* ç”¨åˆ°çš„å¤–éƒ¨çš„æ•°æ® */
 extern UINT8 ucMTPBuffer[26];
 extern UINT16 iSheldTemp_10K_NTC[141];
 
-#define DSG_CHG_OCP_DELAY_TIME 30 * 100 // ¹ıÁ÷ÑÓÊ±Ê±¼ä (10msµ¥Î»)
+#define DSG_CHG_OCP_DELAY_TIME 30 * 100 // è¿‡æµå»¶æ—¶æ—¶é—´ (10mså•ä½)
 #define OFF 0
 #define ON 1
 
-/* ÕÒ³öÒªĞ´ÈëAFE¼Ä´æÆ÷µÄÖµ£º²ÎÊı1£ºµ±Ç°ÒªĞ´µÄÖµ£¬²ÎÊı2£ºAFE²ÎÊıÁĞ±íµÄµØÖ· */
+/* æ‰¾å‡ºè¦å†™å…¥AFEå¯„å­˜å™¨çš„å€¼ï¼šå‚æ•°1ï¼šå½“å‰è¦å†™çš„å€¼ï¼Œå‚æ•°2ï¼šAFEå‚æ•°åˆ—è¡¨çš„åœ°å€ */
 int Choose_Right_Value(UINT16 cur_Value, const UINT16 *AFE_list)
 {
 	int i = 0;
@@ -42,9 +42,9 @@ void Refresh_Parameters(void)
 	int i = 0;
 	int temp = 0;
 	UINT8 TR = 0;
-	UINT16 AFE_TEMPERATURE[8] = {0}; // ÎÂ¶È£¬ÉãÊÏ¶È+40£¬£¨0¶ÈµÄÖµÎª40£©
+	UINT16 AFE_TEMPERATURE[8] = {0}; // æ¸©åº¦ï¼Œæ‘„æ°åº¦+40ï¼Œï¼ˆ0åº¦çš„å€¼ä¸º40ï¼‰
 
-	// ¶Á309µÄTR£¬Ë³±ã°ÑAFEÄ¬ÈÏÖµÅäÖÃ´«µ½AFE_ROM_PARAMETERS_Struction½á¹¹Ìå(#defineÀàĞÍ)¡£
+	// è¯»309çš„TRï¼Œé¡ºä¾¿æŠŠAFEé»˜è®¤å€¼é…ç½®ä¼ åˆ°AFE_ROM_PARAMETERS_Structionç»“æ„ä½“(#defineç±»å‹)ã€‚
 	if (MTPRead(0x19, 1, &TR))
 	{
 		SH367309_Reg_Store.TR_ResRef = 680 + 5 * (TR & 0x7F);
@@ -56,51 +56,51 @@ void Refresh_Parameters(void)
 
 	AFE_ROM_PARAMETERS_Struction.m00H_01H.CTLC = 3;
 
-	/* ´®Êı */
+	/* ä¸²æ•° */
 	AFE_ROM_PARAMETERS_Struction.m00H_01H.CN = OtherElement.u16Sys_SeriesNum % 16;
 
-	/* ³äµç¹ıÑ¹ */
+	/* å……ç”µè¿‡å‹ */
 	AFE_ROM_PARAMETERS_Struction.m02H_03H.OVH = ((AFE_Parameters_RS485_Struction.u16VcellOvp.curValue / 5) >> 8) & 0x3;
 	AFE_ROM_PARAMETERS_Struction.m02H_03H.OVL = (AFE_Parameters_RS485_Struction.u16VcellOvp.curValue / 5) & 0x00FF;
-	/* ³äµç¹ıÑ¹ÑÓÊ±Ê±¼ä */
+	/* å……ç”µè¿‡å‹å»¶æ—¶æ—¶é—´ */
 	temp = AFE_Parameters_RS485_Struction.u16VcellOvp_Filter.curValue * 10;
 	AFE_ROM_PARAMETERS_Struction.m02H_03H.OVT = Choose_Right_Value(temp, AFE_OVT_UVT);
-	/* ³äµç¹ıÑ¹»Ö¸´ */
+	/* å……ç”µè¿‡å‹æ¢å¤ */
 	AFE_ROM_PARAMETERS_Struction.m04H_05H.OVRH = ((AFE_Parameters_RS485_Struction.u16VcellOvp_Rcv.curValue / 5) >> 8) & 0x3;
 	AFE_ROM_PARAMETERS_Struction.m04H_05H.OVRL = (AFE_Parameters_RS485_Struction.u16VcellOvp_Rcv.curValue / 5) & 0x00FF;
 
-	/*·ÅµçµÍÑ¹ÑÓÊ±Ê±¼ä */
+	/*æ”¾ç”µä½å‹å»¶æ—¶æ—¶é—´ */
 	temp = AFE_Parameters_RS485_Struction.u16VcellUvp_Filter.curValue * 10;
 	AFE_ROM_PARAMETERS_Struction.m04H_05H.UVT = Choose_Right_Value(temp, AFE_OVT_UVT);
-	/* ·ÅµçµÍÑ¹ */
+	/* æ”¾ç”µä½å‹ */
 	AFE_ROM_PARAMETERS_Struction.m06H_07H.UV = (AFE_Parameters_RS485_Struction.u16VcellUvp.curValue / 20) & 0x00FF;
-	/* ·ÅµçµÍÑ¹»Ö¸´ */
+	/* æ”¾ç”µä½å‹æ¢å¤ */
 	AFE_ROM_PARAMETERS_Struction.m06H_07H.UVR = (AFE_Parameters_RS485_Struction.u16VcellUvp_Rcv.curValue / 20) & 0x00FF;
 
-	/* ·Åµç¹ıÁ÷:     ¶ş¼¶¹ıÁ÷Öµ£¨A*10£©/         */
-	temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Second.curValue * 100 / g_u32CS_Res_AFE; // µ±Ç°¶ÔÓ¦¶àÉÙmv
+	/* æ”¾ç”µè¿‡æµ:     äºŒçº§è¿‡æµå€¼ï¼ˆA*10ï¼‰/         */
+	temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Second.curValue * 100 / g_u32CS_Res_AFE; // å½“å‰å¯¹åº”å¤šå°‘mv
 	AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1V = Choose_Right_Value(temp, AFE_OCD1V_OCCV);
-	/* ·Åµç¹ıÁ÷ÂË²¨Ê±¼ä */
-	temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Filter_Second.curValue * 10; // µ±Ç°¶ÔÓ¦¶àÉÙms
+	/* æ”¾ç”µè¿‡æµæ»¤æ³¢æ—¶é—´ */
+	temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Filter_Second.curValue * 10; // å½“å‰å¯¹åº”å¤šå°‘ms
 	AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1T = Choose_Right_Value(temp, AFE_OCD1T);
 
-	/* ³äµç¹ıÁ÷ */
-	temp = AFE_Parameters_RS485_Struction.u16IchgOcp_Second.curValue * 100 / g_u32CS_Res_AFE; // µ±Ç°¶ÔÓ¦¶àÉÙmv
+	/* å……ç”µè¿‡æµ */
+	temp = AFE_Parameters_RS485_Struction.u16IchgOcp_Second.curValue * 100 / g_u32CS_Res_AFE; // å½“å‰å¯¹åº”å¤šå°‘mv
 	AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCV = Choose_Right_Value(temp, AFE_OCD1V_OCCV);
-	/* ³äµç¹ıÁ÷ÂË²¨Ê±¼ä */
-	temp = AFE_Parameters_RS485_Struction.u16IchgOcp_Filter_Second.curValue * 10; // µ±Ç°¶ÔÓ¦¶àÉÙms
+	/* å……ç”µè¿‡æµæ»¤æ³¢æ—¶é—´ */
+	temp = AFE_Parameters_RS485_Struction.u16IchgOcp_Filter_Second.curValue * 10; // å½“å‰å¯¹åº”å¤šå°‘ms
 	AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCT = Choose_Right_Value(temp, AFE_OCCT_OCD2T);
 
 	InitShortCur();
-	/* ËùÓĞµÄÎÂ¶È±£»¤ */
-	AFE_TEMPERATURE[0] = AFE_Parameters_RS485_Struction.u16TChgOTp.curValue / 10;		 /* ³äµç¸ßÎÂ±£»¤ */
-	AFE_TEMPERATURE[1] = AFE_Parameters_RS485_Struction.u16TChgOTp_Rcv.curValue / 10;	 /* ³äµç¸ßÎÂ±£»¤»Ö¸´ */
-	AFE_TEMPERATURE[2] = AFE_Parameters_RS485_Struction.u16TchgUTp.curValue / 10;		 /* ³äµçµÍÎÂ±£»¤ */
-	AFE_TEMPERATURE[3] = AFE_Parameters_RS485_Struction.u16TchgUTp_Rcv.curValue / 10;	 /* ³äµçµÍÎÂ±£»¤»Ö¸´ */
-	AFE_TEMPERATURE[4] = AFE_Parameters_RS485_Struction.u16TdischgOTp.curValue / 10;	 /* ·Åµç¸ßÎÂ±£»¤ */
-	AFE_TEMPERATURE[5] = AFE_Parameters_RS485_Struction.u16TdischgOTp_Rcv.curValue / 10; /* ·Åµç¸ßÎÂ±£»¤»Ö¸´ */
-	AFE_TEMPERATURE[6] = AFE_Parameters_RS485_Struction.u16TdischgUTp.curValue / 10;	 /* ·ÅµçµÍÎÂ±£»¤ */
-	AFE_TEMPERATURE[7] = AFE_Parameters_RS485_Struction.u16TdischgUTp_Rcv.curValue / 10; /* ·ÅµçµÍÎÂ±£»¤»Ö¸´ */
+	/* æ‰€æœ‰çš„æ¸©åº¦ä¿æŠ¤ */
+	AFE_TEMPERATURE[0] = AFE_Parameters_RS485_Struction.u16TChgOTp.curValue / 10;		 /* å……ç”µé«˜æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[1] = AFE_Parameters_RS485_Struction.u16TChgOTp_Rcv.curValue / 10;	 /* å……ç”µé«˜æ¸©ä¿æŠ¤æ¢å¤ */
+	AFE_TEMPERATURE[2] = AFE_Parameters_RS485_Struction.u16TchgUTp.curValue / 10;		 /* å……ç”µä½æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[3] = AFE_Parameters_RS485_Struction.u16TchgUTp_Rcv.curValue / 10;	 /* å……ç”µä½æ¸©ä¿æŠ¤æ¢å¤ */
+	AFE_TEMPERATURE[4] = AFE_Parameters_RS485_Struction.u16TdischgOTp.curValue / 10;	 /* æ”¾ç”µé«˜æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[5] = AFE_Parameters_RS485_Struction.u16TdischgOTp_Rcv.curValue / 10; /* æ”¾ç”µé«˜æ¸©ä¿æŠ¤æ¢å¤ */
+	AFE_TEMPERATURE[6] = AFE_Parameters_RS485_Struction.u16TdischgUTp.curValue / 10;	 /* æ”¾ç”µä½æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[7] = AFE_Parameters_RS485_Struction.u16TdischgUTp_Rcv.curValue / 10; /* æ”¾ç”µä½æ¸©ä¿æŠ¤æ¢å¤ */
 
 	for (i = 0; i < 8; i++)
 	{
@@ -109,17 +109,17 @@ void Refresh_Parameters(void)
 	}
 }
 
-// È«²¿Êı¾İË¢ĞÂµ½AFE_ROM_PARAMETERS_Struction½á¹¹ÌåÀïÃæ
-// Ò»²¿·ÖÊÇÄ¬ÈÏµÄÅäÖÃ£¬´Ó.hÎÄ¼şµÄ#defineÀïÃæÀ´
-// Ò»²¿·ÖÊÇ¿ÉĞŞ¸ÄµÄ£¬AFE_Parameters_RS485_StructionÀïÃæÀ´
+// å…¨éƒ¨æ•°æ®åˆ·æ–°åˆ°AFE_ROM_PARAMETERS_Structionç»“æ„ä½“é‡Œé¢
+// ä¸€éƒ¨åˆ†æ˜¯é»˜è®¤çš„é…ç½®ï¼Œä».hæ–‡ä»¶çš„#defineé‡Œé¢æ¥
+// ä¸€éƒ¨åˆ†æ˜¯å¯ä¿®æ”¹çš„ï¼ŒAFE_Parameters_RS485_Structioné‡Œé¢æ¥
 void fac_sh367309_param_init(void)
 {
 	int i = 0;
 	int temp = 0;
 	UINT8 TR = 0;
-	UINT16 AFE_TEMPERATURE[8] = {0}; // ÎÂ¶È£¬ÉãÊÏ¶È+40£¬£¨0¶ÈµÄÖµÎª40£©
+	UINT16 AFE_TEMPERATURE[8] = {0}; // æ¸©åº¦ï¼Œæ‘„æ°åº¦+40ï¼Œï¼ˆ0åº¦çš„å€¼ä¸º40ï¼‰
 
-	// ¶Á309µÄTR£¬Ë³±ã°ÑAFEÄ¬ÈÏÖµÅäÖÃ´«µ½AFE_ROM_PARAMETERS_Struction½á¹¹Ìå(#defineÀàĞÍ)¡£
+	// è¯»309çš„TRï¼Œé¡ºä¾¿æŠŠAFEé»˜è®¤å€¼é…ç½®ä¼ åˆ°AFE_ROM_PARAMETERS_Structionç»“æ„ä½“(#defineç±»å‹)ã€‚
 	if (MTPRead(0x19, 1, &TR))
 	{
 		SH367309_Reg_Store.TR_ResRef = 680 + 5 * (TR & 0x7F);
@@ -156,36 +156,36 @@ void fac_sh367309_param_init(void)
 	AFE_ROM_PARAMETERS_Struction.m06H_07H.UV = (2000 / 20) & 0x00FF;
 	AFE_ROM_PARAMETERS_Struction.m06H_07H.UVR = (2200 / 20) & 0x00FF;
 
-	// temp = PRT_E2ROMParas.u16IdsgOcp_Third * 100 / g_u32CS_Res_AFE; // µ±Ç°¶ÔÓ¦¶àÉÙmv
+	// temp = PRT_E2ROMParas.u16IdsgOcp_Third * 100 / g_u32CS_Res_AFE; // å½“å‰å¯¹åº”å¤šå°‘mv
 	// AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1V = Choose_Right_Value(temp, AFE_OCD1V_OCCV);
-	// temp = PRT_E2ROMParas.u16IdsgOcp_Filter * 10; // µ±Ç°¶ÔÓ¦¶àÉÙms
+	// temp = PRT_E2ROMParas.u16IdsgOcp_Filter * 10; // å½“å‰å¯¹åº”å¤šå°‘ms
 	// AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1T = Choose_Right_Value(temp, AFE_OCD1T);
 
-	// temp = PRT_E2ROMParas.u16IchgOcp_Third * 100 / g_u32CS_Res_AFE; // µ±Ç°¶ÔÓ¦¶àÉÙmv
+	// temp = PRT_E2ROMParas.u16IchgOcp_Third * 100 / g_u32CS_Res_AFE; // å½“å‰å¯¹åº”å¤šå°‘mv
 	// AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCV = Choose_Right_Value(temp, AFE_OCD1V_OCCV);
-	// temp = PRT_E2ROMParas.u16IchgOcp_Filter * 10; // µ±Ç°¶ÔÓ¦¶àÉÙms
+	// temp = PRT_E2ROMParas.u16IchgOcp_Filter * 10; // å½“å‰å¯¹åº”å¤šå°‘ms
 	// AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCT = Choose_Right_Value(temp, AFE_OCCT_OCD2T);
 	{
-		//Êµ¼Ê120A
-		temp = 1000 * 100 / g_u32CS_Res_AFE; // µ±Ç°¶ÔÓ¦¶àÉÙmv
+		//å®é™…120A
+		temp = 1000 * 100 / g_u32CS_Res_AFE; // å½“å‰å¯¹åº”å¤šå°‘mv
 		AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1V = Choose_Right_Value(temp, AFE_OCD1V_OCCV);
 		AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1T = 0;
 
-		temp = 1000 * 100 / g_u32CS_Res_AFE; // µ±Ç°¶ÔÓ¦¶àÉÙmv
+		temp = 1000 * 100 / g_u32CS_Res_AFE; // å½“å‰å¯¹åº”å¤šå°‘mv
 		AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCV = Choose_Right_Value(temp, AFE_OCD1V_OCCV);
 		AFE_ROM_PARAMETERS_Struction.m0EH_0FH.OCCT = 0;
 	}
 
 	InitShortCur();
 
-	AFE_TEMPERATURE[0] = (70 + 40);	 /* ³äµç¸ßÎÂ±£»¤ */
-	AFE_TEMPERATURE[1] = (60 + 40);	 /* ³äµç¸ßÎÂ±£»¤»Ö¸´ */
-	AFE_TEMPERATURE[2] = (-20 + 40); /* ³äµçµÍÎÂ±£»¤ */
-	AFE_TEMPERATURE[3] = (-10 + 40); /* ³äµçµÍÎÂ±£»¤»Ö¸´ */
-	AFE_TEMPERATURE[4] = (80 + 40);	 /* ·Åµç¸ßÎÂ±£»¤ */
-	AFE_TEMPERATURE[5] = (70 + 40);	 /* ·Åµç¸ßÎÂ±£»¤»Ö¸´ */
-	AFE_TEMPERATURE[6] = (-20 + 40); /* ·ÅµçµÍÎÂ±£»¤ */
-	AFE_TEMPERATURE[7] = (-15 + 40); /* ·ÅµçµÍÎÂ±£»¤»Ö¸´ */
+	AFE_TEMPERATURE[0] = (70 + 40);	 /* å……ç”µé«˜æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[1] = (60 + 40);	 /* å……ç”µé«˜æ¸©ä¿æŠ¤æ¢å¤ */
+	AFE_TEMPERATURE[2] = (-20 + 40); /* å……ç”µä½æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[3] = (-10 + 40); /* å……ç”µä½æ¸©ä¿æŠ¤æ¢å¤ */
+	AFE_TEMPERATURE[4] = (80 + 40);	 /* æ”¾ç”µé«˜æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[5] = (70 + 40);	 /* æ”¾ç”µé«˜æ¸©ä¿æŠ¤æ¢å¤ */
+	AFE_TEMPERATURE[6] = (-20 + 40); /* æ”¾ç”µä½æ¸©ä¿æŠ¤ */
+	AFE_TEMPERATURE[7] = (-15 + 40); /* æ”¾ç”µä½æ¸©ä¿æŠ¤æ¢å¤ */
 
 	for (i = 0; i < 8; i++)
 	{
@@ -194,7 +194,7 @@ void fac_sh367309_param_init(void)
 	}
 }
 
-/* Ã¿´ÎÊı¾İ¸Ä±ä¶¼¶ÁÈ¡rom²ÎÊı±È½ÏÒ»ÏÂ£¬ÄÇ¸ö²ÎÊı¸Ä±ä¾ÍĞ´ÈëÄÇ=ÄÄ¸ö */
+/* æ¯æ¬¡æ•°æ®æ”¹å˜éƒ½è¯»å–romå‚æ•°æ¯”è¾ƒä¸€ä¸‹ï¼Œé‚£ä¸ªå‚æ•°æ”¹å˜å°±å†™å…¥é‚£=å“ªä¸ª */
 bool Write_Parameters(void)
 {
 	int i = 0;
@@ -205,10 +205,10 @@ bool Write_Parameters(void)
 	if (MTPRead(0x00, 25, temp))
 	{
 		for (i = 0; i < 25; i++)
-		{ // ×îºóÒ»¸öTR²»×ö¶Ô±È
+		{ // æœ€åä¸€ä¸ªTRä¸åšå¯¹æ¯”
 			if (temp[i] != P[i])
 			{
-				MTPWriteROM(i, 1, P + i); // ÖØĞ´EEPROMµÄ¼Ä´æÆ÷£¬Á½´Î
+				MTPWriteROM(i, 1, P + i); // é‡å†™EEPROMçš„å¯„å­˜å™¨ï¼Œä¸¤æ¬¡
 			}
 		}
 	}
@@ -228,7 +228,7 @@ bool fac_sh367309_param_init_first_powerup(void)
 	// if (AFE_PARAM_WRITE_Flag)
 	{
 		// AFE_PARAM_WRITE_Flag = 0;
-		MCUO_AFE_VPRO = 1; // ½øÈëÉÕĞ´Ä£Ê½
+		MCUO_AFE_VPRO = 1; // è¿›å…¥çƒ§å†™æ¨¡å¼
 		Delay1ms(20);
 		Feed_IWatchDog;
 
@@ -236,10 +236,10 @@ bool fac_sh367309_param_init_first_powerup(void)
 		ret = Write_Parameters();
 
 		Feed_IWatchDog;
-		MCUO_AFE_VPRO = 0; // ÍË³öÉÕĞ´Ä£Ê½
+		MCUO_AFE_VPRO = 0; // é€€å‡ºçƒ§å†™æ¨¡å¼
 		Delay1ms(1);
 
-		/* Ã¿´ÎĞ´ÍêÈç¹û²»±¨´í¶¼Òª¸´Î»Ò»ÏÂ¡£ÕâÑùĞ´½øÈ¥µÄ²ÎÊı²ÅÓĞĞ§ */
+		/* æ¯æ¬¡å†™å®Œå¦‚æœä¸æŠ¥é”™éƒ½è¦å¤ä½ä¸€ä¸‹ã€‚è¿™æ ·å†™è¿›å»çš„å‚æ•°æ‰æœ‰æ•ˆ */
 		if (!System_ERROR_UserCallback(ERROR_STATUS_AFE1))
 		{
 			AFE_Reset(); // Reset IC
@@ -254,7 +254,7 @@ bool fac_sh367309_param_init_first_powerup(void)
 #endif
 }
 
-// ¿ª»úµÄÊ±ºò£¬AFE_PARAM_WRITE_Flag=1ÊÇÄ¬ÈÏÖµ£¬ËùÒÔ¿ª»úµÄÊ±ºò»áÖ´ĞĞÒ»´Î¡£
+// å¼€æœºçš„æ—¶å€™ï¼ŒAFE_PARAM_WRITE_Flag=1æ˜¯é»˜è®¤å€¼ï¼Œæ‰€ä»¥å¼€æœºçš„æ—¶å€™ä¼šæ‰§è¡Œä¸€æ¬¡ã€‚
 #if 0
 bool SH367309_UpdataAfeConfig(void)
 {
@@ -263,7 +263,7 @@ bool SH367309_UpdataAfeConfig(void)
 	if (AFE_PARAM_WRITE_Flag)
 	{
 		AFE_PARAM_WRITE_Flag = 0;
-		MCUO_AFE_VPRO = 1; // ½øÈëÉÕĞ´Ä£Ê½
+		MCUO_AFE_VPRO = 1; // è¿›å…¥çƒ§å†™æ¨¡å¼
 		Delay1ms(20);
 		Feed_IWatchDog;
 
@@ -271,10 +271,10 @@ bool SH367309_UpdataAfeConfig(void)
 		ret = Write_Parameters();
 
 		Feed_IWatchDog;
-		MCUO_AFE_VPRO = 0; // ÍË³öÉÕĞ´Ä£Ê½
+		MCUO_AFE_VPRO = 0; // é€€å‡ºçƒ§å†™æ¨¡å¼
 		Delay1ms(1);
 
-		/* Ã¿´ÎĞ´ÍêÈç¹û²»±¨´í¶¼Òª¸´Î»Ò»ÏÂ¡£ÕâÑùĞ´½øÈ¥µÄ²ÎÊı²ÅÓĞĞ§ */
+		/* æ¯æ¬¡å†™å®Œå¦‚æœä¸æŠ¥é”™éƒ½è¦å¤ä½ä¸€ä¸‹ã€‚è¿™æ ·å†™è¿›å»çš„å‚æ•°æ‰æœ‰æ•ˆ */
 		if (!System_ERROR_UserCallback(ERROR_STATUS_AFE1))
 		{
 			AFE_Reset(); // Reset IC
@@ -306,10 +306,10 @@ bool SH367309_UpdataAfeConfig(void)
 			if (MTPRead(0x00, 25, temp))
 			{
 				for (i = 0; i < 25; i++)
-				{ // ×îºóÒ»¸öTR²»×ö¶Ô±È
+				{ // æœ€åä¸€ä¸ªTRä¸åšå¯¹æ¯”
 					if (temp[i] != P[i])
 					{
-						// MTPWriteROM(i, 1, P + i); // ÖØĞ´EEPROMµÄ¼Ä´æÆ÷£¬Á½´Î
+						// MTPWriteROM(i, 1, P + i); // é‡å†™EEPROMçš„å¯„å­˜å™¨ï¼Œä¸¤æ¬¡
 						isdiff = 1;
 						break;
 					}
@@ -320,17 +320,17 @@ bool SH367309_UpdataAfeConfig(void)
 		if (isdiff)
 		{
 
-			MCUO_AFE_VPRO = 1; // ½øÈëÉÕĞ´Ä£Ê½
+			MCUO_AFE_VPRO = 1; // è¿›å…¥çƒ§å†™æ¨¡å¼
 			Delay1ms(20);
 			Feed_IWatchDog;
 
 			ret = Write_Parameters();
 
 			Feed_IWatchDog;
-			MCUO_AFE_VPRO = 0; // ÍË³öÉÕĞ´Ä£Ê½
+			MCUO_AFE_VPRO = 0; // é€€å‡ºçƒ§å†™æ¨¡å¼
 			Delay1ms(1);
 
-			/* Ã¿´ÎĞ´ÍêÈç¹û²»±¨´í¶¼Òª¸´Î»Ò»ÏÂ¡£ÕâÑùĞ´½øÈ¥µÄ²ÎÊı²ÅÓĞĞ§ */
+			/* æ¯æ¬¡å†™å®Œå¦‚æœä¸æŠ¥é”™éƒ½è¦å¤ä½ä¸€ä¸‹ã€‚è¿™æ ·å†™è¿›å»çš„å‚æ•°æ‰æœ‰æ•ˆ */
 			if (!System_ERROR_UserCallback(ERROR_STATUS_AFE1))
 			{
 				AFE_Reset(); // Reset IC
@@ -351,53 +351,26 @@ bool SH367309_UpdataAfeConfig(void)
 	return ret;
 }
 
-/*********************************** ÒÔÏÂÊÇÊı¾İÎªÁË±£´æµ½EEPROMµÄÉè¼Æ **********************************/
+/*********************************** ä»¥ä¸‹æ˜¯æ•°æ®ä¸ºäº†ä¿å­˜åˆ°EEPROMçš„è®¾è®¡ **********************************/
 
 UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
 {
-	UINT16 u16WrRegNum;
-	UINT16 u16SciRegStartAddr;
-
-	int i = 0;
-	UINT16 offset = 0;
-	UINT16 *P = (UINT16 *)&AFE_Parameters_RS485_Struction;
-	u16SciRegStartAddr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
-	u16WrRegNum = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-
-	/* ÆğÊ¼µØÖ·ÔÚAFE²ÎÊı·¶Î§£¬ÇÒÆğÊ¼µØÖ·+Ğ´µÄ¼Ä´æÆ÷ÊıÁ¿ÔÚ·¶Î§ÄÚ */
-	if ((u16SciRegStartAddr >= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START) && (u16SciRegStartAddr <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END) && (u16SciRegStartAddr + u16WrRegNum - 1 <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END))
-	{
-		offset = u16SciRegStartAddr - RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START;
-
-		Feed_IWatchDog;
-		for (i = 0; i < u16WrRegNum; i++)
-		{
-			*(P + (i + offset) * 4) = s->u16Buffer[8 + i * 2] + (s->u16Buffer[7 + i * 2] << 8);
-
-			/* Ö±½ÓĞ´µÀEEPROMÖĞ */
-			WriteEEPROM_Word_NoZone(E2P_ADDR_E2POS_AFE_Parameters + ((i + offset) << 1), *(P + (i + offset) * 4));
-		}
-		Feed_IWatchDog;
-		AFE_PARAM_WRITE_Flag = 1;
-		return 1;
-	}
-
-	return 0;
+	(void)u16Channel;
+	UINT16 addr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
+	if (addr < RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START ||
+	    addr > RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END)
+		return 0;
+	/* The 309 MTP layout is not the 3520 register layout. Do not acknowledge
+	   fictitious hardware protection writes. */
+	s->AckType = RS485_ACK_NEG;
+	s->ErrorType = RS485_ERROR_CMD_INVALID;
+	return 1;
 }
 
 void Sci_WrReg_0x06_Reset_AFE_Parameters(struct RS485MSG *s)
 {
-	UINT16 u16SciRegData = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	if (0x0001 == u16SciRegData)
-	{
-		EEPROM_ResetData_AFE_ParametersToDefault();
-		AFE_PARAM_WRITE_Flag = 1;
-	}
-	else
-	{
-		s->AckType = RS485_ACK_NEG;
-		s->ErrorType = RS485_ERROR_DATA_INVALID;
-	}
+	s->AckType = RS485_ACK_NEG;
+	s->ErrorType = RS485_ERROR_CMD_INVALID;
 }
 
 void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
@@ -424,7 +397,7 @@ void EEPROM_ResetData_AFE_ParametersToDefault(void)
 	Feed_IWatchDog;
 	for (i = 0; i < AFE_PARAMETES_TOTAL_LENGTH; ++i)
 	{
-		*(P + i * 4 - 1) = *(P + i * 4); // µ±Ç°Öµ±äÎªÄ¬ÈÏÖµ
+		*(P + i * 4 - 1) = *(P + i * 4); // å½“å‰å€¼å˜ä¸ºé»˜è®¤å€¼
 		WriteEEPROM_Word_NoZone(E2P_ADDR_E2POS_AFE_Parameters + (i << 1), *(P + i * 4));
 	}
 	Feed_IWatchDog;

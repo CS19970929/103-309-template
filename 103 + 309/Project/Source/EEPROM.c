@@ -445,7 +445,7 @@ void WriteEEPROM_ByteData_Circle(void)
 		write_pending(&u32E2P_Pro_VolCur_WriteFlag, E2P_PARA_NUM_VOLCUR_PROTECT,
 		              &pa.u16VcellOvp_First, &PRT_E2ROMParas.u16VcellOvp_First);
 	else if (u32E2P_Pro_Temp_WriteFlag)
-		write_pending(&u32E2P_Pro_Temp_WriteFlag, E2P_PARA_NUM_TEMP_PROTECT,
+		write_pending(&u32E2P_Pro_Temp_WriteFlag, E2P_PARA_NUM_TEM_PROTECT,
 		              &pa.u16TChgOTp_First, &PRT_E2ROMParas.u16TChgOTp_First);
 	else if (u32E2P_Pro_Other_WriteFlag)
 		write_pending(&u32E2P_Pro_Other_WriteFlag, E2P_PARA_NUM_OTHER_PROTECT,

@@ -115,6 +115,11 @@ void Sci_Deal_ReadRegs_0x03(struct RS485MSG *s)
 	}
 	else if (t_u16Temp >= RS485_ADDR_RW_AFE_PARAMETER)
 	{
+		/* No 309-format MTP data exists on the 3520. */
+		s->AckType = RS485_ACK_NEG;
+		s->ErrorType = RS485_ERROR_CMD_INVALID;
+		return;
+
 		t_u16Temp -= RS485_ADDR_RW_AFE_PARAMETER; // AFE£¬¸ûÔÅ´úÂëÌí¼Ó£¬Ç°Ãæ³öÎÊÌâÊÇÍüÁËÕâÀïÒªÌí¼Ó
 	}
 	else if (t_u16Temp >= RS485_ADDR_RW_OTHER_CANADD)
@@ -1908,7 +1913,7 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 	UINT8 i;
 	const struct OTHER_ELEMENT OtherElement_Default = OtherElement_default;
 	u16SciRegData = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	if (0x0001 == u16SciRegData)
+	if (0x0001 == u16SciRegData && afe_set_series((uint8_t)OtherElement_Default.u16Sys_SeriesNum))
 	{
 		for (i = 0; i < E2P_PARA_NUM_OTHER_ELEMENT1; ++i)
 		{

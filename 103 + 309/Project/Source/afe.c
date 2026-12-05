@@ -4,6 +4,7 @@
 /* SH3673520: GPIO, SPI transport, register configuration and hardware operations. */
 
 static bool s_afe_configured = false;
+static uint8_t s_config_expected[21];
 
 bool afe_is_configured(void)
 {
@@ -458,76 +459,76 @@ static UINT8 AFE3520_ReadbackRegChecked(UINT8 reg, UINT8 val, UINT8 mask)
 	return ((readback & mask) == (val & mask)) ? 0 : 1;
 }
 
+/* Product's existing verified-at-startup register values. Keep the thresholds
+ * unchanged until the board's sense resistance and protection requirements
+ * have been validated. Low-temperature codes use the low 8 bits of the ratio. */
+#define AFE_OV_MV 4250u
+#define AFE_UV_MV 2650u
+#define AFE_NTC_CODE(res_x1000) ((512u * (res_x1000)) / (10000u + (res_x1000)))
+
 static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 {
-	UINT8 result = 0;
-	UINT8 protect_en = AFE3520_SCONF6_PROTECT_EN;
-	UINT8 otc;
-	UINT8 utc;
-	UINT8 otd;
-	UINT8 utd;
-	UINT16 ov_thd = 4250 / 5;
-	UINT16 uv_thd = 2650 / 5;
-	float Rt;
-
-	result |= AFE3520_WriteRegChecked(AFE_SCONF1, 0);
-
-	Registers_AFE1.sonf2.all = 0x80u;
-	Registers_AFE1.sonf2.bits.PD_EN = 0;
-	Registers_AFE1.sonf2.bits.CHGMOS = chgmos;
-	Registers_AFE1.sonf2.bits.DSGMOS = dsgmos;
-	Registers_AFE1.sonf2.bits.PUMP_EN = 0;
-	result |= AFE3520_WriteRegMaskedChecked(AFE_SCONF2, Registers_AFE1.sonf2.all, AFE3520_SCONF2_CHECK_MASK);
-
+	static const struct { uint8_t reg; uint8_t value; } cfg[] = {
+		{ AFE_SCONF1, 0 },
+		{ AFE_SCONF5, 0x18 },
+		{ AFE_SCONF3, 0 },
+		{ AFE_SCONF6, AFE3520_SCONF6_PROTECT_EN },
+		{ AFE_OVT_OVH, (AFE_OV_MV / 5u) >> 8 },
+		{ AFE_OVL, (uint8_t)(AFE_OV_MV / 5u) },
+		{ AFE_UVT_UVH, (AFE_UV_MV / 5u) >> 8 },
+		{ AFE_UVL, (uint8_t)(AFE_UV_MV / 5u) },
+		{ AFE_OCD2V_OCD2T, 3 },
+		{ AFE_OCCV_OCCT, 7 },
+		{ AFE_REG_OTC, (uint8_t)AFE_NTC_CODE(3550u) },
+		{ AFE_REG_UTC, (uint8_t)AFE_NTC_CODE(27513u) },
+		{ AFE_REG_OTD, (uint8_t)AFE_NTC_CODE(1935u) },
+		{ AFE_REG_UTD, (uint8_t)AFE_NTC_CODE(116110u) }
+	};
+	UINT8 i;
+	(void)chgmos;
+	(void)dsgmos;
+	GPIO_ResetBits(GPIO_M_CCC, PIN_M_CCC);
 	AFE3520_SyncSeriesNum(SeriesNum);
-	Registers_AFE1.sonf4 = SeriesNum;
-	result |= AFE3520_WriteRegChecked(AFE_SCONF4, Registers_AFE1.sonf4);
-	//���������ǿ�ƴ򿪷ŵ�
-	Registers_AFE1.sonf5 = 0x18;
-	//�������ǿ�ƴ򿪷ŵ�
-	// Registers_AFE1.sonf5 = 0x38;
-	result |= AFE3520_WriteRegChecked(AFE_SCONF5, Registers_AFE1.sonf5);
 
-	Registers_AFE1.sonf3.all = 0u;
-	result |= AFE3520_WriteRegChecked(AFE_SCONF3, Registers_AFE1.sonf3.all);
-	result |= AFE3520_WriteRegChecked(AFE_SCONF6, protect_en);
+	if (AFE3520_WriteRegMaskedChecked(AFE_SCONF2, 0x80u, AFE3520_SCONF2_CHECK_MASK))
+		goto fail;
+	if (AFE3520_WriteRegChecked(AFE_SCONF4, SeriesNum))
+		goto fail;
+	for (i = 0; i < sizeof(cfg) / sizeof(cfg[0]); ++i)
+		if (AFE3520_WriteRegChecked(cfg[i].reg, cfg[i].value))
+			goto fail;
 
-	result |= AFE3520_WriteRegChecked(AFE_OVT_OVH, (UINT8)((ov_thd >> 8) & 0x3));
-	result |= AFE3520_WriteRegChecked(AFE_OVL, (UINT8)(ov_thd & 0xff));
-	result |= AFE3520_WriteRegChecked(AFE_UVT_UVH, (UINT8)((uv_thd >> 8) & 0x3));
-	result |= AFE3520_WriteRegChecked(AFE_UVL, (UINT8)(uv_thd & 0xff));
-	result |= AFE3520_WriteRegChecked(AFE_OCD2V_OCD2T, 3);
-	result |= AFE3520_WriteRegChecked(AFE_OCCV_OCCT, 7);
+	if (!sh36735_read_regs(AFE_SCONF1, s_config_expected, sizeof(s_config_expected)))
+		goto fail;
+	Registers_AFE1.sonf2.all = s_config_expected[1];
+	Registers_AFE1.sonf4 = s_config_expected[3];
+	System_ERROR_UserCallback(ERROR_REMOVE_SPI);
+	return 0;
+fail:
+	System_ERROR_UserCallback(ERROR_SPI);
+	return 1;
+}
 
-	Rt = 3.55f;
-	otc = (UINT8)(Rt * 512 / (10 + Rt));
-	Rt = 27.513f;
-	utc = (UINT8)(Rt * 512 / (10 + Rt));
-	Rt = 1.935f;
-	otd = (UINT8)(Rt * 512 / (10 + Rt));
-	Rt = 116.11f;
-	utd = (UINT8)(Rt * 512 / (10 + Rt));
-	result |= AFE3520_WriteRegChecked(AFE_REG_OTC, otc);
-	result |= AFE3520_WriteRegChecked(AFE_REG_UTC, utc);
-	result |= AFE3520_WriteRegChecked(AFE_REG_OTD, otd);
-	result |= AFE3520_WriteRegChecked(AFE_REG_UTD, utd);
-
-	if (result != 0)
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-	}
-	else
-	{
-		System_ERROR_UserCallback(ERROR_REMOVE_SPI);
-	}
-
-	/* Protection flags are cleared only by the recovery policy. */
-	return result;
+/* SCONF2/3/7 include live MOS, load-detect and other command bits. Compare
+ * the static protection configuration, not the dynamic command/status bits. */
+static bool afe_configuration_matches(const AFEDATA *snapshot)
+{
+	const uint8_t *reg = &snapshot->sonf1;
+	uint8_t i;
+	if (!s_afe_configured || reg[3] != s_config_expected[3] ||
+	    reg[4] != s_config_expected[4] || reg[5] != s_config_expected[5])
+		return false;
+	for (i = AFE_OVT_OVH - AFE_SCONF1; i <= AFE_REG_UTD - AFE_SCONF1; ++i)
+		if (reg[i] != s_config_expected[i])
+			return false;
+	return true;
 }
 
 
 bool afe_init(void)
 {
+    s_afe_configured = false;
+    bms_invalidate_sample();
     afe_bus_init();
     sh36735_spi_sw_init();
     s_afe_configured = (InitAFE3520_Registers(0, 0) == 0u);
@@ -561,7 +562,7 @@ UINT8 UpdateVoltageFromBqMaximo(void)
 	}
 #if 1
 	// sh36735_read_regs(0x5D,  (uint8_t *)&snapshot.Temp1, (0x90 - 0x5D + 1));
-	if (!sh36735_read_regs(0x5D, (uint8_t *)&Registers_AFE1.Temp1, (0x96 - 0x5D + 1)))
+	if (!sh36735_read_regs(0x5D, (uint8_t *)&snapshot.Temp1, (0x96 - 0x5D + 1)))
 	{
 		result |= AFE_UPDATE_ERR_ADC;
 	}
@@ -571,6 +572,13 @@ UINT8 UpdateVoltageFromBqMaximo(void)
 		sys_time.crc_err = true;
 		System_ERROR_UserCallback(ERROR_SPI);
 		return result;
+	}
+	if (!afe_configuration_matches(&snapshot))
+	{
+		s_afe_configured = false;
+		(void)afe_set_mos(false, false);
+		System_ERROR_UserCallback(ERROR_SPI);
+		return AFE_UPDATE_ERR_SCONF;
 	}
 	Registers_AFE1 = snapshot;
 	sys_time.crc_err = false;
@@ -747,7 +755,9 @@ bool afe_set_series(uint8_t series)
         return false;
     }
     Registers_AFE1.sonf4 = readback;
+    s_config_expected[AFE_SCONF4 - AFE_SCONF1] = readback;
     AFE3520_SyncSeriesNum(series);
+    bms_invalidate_sample();
     return true;
 }
 bool afe_set_balance(uint32_t mask)
@@ -776,6 +786,39 @@ bool afe_set_balance(uint32_t mask)
     }
     return ok;
 }
+bool afe_set_load_detection(bool enable)
+{
+    uint8_t value, actual;
+    if (enable)
+    {
+        if (!sh36735_read_regs(AFE_SCONF7, &value, 1))
+            goto fail;
+        value &= (uint8_t)~0x40u;
+        if (!sh36735_write_reg_u8(AFE_SCONF7, value))
+            goto fail;
+    }
+    if (!sh36735_read_regs(AFE_SCONF3, &value, 1))
+        goto fail;
+    Registers_AFE1.sonf3.all = value;
+    Registers_AFE1.sonf3.bits.CRLD_EN = enable ? 2u : 0u;
+    if (!sh36735_write_reg_u8(AFE_SCONF3, Registers_AFE1.sonf3.all) ||
+        !sh36735_read_regs(AFE_SCONF3, &actual, 1))
+        goto fail;
+    Registers_AFE1.sonf3.all = actual;
+    return Registers_AFE1.sonf3.bits.CRLD_EN == (enable ? 2u : 0u);
+fail:
+    System_ERROR_UserCallback(ERROR_SPI);
+    return false;
+}
+
+bool afe_refresh_load_status(void)
+{
+    if (sh36735_read_regs(AFE_BSTATUS2, &Registers_AFE1.bstatus2.all, 1))
+        return true;
+    System_ERROR_UserCallback(ERROR_SPI);
+    return false;
+}
+
 bool afe_sleep(void)
 {
     bool balance_ok = (CellBalance_ForceOff() == 0u);
