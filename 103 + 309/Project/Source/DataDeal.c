@@ -404,123 +404,7 @@ void DataLoad_Current(void)
 #endif
 
 }
-void MonitorAFE(UINT8 num, UINT8 Result)
-{
-#if 0
-	static UINT16 su16_Sleep_DelayT1 = 0;
-	static UINT16 su16_Sleep_DelayT2 = 0;
-	static UINT16 su16_Sleep_DelayT3 = 0;
 
-	switch (num)
-	{
-	case 0:
-		if (Result != 0)
-		{
-			++u8IICFaultcnt1;
-			if (u8IICFaultcnt1 > 50)
-			{ // 20次1s
-				Init_Registers(num);
-				u8IICFaultcnt1 = 0;
-				System_ERROR_UserCallback(ERROR_AFE1); // 这里调用便可
-			}
-			if (u8IICFaultcnt1 == 30 && u8WakeCnt1 <= 20)
-			{
-				InitAFE1();
-				++u8WakeCnt1;
-			}
-			SystemStatus.bits.b1Status_AFE1 = 0;
-		}
-		else
-		{
-			if (u8IICFaultcnt1 > 0)
-			{
-				u8IICFaultcnt1--;
-			}
-			if (u8WakeCnt1 > 0)
-			{
-				u8WakeCnt1--;
-			}
-			SystemStatus.bits.b1Status_AFE1 = 1;
-			System_ERROR_UserCallback(ERROR_REMOVE_AFE1);
-		}
-		break;
-
-	case 1:
-		if (Result != 0)
-		{
-			++u8IICFaultcnt2;
-			if (u8IICFaultcnt2 > 50)
-			{
-				Init_Registers(num);
-				u8IICFaultcnt2 = 0;
-				System_ERROR_UserCallback(ERROR_AFE2); // 这里调用便可
-			}
-			if (u8IICFaultcnt2 == 30 && u8WakeCnt2 <= 20)
-			{
-				SH367309_Enable_AFE_Wdt_Cadc_Drivers();
-				++u8WakeCnt2;
-			}
-			SystemStatus.bits.b1Status_AFE2 = 0;
-		}
-		else
-		{
-			if (u8IICFaultcnt2 > 0)
-			{
-				u8IICFaultcnt2--;
-			}
-			if (u8WakeCnt2 > 0)
-			{
-				u8WakeCnt2--;
-			}
-			SystemStatus.bits.b1Status_AFE2 = 1;
-			// System_ERROR_UserCallback(ERROR_REMOVE_AFE2);
-		}
-		break;
-	default:
-		break;
-	}
-
-	if (System_ERROR_UserCallback(ERROR_STATUS_AFE1))
-	{
-		if (++su16_Sleep_DelayT1 >= 5 * 60)
-		{ // 等待5min后进入休眠
-			su16_Sleep_DelayT1 = 0;
-			entersleep(NORMAL_MODE);
-		}
-	}
-	else
-	{
-		su16_Sleep_DelayT1 = 0;
-	}
-
-	if (System_ERROR_UserCallback(ERROR_STATUS_AFE2))
-	{
-		if (++su16_Sleep_DelayT2 >= 5 * 60)
-		{ // 等待5min后进入休眠
-			su16_Sleep_DelayT2 = 0;
-			entersleep(NORMAL_MODE);
-		}
-	}
-	else
-	{
-		su16_Sleep_DelayT2 = 0;
-	}
-
-	// 暂时寄存这里
-	if (System_ERROR_UserCallback(ERROR_STATUS_EEPROM_COM) || System_ERROR_UserCallback(ERROR_STATUS_EEPROM_STORE))
-	{
-		if (++su16_Sleep_DelayT3 >= 5 * 60)
-		{ // 等待5min后进入休眠
-			su16_Sleep_DelayT3 = 0;
-			entersleep(NORMAL_MODE);
-		}
-	}
-	else
-	{
-		su16_Sleep_DelayT3 = 0;
-	}
-#endif
-}
 
 // 030单片机的8M主频只能改为200ms，不然时基出问题。72M可以用50ms。
 static AFE_ProtectType AFE_GetLoadRemoveProtectFlags(void)
@@ -659,7 +543,6 @@ UINT8 func_LoadRemove(AFE_ProtectType clear_AFE_Protect_type)
 	return 0;
 }
 extern UINT8 gu8_200msAccClock_Flag2;
-extern void test_read_afe_param(void);
 void App_AFEGet(void)
 {
 	static uint8_t cov1_flag = 0;
@@ -740,5 +623,4 @@ void App_AFEGet(void)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_OTD);
 	if (is_AFE_UTD && g_stCellInfoReport.u16TempMin > PRT_E2ROMParas.u16TdischgUTp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_UTD);
-	// test_read_afe_param();
 }

@@ -367,7 +367,7 @@ void IORecover_DeepMode(void)
 
 void Sys_StopMode(void)
 {
-    // RCC_APB1PeriphClockCmd(RCC_APB1Periph_PWR, ENABLE);
+    RCC_APB1PeriphClockCmd(RCC_APB1Periph_PWR, ENABLE);
     PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
 
 // ????????????????????

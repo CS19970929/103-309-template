@@ -88,7 +88,7 @@ static UINT8 CB_IsBalanceAllowed(void)
 	UINT8 cell_count = CB_GetCellCount();
 	UINT16 balance_window = (s_u32CB_ActiveMask != 0u) ? CB_GetBalanceCloseWindow() : OtherElement.u16Balance_OpenWindow;
 
-	if (0 == System_OnOFF_Func.bits.b1OnOFF_Balance)
+	if (!bms_sample_valid() || 0 == System_OnOFF_Func.bits.b1OnOFF_Balance)
 	{
 		return 0;
 	}

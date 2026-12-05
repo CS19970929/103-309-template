@@ -105,7 +105,6 @@ void InitSystemWakeUp(void);
 bool afe_is_configured(void);
 
 
-extern const unsigned char SeriesSelect_AFE1[16][16];
 extern UINT8 SeriesNum;
 
 #endif	/* MAIN_H */

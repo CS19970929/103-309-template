@@ -66,7 +66,7 @@ enum SLEEP_STATUS{
 
 extern volatile union SLEEP_MODE Sleep_Mode;
 extern enum SLEEP_STATUS Sleep_Status;
-extern UINT8 RTC_ExtComCnt;
+extern volatile UINT8 RTC_ExtComCnt;
 
 extern uint8_t reset_sleep_state;
 
