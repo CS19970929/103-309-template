@@ -1,13 +1,13 @@
 #ifndef MAIN_H
 #define MAIN_H
 
-//#define USE_STDPERIPH_DRIVER	//û�������һ���assert_param()�����Ĵ���Ҫ�ڹ����ļ�������
+//#define USE_STDPERIPH_DRIVER	//没锟斤拷锟斤拷锟斤拷锟揭伙拷锟斤拷assert_param()锟斤拷锟斤拷锟侥达拷锟斤拷要锟节癸拷锟斤拷锟侥硷拷锟斤拷锟斤拷锟斤拷
 #include <math.h>
 #include "stm32f10x.h"
-#include "stm32f10x_it.h"			//������һЩӲ������֮����жϣ�������Ҫ��?
+#include "stm32f10x_it.h"			//锟斤拷锟斤拷锟斤拷一些硬锟斤拷锟斤拷锟斤拷之锟斤拷锟斤拷卸希锟斤拷锟斤拷锟斤拷锟揭拷锟?
 #include "string.h"
 
-#include "DataDeal.h"				//����Sci_Upper.hǰ�����?
+#include "DataDeal.h"				//锟斤拷锟斤拷Sci_Upper.h前锟斤拷锟斤拷锟?
 #include "Sci_Upper.h"
 #include "System_Init.h"
 #include "System_Monitor.h"
@@ -59,7 +59,7 @@ FALSE = 0, TRUE
 }BOOL;
 
 
-//10msʱ��������
+//10ms时锟斤拷锟斤拷锟斤拷锟斤拷
 #define DELAYB10MS_0MS       ((UINT16)0)            //0ms
 #define DELAYB10MS_30MS      ((UINT16)3)            //30ms
 #define DELAYB10MS_50MS      ((UINT16)5)            //50ms
@@ -79,15 +79,15 @@ FALSE = 0, TRUE
 #define DELAYB10MS_2MIN      ((UINT16)12000)         //30s
 
 
-#define _IAP					//��������ļ���ַ��Ļ��������������IAP��project����
+#define _IAP					//锟斤拷锟斤拷锟斤拷锟斤拷募锟斤拷锟街凤拷锟侥伙拷锟斤拷锟斤拷锟斤拷锟斤拷锟斤拷锟斤拷锟絀AP锟斤拷project锟斤拷锟斤拷
 //#define _SLEEP_WITH_CURRENT
 
-//#define _DI_SWITCH_SYS_ONOFF	//DI������������
-//#define _DI_SWITCH_DSG_ONOFF	//DI�����������Ʒŵ�Ӵ�������MOS
+//#define _DI_SWITCH_SYS_ONOFF	//DI锟斤拷锟斤拷锟斤拷锟斤拷锟斤拷锟斤拷
+//#define _DI_SWITCH_DSG_ONOFF	//DI锟斤拷锟斤拷锟斤拷锟斤拷锟斤拷锟狡放碉拷哟锟斤拷锟斤拷锟斤拷锟組OS
 
 
 /*============Sci===========*/
-//ÿ������ֻ��ѡһ��ͨѶ
+//每锟斤拷锟斤拷锟斤拷只锟斤拷选一锟斤拷通讯
 #define _COMMOM_UPPER_SCI1
 //#define _CLIENT_SCI1
 //#define _LCD_SCI1
@@ -98,13 +98,14 @@ FALSE = 0, TRUE
 //#define _LCD_SCI2
 
 
-//����汾û�д���?
+//锟斤拷锟斤拷姹久伙拷写锟斤拷锟?
 //#define _COMMOM_UPPER_SCI3
 //#define _CLIENT_SCI3
 //#define _LCD_SCI3
 /*============Sci===========*/
 
 void InitSystemWakeUp(void);
+bool afe_is_configured(void);
 
 
 extern const unsigned char SeriesSelect_AFE1[16][16];

@@ -4,26 +4,91 @@ typedef void (*pFunction)(void);
 pFunction Jump_To_Application;
 uint32_t JumpAddress;
 
+/* Keep the installed bootloader flag addresses; reject unsupported geometry. */
+#define FLASH_SIZE_KB_ADDR 0x1FFFF7E0u
+#define FLASH_BASE_ADDR 0x08000000u
+
+static uint32_t flash_end(void)
+{
+    uint16_t kb = *(volatile const uint16_t *)FLASH_SIZE_KB_ADDR;
+    if (kb < 16u || kb > 1024u)
+        return FLASH_BASE_ADDR;
+    return FLASH_BASE_ADDR + (uint32_t)kb * 1024u;
+}
+
+static bool flash_halfword_valid(uint32_t address)
+{
+    return !(address & 1u) && address >= FLASH_BASE_ADDR &&
+           address < flash_end() && flash_end() - address >= 2u;
+}
+
 FLASH_Status FlashWriteOneHalfWord(uint32_t StartAddr, uint16_t Buffer)
 {
-	FLASH_Status result;
-	FLASH_Unlock();
-	FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
-	while (FLASH_ErasePage(StartAddr) != FLASH_COMPLETE)
-		;
-	result = FLASH_ProgramHalfWord(StartAddr, Buffer);
-	FLASH_Lock();
-	return result;
+    FLASH_Status result = FLASH_ERROR_PG;
+    uint32_t page_size, page, other, p;
+    uint16_t other_value = 0xFFFFu;
+    uint16_t previous;
+
+    if (!flash_halfword_valid(StartAddr))
+        return FLASH_ERROR_PG;
+    if (StartAddr != FLASH_ADDR_UPDATE_FLAG && StartAddr != FLASH_ADDR_SLEEP_FLAG)
+        return FLASH_ERROR_PG;
+
+    previous = *(volatile const uint16_t *)StartAddr;
+    if (previous == Buffer)
+        return FLASH_COMPLETE;
+
+    page_size = (flash_end() - FLASH_BASE_ADDR > 128u * 1024u) ? 2048u : 1024u;
+    page = StartAddr & ~(page_size - 1u);
+    other = (StartAddr == FLASH_ADDR_UPDATE_FLAG) ? FLASH_ADDR_SLEEP_FLAG : FLASH_ADDR_UPDATE_FLAG;
+    if (flash_halfword_valid(other) && (other & ~(page_size - 1u)) == page)
+        other_value = *(volatile const uint16_t *)other;
+
+    FLASH_Unlock();
+    FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
+
+    if ((previous & Buffer) != Buffer)
+    {
+        /* Do not erase a page containing firmware or unrelated data. */
+        for (p = page; p < page + page_size; p += 2u)
+            if (p != StartAddr && p != other &&
+                *(volatile const uint16_t *)p != 0xFFFFu)
+                goto done;
+
+        result = FLASH_ErasePage(page);
+        if (result != FLASH_COMPLETE)
+            goto done;
+
+        if (other_value != 0xFFFFu)
+        {
+            result = FLASH_ProgramHalfWord(other, other_value);
+            if (result != FLASH_COMPLETE ||
+                *(volatile const uint16_t *)other != other_value)
+            {
+                result = FLASH_ERROR_PG;
+                goto done;
+            }
+        }
+    }
+
+    result = FLASH_COMPLETE;
+    if (Buffer != 0xFFFFu)
+        result = FLASH_ProgramHalfWord(StartAddr, Buffer);
+    if (result == FLASH_COMPLETE && *(volatile const uint16_t *)StartAddr != Buffer)
+        result = FLASH_ERROR_PG;
+done:
+    FLASH_Lock();
+    return result;
 }
 
 /*
-	º¯Êý¹¦ÄÜ:	¶ÁÈ¡Ö¸¶¨µØÖ·µÄ°ë×Ö(16Î»Êý¾Ý)
-	ÊäÈë²ÎÊý:	faddr:¶ÁµØÖ·(´ËµØÖ·±ØÐëÎª2µÄ±¶Êý!!)
-	·µ»ØÖµ: 	¶ÔÓ¦Êý¾Ý
+	å‡½æ•°åŠŸèƒ½:	è¯»å–æŒ‡å®šåœ°å€çš„åŠå­—(16ä½æ•°æ®)
+	è¾“å…¥å‚æ•°:	faddr:è¯»åœ°å€(æ­¤åœ°å€å¿…é¡»ä¸º2çš„å€æ•°!!)
+	è¿”å›žå€¼: 	å¯¹åº”æ•°æ®
 */
 UINT16 FlashReadOneHalfWord(UINT32 faddr)
 {
-	return *(vu16 *)faddr;
+	return flash_halfword_valid(faddr) ? *(vu16 *)faddr : 0xFFFFu;
 }
 
 void FlashTest(void)
@@ -48,7 +113,7 @@ void App_FlashUpdate(void)
 		__delay_ms(10);
 		u8FlashUpdateFlag = 0;
 		__disable_fault_irq();
-		MCU_RESET(); // reset±ÜÃâÁËÒ»ÇÐÖÐ¶Ï³õÊ¼»¯ÎÊÌâ
+		MCU_RESET(); // reseté¿å…äº†ä¸€åˆ‡ä¸­æ–­åˆå§‹åŒ–é—®é¢˜
 	}
 #endif
 }
@@ -56,7 +121,7 @@ void App_FlashUpdate(void)
 void APP_To_IAP_Jump(void)
 {
 	if (((*(__IO uint32_t *)FLASH_ADDR_IAP_START) & 0x2FFE0000) == 0x20000000)
-	{ // ÅÐ¶ÏAPPÇøÊÇ·ñÓÐ´úÂë
+	{ // åˆ¤æ–­APPåŒºæ˜¯å¦æœ‰ä»£ç 
 
 		JumpAddress = *(__IO uint32_t *)(FLASH_ADDR_IAP_START + 4); // Jump to user application
 		Jump_To_Application = (pFunction)JumpAddress;
@@ -69,6 +134,6 @@ void InitAreaSelect(void)
 {
 	if (FlashReadOneHalfWord(FLASH_ADDR_UPDATE_FLAG) == FLASH_TO_IAP_VALUE)
 	{
-		APP_To_IAP_Jump(); // Ìø»ØÈ¥²»ÄÜ¿ª¸÷ÖÖÖÐ¶Ï»òÕß³õÊ¼»¯£¬Ò²¼´ÏÂÃæµÄ³õÊ¼»¯²»ÄÜ·ÅÉÏÀ´
+		APP_To_IAP_Jump(); // è·³å›žåŽ»ä¸èƒ½å¼€å„ç§ä¸­æ–­æˆ–è€…åˆå§‹åŒ–ï¼Œä¹Ÿå³ä¸‹é¢çš„åˆå§‹åŒ–ä¸èƒ½æ”¾ä¸Šæ¥
 	}
 }

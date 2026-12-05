@@ -8,7 +8,7 @@ UINT8 u8WakeCnt2 = 0;
 UINT16 g_u16CalibCoefK[KB_NUM];
 INT16 g_i16CalibCoefB[KB_NUM];
 
-UINT16 CopperLoss[CompensateNUM]; // u¦¸
+UINT16 CopperLoss[CompensateNUM]; // uÎ©
 UINT16 CopperLoss_Num[CompensateNUM];
 
 UINT32 g_u32CS_Res_AFE = 0;
@@ -110,7 +110,7 @@ uint8_t Sh_GetCadcCurrent(void)
 		g_stCellInfoReport.u16Ichg = (uint32_t)((float)(tempvalue) * 100 / 29127.0 / RSENSE);
 		g_stCellInfoReport.u16IDischg = 0;
 	}
-	// Ğ£×¼
+	// æ ¡å‡†
 	//  *current = *current * (float)CurrK/1000 + (float)CurrO/1000;
 
 	// if ((ShRamRegs.cadcdh & 0x80) == 0x80)
@@ -145,11 +145,11 @@ void Init_Registers(UINT8 num)
 // UINT32 aaaaa1 = 0;
 // UINT32 aaaaa2 = 0;
 
-// ÕâÀïÅÅÁĞºÃ¾ÍĞĞ£¬²»ĞèÒªµç³ØÎ»ºÅÓ³Éä±í¡£>61000Îª²»ÓÃ
-// ¾­¹ıÑéËã£¬AFE1Ğ£×¼Ò»´Î£¬È»ºó±¾ÉíÔÙĞ£×¼Ò»´Îµş¼ÓÊÇ¿ÉÒÔµÄ¡£²»ĞèÒªÈ·¶¨Ä³Ò»¸öKBÖµµÄ×ö·¨¡£
-// ¼ÙÉèÏÈÈ·¶¨ÓÃAFE1»¹ÊÇ±¾ÉíµÄKBµÄ»°£¬»á³öÏÖÎÊÌâ¡£ÈçÏÂ£º
-// ¼ÙÉèĞèÒªÕûÌåĞ£×¼£¬ĞĞ£¬AFE1ÏÈĞĞ£¬È»ºó·¢ÏÖÄ³¼¸´®³öÎÊÌâ£¬¼ÌĞøÊ¹ÓÃ±¾ÉíKBÖµ£¬È»ºó±¾ÉíKBÖµĞèÒªÍ¬²½Ç°ÃæAFE1µÄKBÖµÒ»ÆğËã²ÅĞĞ
-// Èç¹ûÓÖ±ä³Éµ¥¶ÀÊ¹ÓÃ±¾ÉíKBÖµĞ£×¼£¬³öÏÖ´íÎó¡£
+// è¿™é‡Œæ’åˆ—å¥½å°±è¡Œï¼Œä¸éœ€è¦ç”µæ± ä½å·æ˜ å°„è¡¨ã€‚>61000ä¸ºä¸ç”¨
+// ç»è¿‡éªŒç®—ï¼ŒAFE1æ ¡å‡†ä¸€æ¬¡ï¼Œç„¶åæœ¬èº«å†æ ¡å‡†ä¸€æ¬¡å åŠ æ˜¯å¯ä»¥çš„ã€‚ä¸éœ€è¦ç¡®å®šæŸä¸€ä¸ªKBå€¼çš„åšæ³•ã€‚
+// å‡è®¾å…ˆç¡®å®šç”¨AFE1è¿˜æ˜¯æœ¬èº«çš„KBçš„è¯ï¼Œä¼šå‡ºç°é—®é¢˜ã€‚å¦‚ä¸‹ï¼š
+// å‡è®¾éœ€è¦æ•´ä½“æ ¡å‡†ï¼Œè¡Œï¼ŒAFE1å…ˆè¡Œï¼Œç„¶åå‘ç°æŸå‡ ä¸²å‡ºé—®é¢˜ï¼Œç»§ç»­ä½¿ç”¨æœ¬èº«KBå€¼ï¼Œç„¶åæœ¬èº«KBå€¼éœ€è¦åŒæ­¥å‰é¢AFE1çš„KBå€¼ä¸€èµ·ç®—æ‰è¡Œ
+// å¦‚æœåˆå˜æˆå•ç‹¬ä½¿ç”¨æœ¬èº«KBå€¼æ ¡å‡†ï¼Œå‡ºç°é”™è¯¯ã€‚
 void DataLoad_CellVolt(void)
 {
 	UINT8 i;
@@ -218,14 +218,14 @@ void DataLoad_CellVoltMaxMinFind(void)
 		}
 	}
 
-	// µ¥Æ¬»ú¶Á×ÜÑ¹
+	// å•ç‰‡æœºè¯»æ€»å‹
 	// u32VCellTotle = ((g_i32ADCResult[ADC_VBC]*g_u16CalibCoefK[VOLT_VBUS])>>10) + (UINT32)g_i16CalibCoefB[VOLT_VBUS]*1000;
-	// AFE¶Á×ÜÑ¹
+	// AFEè¯»æ€»å‹
 	// u32VCellTotle = ((g_stBq769x0_Read_AFE1.u32VBat*g_u16CalibCoefK[VOLT_VBUS])>>10) + (UINT32)g_i16CalibCoefB[VOLT_VBUS]*1000;
-	// ËùÓĞµ¥½Úµç³ØµçÑ¹¼ÓÆğÀ´
+	// æ‰€æœ‰å•èŠ‚ç”µæ± ç”µå‹åŠ èµ·æ¥
 	u32VCellTotle = ((u32VCellTotle * g_u16CalibCoefK[VOLT_VBUS]) >> 10) + (UINT32)g_i16CalibCoefB[VOLT_VBUS] * 1000;
 
-	g_stCellInfoReport.u16VCellTotle = (UINT16)((u32VCellTotle * 1638 >> 14) & 0xFFFF); // ³ıÒÔ10
+	g_stCellInfoReport.u16VCellTotle = (UINT16)((u32VCellTotle * 1638 >> 14) & 0xFFFF); // é™¤ä»¥10
 	g_stCellInfoReport.u16VCellMax = t_u16VcellMaxTemp;									// max cell voltage
 	g_stCellInfoReport.u16VCellMin = t_u16VcellMinTemp;									// min cell voltage
 	g_stCellInfoReport.u16VCellDelta = t_u16VcellMaxTemp - t_u16VcellMinTemp;			// delta cell voltage
@@ -233,10 +233,10 @@ void DataLoad_CellVoltMaxMinFind(void)
 	g_stCellInfoReport.u16VCellMinPosition = t_u8VcellMinPosition + 1;					// min cell voltage
 }
 
-/*Õâ¸öÊÇÊı¾İÒç³öµÄÎÊÌâ£¬Æä´ÎÊÇ>>Õâ¸öµÄÓÅÏÈ¼¶ºÍ±ğµÄ·ûºÅÓÅÏÈ¼¶µÄÎÊÌâ
-  ÔËËã·ûÓÅÏÈ¼¶Ì«»ìÂÒµ¼ÖÂÊı¾İÒç³öµÄÎÊÌâ
-   (UINT16)(t_i32temp/100) ºÍ
-	(UINT16)(t_i32temp)/100²»Ò»Ñù
+/*è¿™ä¸ªæ˜¯æ•°æ®æº¢å‡ºçš„é—®é¢˜ï¼Œå…¶æ¬¡æ˜¯>>è¿™ä¸ªçš„ä¼˜å…ˆçº§å’Œåˆ«çš„ç¬¦å·ä¼˜å…ˆçº§çš„é—®é¢˜
+  è¿ç®—ç¬¦ä¼˜å…ˆçº§å¤ªæ··ä¹±å¯¼è‡´æ•°æ®æº¢å‡ºçš„é—®é¢˜
+   (UINT16)(t_i32temp/100) å’Œ
+	(UINT16)(t_i32temp)/100ä¸ä¸€æ ·
 */
 void DataLoad_Temperature(void)
 {
@@ -246,7 +246,7 @@ void DataLoad_Temperature(void)
 
 	Select = 2;
 	// Select = 5;
-	// Ã»ÄÉÈëÍ³¼ÆµÄ£¬Ä¬ÈÏÖµ¾ÍÊÇ0ÁË
+	// æ²¡çº³å…¥ç»Ÿè®¡çš„ï¼Œé»˜è®¤å€¼å°±æ˜¯0äº†
 	for (i = 0; i < Select; i++)
 	{
 		t_i32temp = (INT32)SH367309_Read_AFE1.u16TempBat[i] / 10 - 40;
@@ -257,8 +257,8 @@ void DataLoad_Temperature(void)
 	// g_stCellInfoReport.u16Temperature[0] = (25 + 40) * 10;
 
 #if 0
-	//»·¾³ÎÂ¶È1
-	t_i32temp = g_i32ADCResult[ADC_TEMP_EV1] / 10 - 40;		//·Å´ó1000±¶ºÍBÖµ¶ÔÓ¦µÄÒâË¼
+	//ç¯å¢ƒæ¸©åº¦1
+	t_i32temp = g_i32ADCResult[ADC_TEMP_EV1] / 10 - 40;		//æ”¾å¤§1000å€å’ŒBå€¼å¯¹åº”çš„æ„æ€
 	//t_i32temp =  - 40;
 	t_i32temp = ((t_i32temp * g_u16CalibCoefK[MDL_TEMP_ENV1]) + g_i16CalibCoefB[MDL_TEMP_ENV1])>>10;
 	g_stCellInfoReport.u16Temperature[ENV_TEMP1] = (UINT16)(t_i32temp*10 + 400);
@@ -266,8 +266,8 @@ void DataLoad_Temperature(void)
 #endif
 
 #if 1
-	// MOSÎÂ¶ÈÎªÉ¢ÈÈÆ¬ÎÂ¶È
-	// È¡Á½Õß×î´óÖµ
+	// MOSæ¸©åº¦ä¸ºæ•£çƒ­ç‰‡æ¸©åº¦
+	// å–ä¸¤è€…æœ€å¤§å€¼
 	// t_i32temp = (g_i32ADCResult[ADC_TEMP_MOS1] > g_i32ADCResult[ADC_TEMP_MOS2] ? g_i32ADCResult[ADC_TEMP_MOS1]:g_i32ADCResult[ADC_TEMP_MOS2]);
 	t_i32temp = (INT32)SH367309_Read_AFE1.u16TempBat[3];
 	t_i32temp = t_i32temp / 10 - 40;
@@ -292,13 +292,13 @@ void DataLoad_TemperatureMaxMinFind(void)
 	t_u16VcellMaxTemp = 0;
 	t_u16VcellMinTemp = 0x7FFF;
 
-	// Èç¹ûÊÇÁ½¸ö»·¾³ÎÂ¶È£¬Ôò¸ÄÎª8±ã¿É
+	// å¦‚æœæ˜¯ä¸¤ä¸ªç¯å¢ƒæ¸©åº¦ï¼Œåˆ™æ”¹ä¸º8ä¾¿å¯
 	for (i = 0; i < 7; i++)
-	{ // Ä¬ÈÏÖ»ÓĞÒ»¸ö»·¾³ÎÂ¶È£¬ÄÉÈë¼ÆËã
+	{ // é»˜è®¤åªæœ‰ä¸€ä¸ªç¯å¢ƒæ¸©åº¦ï¼Œçº³å…¥è®¡ç®—
 		if (g_stCellInfoReport.u16Temperature[i] == 0)
-		{			  // Õâ¶Î´úÂëÊ²Ã´ÒâË¼£¬¶ÏÁË¾Í²»ÅĞ¶ÏÂğ£¿
-			continue; // ÓĞµÄ£¬Ôò±Ø¶¨»á±»¸³Öµ£¬ÒªÃ´-29ÉãÊÏ¶È¡£
-		} // ¿ÕµÄ£¬Ôò¾ÍÊÇÄ¬ÈÏ¸ÕÉÏµçµÄÖµ0
+		{			  // è¿™æ®µä»£ç ä»€ä¹ˆæ„æ€ï¼Œæ–­äº†å°±ä¸åˆ¤æ–­å—ï¼Ÿ
+			continue; // æœ‰çš„ï¼Œåˆ™å¿…å®šä¼šè¢«èµ‹å€¼ï¼Œè¦ä¹ˆ-29æ‘„æ°åº¦ã€‚
+		} // ç©ºçš„ï¼Œåˆ™å°±æ˜¯é»˜è®¤åˆšä¸Šç”µçš„å€¼0
 		t_u16VcellTemp = g_stCellInfoReport.u16Temperature[i];
 		if (t_u16VcellMaxTemp < t_u16VcellTemp)
 		{
@@ -365,7 +365,7 @@ void DataLoad_Current(void)
 	// if ((SH367309_Read_AFE1.u16Current & 0x1000) == 0)
 	if ((SH367309_Read_AFE1.u16Current & 0x8000) == 0)
 	{
-		// u32_ChgCur_mA = (UINT32)SH367309_Read_AFE1.u16Current * 1000 * g_u32CS_Res_AFE / gu32_CurCoefficient; // Ä¬ÈÏÊ¹ÓÃ200mVµÄ¼ÆËã·½Ê½
+		// u32_ChgCur_mA = (UINT32)SH367309_Read_AFE1.u16Current * 1000 * g_u32CS_Res_AFE / gu32_CurCoefficient; // é»˜è®¤ä½¿ç”¨200mVçš„è®¡ç®—æ–¹å¼
 		u32_ChgCur_mA = AFE3520_CadcRawToCurrentMa(SH367309_Read_AFE1.u16Current);
 		// t_i32temp = (UINT32)(0xFFFF - SH367309_Read_AFE1.u16Current + 1) * g_u32CS_Res_AFE / (21470) * 200; // mA
 
@@ -390,7 +390,7 @@ void DataLoad_Current(void)
 
 	if (u32_DsgCur_mA > 2000)
 	{
-		u32_DsgCur_mA = ((u32_DsgCur_mA * g_u16CalibCoefK[MDL_IDSG])) + (INT32)g_i16CalibCoefB[MDL_IDSG] * 1000; // BÖµÊÇ»ùÓÚAÎªµ¥Î»¼ÆËã³öÀ´µÄ
+		u32_DsgCur_mA = ((u32_DsgCur_mA * g_u16CalibCoefK[MDL_IDSG])) + (INT32)g_i16CalibCoefB[MDL_IDSG] * 1000; // Bå€¼æ˜¯åŸºäºAä¸ºå•ä½è®¡ç®—å‡ºæ¥çš„
 	}
 	else
 	{
@@ -406,7 +406,7 @@ void DataLoad_Current(void)
 		u32_ChgCur_mA = ((u32_ChgCur_mA * 1024));
 	}
 
-	// ¸ÄÎªINT32
+	// æ”¹ä¸ºINT32
 	u32_ChgCur_mA = u32_ChgCur_mA > 0 ? u32_ChgCur_mA : 0;
 	u32_DsgCur_mA = u32_DsgCur_mA > 0 ? u32_DsgCur_mA : 0;
 
@@ -445,10 +445,10 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 		{
 			++u8IICFaultcnt1;
 			if (u8IICFaultcnt1 > 50)
-			{ // 20´Î1s
+			{ // 20æ¬¡1s
 				Init_Registers(num);
 				u8IICFaultcnt1 = 0;
-				System_ERROR_UserCallback(ERROR_AFE1); // ÕâÀïµ÷ÓÃ±ã¿É
+				System_ERROR_UserCallback(ERROR_AFE1); // è¿™é‡Œè°ƒç”¨ä¾¿å¯
 			}
 			if (u8IICFaultcnt1 == 30 && u8WakeCnt1 <= 20)
 			{
@@ -480,7 +480,7 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 			{
 				Init_Registers(num);
 				u8IICFaultcnt2 = 0;
-				System_ERROR_UserCallback(ERROR_AFE2); // ÕâÀïµ÷ÓÃ±ã¿É
+				System_ERROR_UserCallback(ERROR_AFE2); // è¿™é‡Œè°ƒç”¨ä¾¿å¯
 			}
 			if (u8IICFaultcnt2 == 30 && u8WakeCnt2 <= 20)
 			{
@@ -510,7 +510,7 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 	if (System_ERROR_UserCallback(ERROR_STATUS_AFE1))
 	{
 		if (++su16_Sleep_DelayT1 >= 5 * 60)
-		{ // µÈ´ı5minºó½øÈëĞİÃß
+		{ // ç­‰å¾…5minåè¿›å…¥ä¼‘çœ 
 			su16_Sleep_DelayT1 = 0;
 			entersleep(NORMAL_MODE);
 		}
@@ -523,7 +523,7 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 	if (System_ERROR_UserCallback(ERROR_STATUS_AFE2))
 	{
 		if (++su16_Sleep_DelayT2 >= 5 * 60)
-		{ // µÈ´ı5minºó½øÈëĞİÃß
+		{ // ç­‰å¾…5minåè¿›å…¥ä¼‘çœ 
 			su16_Sleep_DelayT2 = 0;
 			entersleep(NORMAL_MODE);
 		}
@@ -533,11 +533,11 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 		su16_Sleep_DelayT2 = 0;
 	}
 
-	// ÔİÊ±¼Ä´æÕâÀï
+	// æš‚æ—¶å¯„å­˜è¿™é‡Œ
 	if (System_ERROR_UserCallback(ERROR_STATUS_EEPROM_COM) || System_ERROR_UserCallback(ERROR_STATUS_EEPROM_STORE))
 	{
 		if (++su16_Sleep_DelayT3 >= 5 * 60)
-		{ // µÈ´ı5minºó½øÈëĞİÃß
+		{ // ç­‰å¾…5minåè¿›å…¥ä¼‘çœ 
 			su16_Sleep_DelayT3 = 0;
 			entersleep(NORMAL_MODE);
 		}
@@ -549,7 +549,7 @@ void MonitorAFE(UINT8 num, UINT8 Result)
 #endif
 }
 
-// 030µ¥Æ¬»úµÄ8MÖ÷ÆµÖ»ÄÜ¸ÄÎª200ms£¬²»È»Ê±»ù³öÎÊÌâ¡£72M¿ÉÒÔÓÃ50ms¡£
+// 030å•ç‰‡æœºçš„8Mä¸»é¢‘åªèƒ½æ”¹ä¸º200msï¼Œä¸ç„¶æ—¶åŸºå‡ºé—®é¢˜ã€‚72Må¯ä»¥ç”¨50msã€‚
 static AFE_ProtectType AFE_GetLoadRemoveProtectFlags(void)
 {
 	UINT16 clear_flags = 0;
@@ -634,9 +634,6 @@ static UINT8 AFE_ClearLoadRemoveProtectFlags(UINT16 clear_flags)
 	{
 		result = (SH_AFE_ClearProtectFlag(AFE_FLAG_SC) && result) ? 1u : 0u;
 	}
-	SH_AFE_ClearProtectFlag(AFE_FLAG_OCD1);
-	SH_AFE_ClearProtectFlag(AFE_FLAG_OCD2);
-	SH_AFE_ClearProtectFlag(AFE_FLAG_SC);
 	return result;
 }
 
@@ -782,7 +779,7 @@ void App_AFEGet(void)
 		if (!is_charger_online())
 			SH_AFE_ClearProtectFlag(AFE_FLAG_OCC);
 
-		// todo c+µçÑ¹²É¼¯
+		// todo c+ç”µå‹é‡‡é›†
 #if 0
 		static uint8_t state = 0;
 		switch (state)

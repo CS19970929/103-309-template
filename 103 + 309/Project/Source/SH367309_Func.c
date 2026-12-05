@@ -4,7 +4,7 @@ SH367309_REG_STORE SH367309_Reg_Store;
 
 UINT8 gu8_DriverStartUpFlag = 0;
 
-//-40µ½100µÄÊıÖµ
+//-40åˆ°100çš„æ•°å€¼
 UINT16 iSheldTemp_10K_NTC[141] = {20375, 19204, 18115, 17100, 16152, 15266, 14437, 13661, 12934, 12251,
 								  11611, 11008, 10442, 9909, 9407, 8935, 8489, 8068, 7672, 7297,
 								  6943, 6608, 6292, 5993, 5710, 5442, 5188, 4948, 4720, 4504,
@@ -21,7 +21,7 @@ UINT16 iSheldTemp_10K_NTC[141] = {20375, 19204, 18115, 17100, 16152, 15266, 1443
 								  127, 124, 120, 117, 114, 111, 108, 106, 103, 100,
 								  98};
 
-// Ç°26¸ö¼Ä´æÆ÷Ä¬ÈÏ²ÎÊı
+// å‰26ä¸ªå¯„å­˜å™¨é»˜è®¤å‚æ•°
 UINT8 ucMTPBuffer[26] = {
 	BYTE_00H_SCONF1, BYTE_01H_SCONF2, BYTE_02H_OVT_LDRT_OVH, BYTE_03H_OVL, BYTE_04H_UVT_OVRH,
 	BYTE_05H_OVRL, BYTE_06H_UV, BYTE_07H_UVR, BYTE_08H_BALV, BYTE_09H_PREV,
@@ -68,15 +68,15 @@ void AFE_Reset(void)
 	}
 }
 
-// ½øÈëĞİÃßÄ£Ê½
+// è¿›å…¥ä¼‘çœ æ¨¡å¼
 void AFE_Sleep(void)
 {
 	(void)CellBalance_ForceOff();
 	sh36735_write_reg_u8(AFE_SCONF1, 0xAA);
 }
 
-// ½øÈëIDLEÄ£Ê½
-// 1£¬ÓĞ´íÎó£¬²»ÄÜ½øÈë
+// è¿›å…¥IDLEæ¨¡å¼
+// 1ï¼Œæœ‰é”™è¯¯ï¼Œä¸èƒ½è¿›å…¥
 UINT8 AFE_IDLE_Old(void)
 {
 	UINT8 result = 0;
@@ -85,7 +85,7 @@ UINT8 AFE_IDLE_Old(void)
 	{
 		if (SH367309_Reg_Store.REG_BSTATUS1.all || SH367309_Reg_Store.REG_BSTATUS2.all || SH367309_Reg_Store.REG_BSTATUS3.bits.L0V || SH367309_Reg_Store.REG_BSTATUS3.bits.PCHG_FET)
 		{
-			// ²»ÄÜ½øÈëIDLE
+			// ä¸èƒ½è¿›å…¥IDLE
 			result = 1;
 			System_ERROR_UserCallback(ERROR_AFE1);
 		}
@@ -110,14 +110,14 @@ void AFE_IDLE(void)
 	MTPWrite(MTP_CONF, 1, &SH367309_Reg_Store.REG_MTP_CONF.all);
 }
 
-// ½øÈëĞİÃßÄ£Ê½
+// è¿›å…¥ä¼‘çœ æ¨¡å¼
 void AFE_SHIP(void)
 {
 	// MCUO_AFE_SHIP = 0;
 }
 
-// 1£¬³öÎÊÌâ£¬Í¬Ê±ÉÏ±¨ÏµÍ³AFE´íÎó
-// 0£¬Ã»ÎÊÌâ
+// 1ï¼Œå‡ºé—®é¢˜ï¼ŒåŒæ—¶ä¸ŠæŠ¥ç³»ç»ŸAFEé”™è¯¯
+// 0ï¼Œæ²¡é—®é¢˜
 UINT8 AFE_IsReady(void)
 {
 	UINT8 TempCnt = 0, result = 0;
@@ -129,7 +129,7 @@ UINT8 AFE_IsReady(void)
 
 		TempVar = 0;
 		if (MTPRead(MTP_BFLAG2, 1, &TempVar))
-		{ // ¶ÁÈ¡BLFG2£¬²é¿´VADCÊÇ·ñ×ª»»Íê³É
+		{ // è¯»å–BLFG2ï¼ŒæŸ¥çœ‹VADCæ˜¯å¦è½¬æ¢å®Œæˆ
 			if ((TempVar & 0x10) == 0x10)
 			{
 				break;
@@ -154,7 +154,7 @@ UINT8 AFE_GetData(void)
 	return result;
 }
 
-// 1£º×´Ì¬²éÑ¯Ê§°Ü¡£0£º³É¹¦
+// 1ï¼šçŠ¶æ€æŸ¥è¯¢å¤±è´¥ã€‚0ï¼šæˆåŠŸ
 UINT8 AFE_CheckStatus(void)
 {
 	UINT8 result = 0;
@@ -168,7 +168,7 @@ UINT8 AFE_CheckStatus(void)
 
 /*******************************************************************************
 Function:EnableAFEWdtCadc()
-Description:Ê¹ÄÜCHG&DSG&PCHGÊä³ö£¬ÇÒÊ¹ÄÜWDTºÍCADCÄ£¿é
+Description:ä½¿èƒ½CHG&DSG&PCHGè¾“å‡ºï¼Œä¸”ä½¿èƒ½WDTå’ŒCADCæ¨¡å—
 Input:
 Output:
 Others:
@@ -243,8 +243,8 @@ bool SH_AFE_ClearProtectFlag(AFE_ProtectType AFE_Protect)
 	bool is_flag2 = SH_AFE_IsFlag2Protect(AFE_Protect);
 	uint8_t flag_mask = SH_AFE_GetProtectMask(AFE_Protect);
 	uint8_t flag_reg = is_flag2 ? AFE_FLAG2 : AFE_FLAG1;
-	uint8_t flag_value = is_flag2 ? Registers_AFE1.flag2.all : Registers_AFE1.flag1.all;
-	uint8_t write_reg = Registers_AFE1.sonf2.all | 0x80u;
+	uint8_t flag_value;
+	uint8_t write_reg;
 	uint8_t readback = 0;
 
 	if (0u == flag_mask)
@@ -252,13 +252,17 @@ bool SH_AFE_ClearProtectFlag(AFE_ProtectType AFE_Protect)
 		return false;
 	}
 
-	if (!sh36735_write_reg_u8(AFE_SCONF2, write_reg))
+	if (!sh36735_read_regs(AFE_SCONF2, &write_reg, 1) ||
+	    !sh36735_write_reg_u8(AFE_SCONF2, (uint8_t)(write_reg | 0x80u)))
 	{
 		System_ERROR_UserCallback(ERROR_SPI);
 		return false;
 	}
 
-	flag_value &= (uint8_t)(~flag_mask);
+	/* W0C: preserve all other protection bits, even if newly asserted. */
+	flag_value = (uint8_t)~flag_mask;
+	if (is_flag2)
+		flag_value &= 0xFCu;
 	if (!sh36735_write_reg_u8(flag_reg, flag_value))
 	{
 		System_ERROR_UserCallback(ERROR_SPI);
@@ -281,14 +285,8 @@ bool SH_AFE_ClearProtectFlag(AFE_ProtectType AFE_Protect)
 		Registers_AFE1.flag1.all = readback;
 	}
 
-	if ((readback & flag_mask) != 0u)
-	{
-		System_ERROR_UserCallback(ERROR_SPI);
-		return false;
-	}
-
-	System_ERROR_UserCallback(ERROR_REMOVE_SPI);
-	return true;
+	/* A still-active protection is not a transport error. */
+	return ((readback & flag_mask) == 0u);
 #endif
 }
 
@@ -301,11 +299,11 @@ void ProtectOV(void)
 	}
 	else
 	{
-		if (Info.ssVCellMax < parameter.E2usOVRVol) // OV»Ö¸´µçÑ¹ÅĞ¶¨
+		if (Info.ssVCellMax < parameter.E2usOVRVol) // OVæ¢å¤ç”µå‹åˆ¤å®š
 		{
 			if (++usOVRDelayCnt >= OVR_DELAY_CNT)
 			{
-				if (SH_AFE_ClearProtectFlag(AFE_FLAG_OV)) // ÇåÁãAFEÖĞµÄ±êÖ¾Î»
+				if (SH_AFE_ClearProtectFlag(AFE_FLAG_OV)) // æ¸…é›¶AFEä¸­çš„æ ‡å¿—ä½
 				{
 					Info.bOV = 0;
 					usOVRDelayCnt = 0;
@@ -322,27 +320,37 @@ void ProtectOV(void)
 
 void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
 {
-	switch (Type)
-	{
-	case GPIO_PreCHG:
-		SH367309_Reg_Store.REG_MTP_CONF.bits.PCHMOS = OnOFF;
-		break;
-	case GPIO_CHG:
-		Registers_AFE1.sonf2.bits.CHGMOS = OnOFF;
-		if (OnOFF)
-			GPIO_SetBits(GPIO_M_CCC, PIN_M_CCC);
-		else
-			GPIO_ResetBits(GPIO_M_CCC, PIN_M_CCC);
-		break;
-	case GPIO_DSG:
-		Registers_AFE1.sonf2.bits.DSGMOS = OnOFF;
-		break;
-	default:
-		break;
-	}
+    uint8_t value;
+    uint8_t readback;
+    uint8_t mask;
 
-	Registers_AFE1.sonf2.all |= 0x80;
-	sh36735_write_reg_u8(AFE_SCONF2, Registers_AFE1.sonf2.all);
+    if (Type != GPIO_CHG && Type != GPIO_DSG)
+        return;
+
+    if (OnOFF && !afe_is_configured())
+        return;
+
+    if (Type == GPIO_CHG && !OnOFF)
+        GPIO_ResetBits(GPIO_M_CCC, PIN_M_CCC);
+
+    mask = (Type == GPIO_CHG) ? 0x01u : 0x02u;
+    if (!sh36735_read_regs(AFE_SCONF2, &value, 1))
+        goto fail;
+
+    value = OnOFF ? (uint8_t)(value | mask) : (uint8_t)(value & ~mask);
+    value |= 0x80u;
+    if (!sh36735_write_reg_u8(AFE_SCONF2, value) ||
+        !sh36735_read_regs(AFE_SCONF2, &readback, 1) ||
+        ((readback ^ value) & 0x7Fu) != 0u)
+        goto fail;
+
+    Registers_AFE1.sonf2.all = readback;
+    if (Type == GPIO_CHG && OnOFF)
+        GPIO_SetBits(GPIO_M_CCC, PIN_M_CCC);
+    return;
+
+fail:
+    System_ERROR_UserCallback(ERROR_SPI);
 }
 
 void Fault_ChangeToMCU(void)
@@ -375,7 +383,7 @@ void TemperatureCheck(void)
 	}
 }
 
-// mos¿ØÖÆ»ã×Ü£¬ÀúÊ·±£»¤¼ÇÂ¼¼ÓÈëÌåÏµ
+// mosæ§åˆ¶æ±‡æ€»ï¼Œå†å²ä¿æŠ¤è®°å½•åŠ å…¥ä½“ç³»
 void App_SH367309_Monitor(void)
 {
 	static UINT8 su8_SC_Flag = 0;
@@ -383,7 +391,7 @@ void App_SH367309_Monitor(void)
 
 	static UINT8 su8_CtrlMos_Flag = 0;
 	// if (0 == g_st_SysTimeFlag.bits.b1Sys100msFlag)
-	// { // Õâ¸öÊ±»ù²»ÄÜËæ±ãµ÷£¬Ó°ÏìMOS¶¯×÷£¬³õÊ¼»¯µçÁ÷Ğ£×¼
+	// { // è¿™ä¸ªæ—¶åŸºä¸èƒ½éšä¾¿è°ƒï¼Œå½±å“MOSåŠ¨ä½œï¼Œåˆå§‹åŒ–ç”µæµæ ¡å‡†
 	// 	return;
 	// }
 
@@ -403,7 +411,7 @@ void App_SH367309_Monitor(void)
 			break;
 
 		case 1:
-			// ¸ºÔØ¶Ï¿ª(DSGD¹Ü½ÌµçÆ½µÍÓÚVDSGD)£¬³ÖĞøÊ±¼ä³¬¹ı¸ºÔØÊÍ·ÅÑÓÊ±tD1£¬ÏÖÔÚÉèÖÃÎª2s
+			// è´Ÿè½½æ–­å¼€(DSGDç®¡æ•™ç”µå¹³ä½äºVDSGD)ï¼ŒæŒç»­æ—¶é—´è¶…è¿‡è´Ÿè½½é‡Šæ”¾å»¶æ—¶tD1ï¼Œç°åœ¨è®¾ç½®ä¸º2s
 			if (!SH367309_Reg_Store.REG_BSTATUS1.bits.SC)
 			{
 				su8_SC_Flag = 0;
@@ -416,8 +424,8 @@ void App_SH367309_Monitor(void)
 	}
 	else
 	{
-		// ¶ÁÈ¡Ê§°Ü£¬Òª×öµãÊ²Ã´ÊÂÇé£¿
-		// ½øÈëÉî¶ÈĞİÃß¿©£¿
+		// è¯»å–å¤±è´¥ï¼Œè¦åšç‚¹ä»€ä¹ˆäº‹æƒ…ï¼Ÿ
+		// è¿›å…¥æ·±åº¦ä¼‘çœ å’¯ï¼Ÿ
 		// Sleep_Mode.bits.b1ForceToSleep_L3 = 1;
 	}
 }

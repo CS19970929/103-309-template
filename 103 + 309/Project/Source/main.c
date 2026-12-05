@@ -1,6 +1,12 @@
 #include "main.h"
 
 UINT8 SeriesNum = 16;
+static bool s_afe_configured = false;
+
+bool afe_is_configured(void)
+{
+    return s_afe_configured;
+}
 
 #define AFE3520_SCONF6_PROTECT_EN ((UINT8)0x7fu)
 #define AFE3520_READBACK_MASK_ALL ((UINT8)0xffu)
@@ -39,10 +45,14 @@ int main(void)
 {
 	InitDevice(); // 初�?�化外�??
 	InitVar();	  // 初�?�化变�??
-	InitAFE3520_Registers(0, 0);
+	s_afe_configured = (InitAFE3520_Registers(0, 0) == 0u);
 	while (1)
 	{
 		App_SysTime();
+		if (!s_afe_configured && g_st_SysTimeFlag.bits.b1Sys1000msFlag3)
+		{
+			s_afe_configured = (InitAFE3520_Registers(0, 0) == 0u);
+		}
 		App_AFEGet();
 		App_WarnCtrl();
 
@@ -130,8 +140,6 @@ static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 	result |= AFE3520_WriteRegChecked(AFE_SCONF3, Registers_AFE1.sonf3.all);
 	result |= AFE3520_WriteRegChecked(AFE_SCONF6, protect_en);
 
-	result |= AFE3520_WriteRegChecked(AFE_OVT_OVH, 0x03);
-	result |= AFE3520_WriteRegChecked(AFE_OVL, 0x50);
 	result |= AFE3520_WriteRegChecked(AFE_OVT_OVH, (UINT8)((ov_thd >> 8) & 0x3));
 	result |= AFE3520_WriteRegChecked(AFE_OVL, (UINT8)(ov_thd & 0xff));
 	result |= AFE3520_WriteRegChecked(AFE_UVT_UVH, (UINT8)((uv_thd >> 8) & 0x3));
@@ -161,19 +169,7 @@ static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 		System_ERROR_UserCallback(ERROR_REMOVE_SPI);
 	}
 
-	{
-		SH_AFE_ClearProtectFlag(AFE_FLAG_OV);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_UV);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_OCD1);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_OCD2);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_SC);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_OCC);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_OTC);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_UTC);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_OTD);
-		SH_AFE_ClearProtectFlag(AFE_FLAG_UTD);
-	}
-
+	/* Protection flags are cleared only by the recovery policy. */
 	return result;
 }
 
