@@ -7,8 +7,8 @@ UINT8 SeriesNum = 16;
 #define AFE3520_SCONF2_CHECK_MASK ((UINT8)0x7fu)
 
 const unsigned char SeriesSelect_AFE1[16][16] = {
-	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 1�?
-	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 2�?
+	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 1�?
+	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 2�?
 	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 3
 	{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 4
 	{0, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},	   // 5
@@ -37,8 +37,8 @@ static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos);
 
 int main(void)
 {
-	InitDevice(); // 初�?�化外�??
-	InitVar();	  // 初�?�化变�??
+	InitDevice(); // 初�?�化外�??
+	InitVar();	  // 初�?�化变�??
 	InitAFE3520_Registers(0, 0);
 	while (1)
 	{
@@ -47,13 +47,12 @@ int main(void)
 		App_WarnCtrl();
 
 		App_Sci();
-		// App_AnlogCal();
 		App_E2promDeal();
 		App_CellBalance();
 #ifdef __FUNC__CAN__
 		App_Can();
 #endif					 // __FUNC__CAN__
-		App_SleepDeal(); // 关闭这个功能的话，在InitVar()中System_OnOFF_Func相关�?零，或者直接屏�?
+		App_SleepDeal(); // 关闭这个功能的话，在InitVar()中System_OnOFF_Func相关�?零，或者直接屏�?
 		// sleep();
 		App_SOC();
 
@@ -121,9 +120,9 @@ static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 	AFE3520_SyncSeriesNum(SeriesNum);
 	Registers_AFE1.sonf4 = SeriesNum;
 	result |= AFE3520_WriteRegChecked(AFE_SCONF4, Registers_AFE1.sonf4);
-	//���������ǿ�ƴ򿪷ŵ�
+	//���������ǿ�ƴ򿪷ŵ�
 	Registers_AFE1.sonf5 = 0x18;
-	//�������ǿ�ƴ򿪷ŵ�
+	//�������ǿ�ƴ򿪷ŵ�
 	// Registers_AFE1.sonf5 = 0x38;
 	result |= AFE3520_WriteRegChecked(AFE_SCONF5, Registers_AFE1.sonf5);
 
@@ -180,7 +179,7 @@ static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 
 void InitDevice(void)
 {
-	SystemInit(); // HSE默�?�倍�?��??2MHz，�?�果�?HSE切回HSI怎么处理�?前还没了�?
+	SystemInit(); // HSE默�?�倍�?��??2MHz，�?�果�?HSE切回HSI怎么处理�?前还没了�?
 
 	InitDelay();
 	IsSleepStartUp();
@@ -194,7 +193,7 @@ void InitDevice(void)
 	elogInit();
 #endif
 	InitSystemWakeUp();
-	InitE2PROM(); // 决定把这�?放在前面，优先级提高，因为�?�户串口初�?�化，有�?能�?��?�其�?己的数�??
+	InitE2PROM(); // 决定把这�?放在前面，优先级提高，因为�?�户串口初�?�化，有�?能�?��?�其�?己的数�??
 				  // InitAFE1();
 #ifdef __FUNC__CAN__
 	InitCan();
@@ -222,12 +221,12 @@ void InitDevice(void)
 
 void InitVar(void)
 {
-	// SystemMonitorResetData_EEPROM();							//这个函数的初始化默�?�需求功能修改了，�?�修改EEPROM的上电标志位
+	// SystemMonitorResetData_EEPROM();							//这个函数的初始化默�?�需求功能修改了，�?�修改EEPROM的上电标志位
 	InitSystemMonitorData_EEPROM();
 	AFE3520_SyncSeriesNum(OtherElement.u16Sys_SeriesNum);
 	AFE3520_UpdateSenseResScaleSafe();
 
-	SystemStatus.bits.b1StartUpBMS = 0; // 去掉开机时�?
+	SystemStatus.bits.b1StartUpBMS = 0; // 去掉开机时�?
 	SystemStatus.bits.b1Status_ToSleep = 1;
 
 	// SystemStatus.bits.b4Status_ProjectVer = 1;
