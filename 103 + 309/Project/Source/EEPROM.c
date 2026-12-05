@@ -378,7 +378,7 @@ void EEPROM_ResetData_AllToDefault(void)
 // 历史保护记录reset
 void EEPROM_ResetData_OtherToDefault(void)
 {
-	EEPROM_ResetData_AFE_ParametersToDefault();
+
 	EEPROM_ResetData_EventRecord_ToDefault();
 
 	SystemMonitorResetData_EEPROM(); // 系统功能选取标志位存储

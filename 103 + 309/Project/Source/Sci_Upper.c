@@ -1,4 +1,8 @@
 #include "main.h"
+
+/* Legacy AFE parameter range is reserved, not a 3520 hardware configuration API. */
+#define RS485_ADDR_RW_AFE_PARAMETER 0x2400u
+#define RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END 0x2417u
 #include "afe.h"
 
 #define COMMON_UPPER_RX_TIMEOUT_MS 20U
@@ -191,7 +195,8 @@ void Sci_Deal_WrReg_0x06(struct RS485MSG *s)
 
 	// ÖÐÓ±AFE²ÎÊý¿É¶Á¿ÉÐ´ÐÂÔö
 	case RS485_CMD_ADDR_RESET_AFE_PARAMETERS:
-		Sci_WrReg_0x06_Reset_AFE_Parameters(s);
+		s->AckType = RS485_ACK_NEG;
+		s->ErrorType = RS485_ERROR_CMD_INVALID;
 		break;
 
 	case RS485_CMD_ADDR_RESET_EVENT_RECORD:
@@ -210,8 +215,11 @@ void Sci_Deal_WrRegs_0x10(struct RS485MSG *s)
 	UINT16 u16SciRegStartAddr;
 	u16SciRegStartAddr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
 
-	if (Sci_WrRegs_0x10_AFE_Parameters(u16SciRegStartAddr, s))
+	if (u16SciRegStartAddr >= RS485_ADDR_RW_AFE_PARAMETER &&
+	    u16SciRegStartAddr <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END)
 	{
+		s->AckType = RS485_ACK_NEG;
+		s->ErrorType = RS485_ERROR_CMD_INVALID;
 		return;
 	}
 
@@ -703,7 +711,7 @@ void Sci_ACK_0x03(struct RS485MSG *s)
 			}
 			else if (s->u16RdRegStartAddrActure >= RS485_ADDR_RW_AFE_PARAMETER)
 			{
-				Sci_ACK_0x03_RW_AFE_Parameters(s, g_u8SCITxBuff);
+				memset(g_u8SCITxBuff, 0, sizeof(g_u8SCITxBuff)); /* rejected during request parsing */
 			}
 			else if (s->u16RdRegStartAddrActure >= RS485_ADDR_RW_OTHER_CANADD)
 			{
@@ -1592,7 +1600,6 @@ void Sci_WrRegs_0x10_SysOther(struct RS485MSG *s)
 		u32E2P_OtherElement1_WriteFlag |= EE_FLAG_CUR_MODE_V_DELTA;
 		u32E2P_OtherElement1_WriteFlag |= EE_FLAG_CUR_MODE_CUR_LIMIT;
 
-		AFE_PARAM_WRITE_Flag = 1;
 	}
 	else
 	{
@@ -1922,7 +1929,7 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 		u32E2P_OtherElement1_WriteFlag = E2P_PARA_ALL_OTHER_ELEMENT1;
 		AFE3520_SyncSeriesNum(OtherElement.u16Sys_SeriesNum);
 		AFE3520_UpdateSenseResScaleSafe();
-		AFE_PARAM_WRITE_Flag = 1; // CS¼ìÁ÷µç×èÐÞ¸Ä£¬Ôò¹ýÁ÷±£»¤µÈÒª¸ú×ÅÐÞ¸Ä¡£
+
 
 		InitData_SOC();
 		// Í¬²½¸üÐÂ°²Ê±Êý£¬Ñ­»·´ÎÊýµÈ

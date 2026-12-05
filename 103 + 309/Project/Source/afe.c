@@ -469,7 +469,6 @@ static UINT8 AFE3520_ReadbackRegChecked(UINT8 reg, UINT8 val, UINT8 mask)
 static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 {
 	static const struct { uint8_t reg; uint8_t value; } cfg[] = {
-		{ AFE_SCONF1, 0 },
 		{ AFE_SCONF5, 0x18 },
 		{ AFE_SCONF3, 0 },
 		{ AFE_SCONF6, AFE3520_SCONF6_PROTECT_EN },
@@ -490,6 +489,8 @@ static UINT8 InitAFE3520_Registers(UINT8 chgmos, UINT8 dsgmos)
 	GPIO_ResetBits(GPIO_M_CCC, PIN_M_CCC);
 	AFE3520_SyncSeriesNum(SeriesNum);
 
+	if (AFE3520_WriteRegChecked(AFE_SCONF1, 0u))
+		goto fail;
 	if (AFE3520_WriteRegMaskedChecked(AFE_SCONF2, 0x80u, AFE3520_SCONF2_CHECK_MASK))
 		goto fail;
 	if (AFE3520_WriteRegChecked(AFE_SCONF4, SeriesNum))
@@ -831,4 +832,45 @@ bool afe_sleep(void)
 void AFE_Sleep(void)
 {
     (void)afe_sleep();
+}
+
+void SH_AFE_GetProtectStatus(void)
+{
+	if (Registers_AFE1.flag1.bits.ov_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp = 1;
+	}
+	if (Registers_AFE1.flag1.bits.uv_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp = 1;
+	}
+	if (Registers_AFE1.flag1.bits.occ_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp = 1;
+	}
+	if (Registers_AFE1.flag1.bits.ocd1_flg || Registers_AFE1.flag1.bits.ocd2_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp = 1;
+	}
+	if (Registers_AFE1.flag1.bits.sc_flg)
+	{
+		System_ErrFlag.u8ErrFlag_CBC_DSG = 1;
+	}
+
+	if (Registers_AFE1.flag2.bits.otc_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp = 1;
+	}
+	if (Registers_AFE1.flag2.bits.utc_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp = 1;
+	}
+	if (Registers_AFE1.flag2.bits.otd_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp = 1;
+	}
+	if (Registers_AFE1.flag2.bits.utd_flg)
+	{
+		g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp = 1;
+	}
 }
