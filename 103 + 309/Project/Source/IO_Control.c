@@ -1,4 +1,5 @@
 #include "main.h"
+#include "afe.h"
 
 static bool isforceClose(void);
 
@@ -35,12 +36,12 @@ bool is_load_online(void)
 	return false;
 }
 
-// ³¤ÆÚ¸üĞÂÊı¾İ
+// é•¿æœŸæ›´æ–°æ•°æ®
 void RefreshData_Drivers(void)
 {
 	static UINT8 su8_OnOFF_Status = 0;
 
-	// ĞèÒª²»¼ä¶Ï¸³ÖµµÄ²ÎÊı
+	// éœ€è¦ä¸é—´æ–­èµ‹å€¼çš„å‚æ•°
 	Driver_Element.Fault_Flag.all = g_stCellInfoReport.unMdlFault_Third.all;
 
 #if defined(_SECOND_CURR_PROTECT_FUNC_)
@@ -53,17 +54,17 @@ void RefreshData_Drivers(void)
 	Driver_Element.u16_CurChg = g_stCellInfoReport.u16Ichg;
 	Driver_Element.u16_CurDsg = g_stCellInfoReport.u16IDischg;
 
-	// ĞÅÏ¢½»»»Çø
+	// ä¿¡æ¯äº¤æ¢åŒº
 	if (isforceClose())
 	{
-		Driver_Element.DriverForceExt.bits.b2_DriverOFF_Flag = FORCE_CLOSE_MODE; // CBC±£»¤·Åµ½ÕâÀï
+		Driver_Element.DriverForceExt.bits.b2_DriverOFF_Flag = FORCE_CLOSE_MODE; // CBCä¿æŠ¤æ”¾åˆ°è¿™é‡Œ
 	}
 	else
 	{
 		Driver_Element.DriverForceExt.bits.b2_DriverOFF_Flag = FORCE_KEEP_MODE;
 	}
 
-	// Õâ¸öĞ´·¨ºÜÇÉÃî£¬¸Õ¿ªÊ¼Ö´ĞĞÒ»¸ö¶¯×÷£¬Èç¹ûÖ´ĞĞÁË£¬×ªÏòÏÂÒ»¸ö¶¯×÷£¬²»Ö´ĞĞÔò¼ÌĞøµÈ´ı¡£Ïà»¥ÇĞ»»
+	// è¿™ä¸ªå†™æ³•å¾ˆå·§å¦™ï¼Œåˆšå¼€å§‹æ‰§è¡Œä¸€ä¸ªåŠ¨ä½œï¼Œå¦‚æœæ‰§è¡Œäº†ï¼Œè½¬å‘ä¸‹ä¸€ä¸ªåŠ¨ä½œï¼Œä¸æ‰§è¡Œåˆ™ç»§ç»­ç­‰å¾…ã€‚ç›¸äº’åˆ‡æ¢
 	switch (su8_OnOFF_Status)
 	{
 	case 0:
@@ -72,13 +73,13 @@ void RefreshData_Drivers(void)
 			System_OnOFF_Func.bits.b1OnOFF_MOS_Relay = 0;
 
 			if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_OV)
-			{ // ¾ßÌåÊÇÄÄ¸ö³öÊÂÁË£¬Áô¸øºóĞøÊ¹ÓÃ
-				// Sleep_Mode.bits.b1VcellOVP = 1;		//°¬Ñô¶¯Á¦¾É°æ(ÉîÉ½ÀÏÁÖÎŞµçÇ¹ÔÚÏß¼ì²â¹¦ÄÜ)Ê¹ÓÃÁË
+			{ // å…·ä½“æ˜¯å“ªä¸ªå‡ºäº‹äº†ï¼Œç•™ç»™åç»­ä½¿ç”¨
+				// Sleep_Mode.bits.b1VcellOVP = 1;		//è‰¾é˜³åŠ¨åŠ›æ—§ç‰ˆ(æ·±å±±è€æ—æ— ç”µæªåœ¨çº¿æ£€æµ‹åŠŸèƒ½)ä½¿ç”¨äº†
 				ChargerLoad_Func.bits.b1OFFDriver_Ovp = 1;
 			}
 			else if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_UV)
 			{
-				// Sleep_Mode.bits.b1VcellUVP = 1;		//°¬Ñô¶¯Á¦Ê¹ÓÃÁË
+				// Sleep_Mode.bits.b1VcellUVP = 1;		//è‰¾é˜³åŠ¨åŠ›ä½¿ç”¨äº†
 				ChargerLoad_Func.bits.b1OFFDriver_Uvp = 1;
 			}
 			else if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_Ocp_Ichg)
@@ -92,7 +93,7 @@ void RefreshData_Drivers(void)
 			else if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_Ocp_Imain)
 			{
 				// ChargerLoad_Func.bits.b1OFFDriver_Ocp = 1;
-				// ÒÑ±»È¡Ïû
+				// å·²è¢«å–æ¶ˆ
 			}
 			else if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_Vdelta)
 			{
@@ -106,10 +107,10 @@ void RefreshData_Drivers(void)
 	case 1:
 		if (System_OnOFF_Func.bits.b1OnOFF_MOS_Relay)
 		{
-			Driver_Element.u8_FuncOFF_Flag = 0; // ¸´Ô­
+			Driver_Element.u8_FuncOFF_Flag = 0; // å¤åŸ
 
 			if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_OV)
-			{ // ¾ßÌåÊÇÄÄ¸ö³öÊÂÁË£¬Áô¸øºóĞøÊ¹ÓÃ
+			{ // å…·ä½“æ˜¯å“ªä¸ªå‡ºäº‹äº†ï¼Œç•™ç»™åç»­ä½¿ç”¨
 				Driver_Element.MosRelay_Status.bits.b1_FuncOFF_OV = 0;
 			}
 			else if (Driver_Element.MosRelay_Status.bits.b1_FuncOFF_UV)
@@ -142,7 +143,7 @@ void RefreshData_Drivers(void)
 	}
 }
 
-// Õâ¸öº¯ÊıÕâÑùĞ´¶ÔÁËÂğ
+// è¿™ä¸ªå‡½æ•°è¿™æ ·å†™å¯¹äº†å—
 void GetData_Drivers(void)
 {
 	// SystemStatus.all = ((UINT32)(Driver_Element.MosRelay_Status.all & 0x00FE)) | (SystemStatus.all & 0xFFFFFF01);
@@ -158,15 +159,15 @@ void InitData_Drivers(void)
 	// Driver_Element.u16_VirCur_Chg = OtherElement.u16Sleep_VirCur_Chg;
 	// Driver_Element.u16_VirCur_Dsg = OtherElement.u16Sleep_VirCur_Dsg;
 
-	// ÎªÁË´¦Àí¹Ü×Ó´ò¿ª£¬ÓĞ¿ÉÄÜĞéµçÁ÷µ¼ÖÂµç³Ø·Å¿ÕµÄÏÖÏó(Ö÷½Ó´¥Æ÷ÀàĞÍÓÈÎªÃ÷ÏÔ
-	// MOS´øÔ¤µÄÇı¶¯(½Ó´¥Æ÷ÀàĞÍÃ»ÓĞÕâ¸ö»úÖÆ)£¬¸ÄÎªĞ´ËÀ2A£¬³äµçµçÁ÷´óÓÚ2AÔòÍË³öÔ¤³ä»úÖÆ£¬Á¢¿Ì´ò¿ª·Åµç¹Ü
+	// ä¸ºäº†å¤„ç†ç®¡å­æ‰“å¼€ï¼Œæœ‰å¯èƒ½è™šç”µæµå¯¼è‡´ç”µæ± æ”¾ç©ºçš„ç°è±¡(ä¸»æ¥è§¦å™¨ç±»å‹å°¤ä¸ºæ˜æ˜¾
+	// MOSå¸¦é¢„çš„é©±åŠ¨(æ¥è§¦å™¨ç±»å‹æ²¡æœ‰è¿™ä¸ªæœºåˆ¶)ï¼Œæ”¹ä¸ºå†™æ­»2Aï¼Œå……ç”µç”µæµå¤§äº2Aåˆ™é€€å‡ºé¢„å……æœºåˆ¶ï¼Œç«‹åˆ»æ‰“å¼€æ”¾ç”µç®¡
 	Driver_Element.u16_VirCur_Chg = 0;
 	Driver_Element.u16_VirCur_Dsg = 0;
 
-	// Driver_Element.u16_10msForceOpenT_Ovp = 3000; // Ä¬ÈÏ30s
-	// Driver_Element.u16_10msForceOpenT_Uvp = 3000; // Ä¬ÈÏ30s
+	// Driver_Element.u16_10msForceOpenT_Ovp = 3000; // é»˜è®¤30s
+	// Driver_Element.u16_10msForceOpenT_Uvp = 3000; // é»˜è®¤30s
 
-	Driver_Element.u8_DriverCtrl_Right = 1; // AFE¿ØÖÆ
+	Driver_Element.u8_DriverCtrl_Right = 1; // AFEæ§åˆ¶
 
 	g_charge_ctrl_diag.state = CHARGE_CTRL_WAIT_CHARGER;
 	g_charge_ctrl_diag.presence = CHARGER_PRESENCE_UNKNOWN;
@@ -488,7 +489,7 @@ static UINT8 ChargeCtrl_Step(UINT8 protection_allow)
 			break;
 		}
 #endif
-		// ×îºÃµÄÂß¼­ÊÇ£º1¡¢³äµçµçÁ÷Ã»ÓĞ£¬¶Ï¿ªchgmos£¬¼ì²â³äµçÆ÷ÊÇ·ñÔÚÏß£¬ÔÚÏß¼´Îª³äÂú£¬²»ÔÚÏß´ú±í³äµçÆ÷¶Ï¿ª
+		// æœ€å¥½çš„é€»è¾‘æ˜¯ï¼š1ã€å……ç”µç”µæµæ²¡æœ‰ï¼Œæ–­å¼€chgmosï¼Œæ£€æµ‹å……ç”µå™¨æ˜¯å¦åœ¨çº¿ï¼Œåœ¨çº¿å³ä¸ºå……æ»¡ï¼Œä¸åœ¨çº¿ä»£è¡¨å……ç”µå™¨æ–­å¼€
 
 		// if (g_stCellInfoReport.u16VCellTotle >= CHARGE_CTRL_PROBE_MAX_PACK_CV)
 		// {
@@ -534,8 +535,8 @@ static UINT8 ChargeCtrl_Step(UINT8 protection_allow)
 	case CHARGE_CTRL_PROBE_SAMPLE:
 		g_charge_ctrl_diag.close_reason = CHARGE_CLOSE_PROBE;
 		ChargeCtrl_UpdatePresence();
-		//ÎŞµçÁ÷µÄÈıÖÖÇé¿ö
-		//!!!Âß¼­ÉÏÌìÉú½â¾ö³äµçµçÁ÷Ğ¡ÓÚ¸ºÔØµçÁ÷ÎÊÌâ£¬Ä¿Ç°Ö±½ÓËøËÀ£¬³äµçÆ÷ÔÚÏß£¬¶Ï¿ª³äµç£¬Ö»ÓĞ³äµçÆ÷ÖØĞÂ¶Ï¿ª²ÅÔÊĞíÖØĞÂ³äµç
+		//æ— ç”µæµçš„ä¸‰ç§æƒ…å†µ
+		//!!!é€»è¾‘ä¸Šå¤©ç”Ÿè§£å†³å……ç”µç”µæµå°äºè´Ÿè½½ç”µæµé—®é¢˜ï¼Œç›®å‰ç›´æ¥é”æ­»ï¼Œå……ç”µå™¨åœ¨çº¿ï¼Œæ–­å¼€å……ç”µï¼Œåªæœ‰å……ç”µå™¨é‡æ–°æ–­å¼€æ‰å…è®¸é‡æ–°å……ç”µ
 		if (ChargeCtrl_InFullVoltageZone())
 		{
 			g_charge_ctrl_diag.state = CHARGE_CTRL_FULL_HOLD;
@@ -546,7 +547,7 @@ static UINT8 ChargeCtrl_Step(UINT8 protection_allow)
 			g_charge_ctrl_diag.recharge_cnt = 0;
 			// charge_request = 0;
 		}
-		//ĞèÒª³äµçµçÁ÷Ğ¡ÓÚ¸ºÔØµçÁ÷Ê±£¬ÔÊĞí³äµçµÄÇé¿ö£¬»¹Òª°´ĞèÇóĞŞ¸ÄCHARGE_CTRL_PROBE_IDLE_CNT¼ì²âÆµÂÊ
+		//éœ€è¦å……ç”µç”µæµå°äºè´Ÿè½½ç”µæµæ—¶ï¼Œå…è®¸å……ç”µçš„æƒ…å†µï¼Œè¿˜è¦æŒ‰éœ€æ±‚ä¿®æ”¹CHARGE_CTRL_PROBE_IDLE_CNTæ£€æµ‹é¢‘ç‡
 	#if 0
 		else if (g_charge_ctrl_diag.presence == CHARGER_PRESENCE_PRESENT)
 		{
@@ -562,7 +563,7 @@ static UINT8 ChargeCtrl_Step(UINT8 protection_allow)
 		}
 		break;
 
-	// ĞİÃßÖØÆôÁË£¿
+	// ä¼‘çœ é‡å¯äº†ï¼Ÿ
 	case CHARGE_CTRL_FULL_HOLD:
 		g_charge_ctrl_diag.close_reason = CHARGE_CLOSE_FULL;
 		ChargeCtrl_UpdatePresence();
@@ -610,11 +611,7 @@ void ChargeCtrl_ForceOff(ChargeCloseReason reason)
 	ChargeCtrl_ResetCounter();
 
 	Driver_Element.MosRelay_Status.bits.b1Status_MOS_CHG = CLOSE_MODE;
-	if (GPIO_ReadOutputDataBit(GPIO_M_CCC, PIN_M_CCC) != Bit_RESET)
-	{
-		sys_time.cnt_enter_chg_open++;
-		SH367309_DriverMos_Ctrl(GPIO_CHG, CLOSE);
-	}
+	SH367309_DriverMos_Ctrl(GPIO_CHG, CLOSE);
 }
 
 enum system_status bms_status = S_STARTUP;
@@ -706,23 +703,24 @@ void Drivers_External_Ctrl(void)
 		bms_status = is_load_online() ? S_DSG : S_IDLE;
 	}
 
-	// todo ²âÊÔctlc¡¢Ğ¾Æ¬Òì³£µÈÇé¿ö¶Ôafe¼Ä´æÆ÷×´Ì¬µÄÓ°Ïì
-	// todo ×´Ì¬±ä»¯Ê± »áÓĞÎÊÌâ£¿£¿£¿Ê±ĞòÓĞÓ°Ïì£¬»¹»áÓĞÆäËûÎÊÌâÂğ
+	// todo æµ‹è¯•ctlcã€èŠ¯ç‰‡å¼‚å¸¸ç­‰æƒ…å†µå¯¹afeå¯„å­˜å™¨çŠ¶æ€çš„å½±å“
+	// todo çŠ¶æ€å˜åŒ–æ—¶ ä¼šæœ‰é—®é¢˜ï¼Ÿï¼Ÿï¼Ÿæ—¶åºæœ‰å½±å“ï¼Œè¿˜ä¼šæœ‰å…¶ä»–é—®é¢˜å—
 	if (Driver_Element.u8_DriverCtrl_Right)
-	{
-		if (SystemStatus.bits.b1Status_MOS_CHG != Driver_Element.MosRelay_Status.bits.b1Status_MOS_CHG)
-		{
-			// log_w();
-			sys_time.cnt_enter_chg_open++;
-			SH367309_DriverMos_Ctrl(GPIO_CHG, Driver_Element.MosRelay_Status.bits.b1Status_MOS_CHG);
-		}
-		if (SystemStatus.bits.b1Status_MOS_DSG != Driver_Element.MosRelay_Status.bits.b1Status_MOS_DSG)
-		{
-			// log_w();
-			sys_time.cnt_enter_dsg_open++;
-			SH367309_DriverMos_Ctrl(GPIO_DSG, Driver_Element.MosRelay_Status.bits.b1Status_MOS_DSG);
-		}
-	}
+    {
+        bool chg = Driver_Element.MosRelay_Status.bits.b1Status_MOS_CHG != 0u;
+        bool dsg = Driver_Element.MosRelay_Status.bits.b1Status_MOS_DSG != 0u;
+        if (SystemStatus.bits.b1Status_MOS_CHG != chg ||
+            SystemStatus.bits.b1Status_MOS_DSG != dsg ||
+            Registers_AFE1.sonf2.bits.CHGMOS != chg ||
+            Registers_AFE1.sonf2.bits.DSGMOS != dsg)
+        {
+            if (SystemStatus.bits.b1Status_MOS_CHG != chg)
+                ++sys_time.cnt_enter_chg_open;
+            if (SystemStatus.bits.b1Status_MOS_DSG != dsg)
+                ++sys_time.cnt_enter_dsg_open;
+            (void)afe_set_mos(chg, dsg);
+        }
+    }
 }
 // void Drivers_External_Ctrl(void)
 // {
@@ -822,21 +820,7 @@ void App_MOS_Relay_Ctrl(void)
 	RefreshData_Drivers();
 	GetData_Drivers();
 
-#if (defined _RELAY_SAME_DOOR_NO_PRECHG)
-	Drivers_Ctrl(g_st_SysTimeFlag.bits.b1Sys10msFlag1, System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_RELAY_SAME_DOOR_NO_PRECHG);
-#elif (defined _RELAY_SAME_DOOR_HAVE_PRECHG)
-	Drivers_Ctrl(g_st_SysTimeFlag.bits.b1Sys10msFlag1, System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_RELAY_SAME_DOOR_HAVE_PRECHG);
-#elif (defined _RELAY_DIFF_DOOR_NO_PRECHG)
-	Drivers_Ctrl(g_st_SysTimeFlag.bits.b1Sys10msFlag1, System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_RELAY_DIFF_DOOR_NO_PRECHG);
-#elif (defined _RELAY_DIFF_DOOR_HAVE_PRECHG)
-	Drivers_Ctrl(g_st_SysTimeFlag.bits.b1Sys10msFlag1, System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_RELAY_DIFF_DOOR_HAVE_PRECHG);
-#elif (defined _MOS_SAME_DOOR_NO_PRECHG)
-	Drivers_Ctrl(System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_MOS_SAME_DOOR_NO_PRECHG);
-#elif (defined _MOS_SAME_DOOR_HAVE_PRECHG)
-	Drivers_Ctrl(g_st_SysTimeFlag.bits.b1Sys10msFlag1, System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_MOS_SAME_DOOR_HAVE_PRECHG);
-#elif (defined _MOS_BOOTSTRAP_CIR)
-	Drivers_Ctrl(g_st_SysTimeFlag.bits.b1Sys10msFlag1, System_OnOFF_Func.bits.b1OnOFF_MOS_Relay, DRIVER_MOS_BOOTSTRAP_CIR);
-#endif
+	Drivers_Ctrl(System_OnOFF_Func.bits.b1OnOFF_MOS_Relay);
 
 	Drivers_External_Ctrl();
 }

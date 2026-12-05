@@ -685,39 +685,70 @@ bool SH_AFE_ClearProtectFlag(AFE_ProtectType AFE_Protect)
 #endif
 }
 
-void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
+static bool afe_set_mos_mask(uint8_t mask, uint8_t requested)
 {
-    uint8_t value;
-    uint8_t readback;
-    uint8_t mask;
+    uint8_t value, readback;
+    requested &= mask;
+    if (requested && !afe_is_configured())
+        return false;
 
-    if (Type != GPIO_CHG && Type != GPIO_DSG)
-        return;
-
-    if (OnOFF && !afe_is_configured())
-        return;
-
-    if (Type == GPIO_CHG && !OnOFF)
+    if ((mask & 0x01u) && !(requested & 0x01u))
         GPIO_ResetBits(GPIO_M_CCC, PIN_M_CCC);
 
-    mask = (Type == GPIO_CHG) ? 0x01u : 0x02u;
     if (!sh36735_read_regs(AFE_SCONF2, &value, 1))
         goto fail;
-
-    value = OnOFF ? (uint8_t)(value | mask) : (uint8_t)(value & ~mask);
-    value |= 0x80u;
+    value = (uint8_t)((value & ~mask) | requested | 0x80u);
     if (!sh36735_write_reg_u8(AFE_SCONF2, value) ||
         !sh36735_read_regs(AFE_SCONF2, &readback, 1) ||
         ((readback ^ value) & 0x7Fu) != 0u)
         goto fail;
 
     Registers_AFE1.sonf2.all = readback;
-    if (Type == GPIO_CHG && OnOFF)
+    if ((mask & 0x01u) && (requested & 0x01u))
         GPIO_SetBits(GPIO_M_CCC, PIN_M_CCC);
-    return;
-
+    return true;
 fail:
     System_ERROR_UserCallback(ERROR_SPI);
+    return false;
+}
+
+bool afe_set_mos(bool chg, bool dsg)
+{
+    return afe_set_mos_mask(0x03u, (uint8_t)((chg ? 0x01u : 0u) | (dsg ? 0x02u : 0u)));
+}
+
+void SH367309_DriverMos_Ctrl(GPIO_Type type, UINT8 on)
+{
+    uint8_t mask;
+    if (type != GPIO_CHG && type != GPIO_DSG)
+        return;
+    mask = (type == GPIO_CHG) ? 0x01u : 0x02u;
+    (void)afe_set_mos_mask(mask, on ? mask : 0u);
+}
+
+bool afe_set_series(uint8_t series)
+{
+    uint8_t value, readback;
+    if (series < AFE3520_CELL_SERIES_MIN || series > AFE3520_CELL_SERIES_MAX ||
+        !afe_is_configured())
+        return false;
+    if (series == SeriesNum)
+        return true;
+
+    if (!afe_set_mos(false, false) || !afe_set_balance(0u) ||
+        !sh36735_read_regs(AFE_SCONF4, &value, 1))
+        return false;
+    value = (uint8_t)((value & 0xE0u) | series);
+    if (!sh36735_write_reg_u8(AFE_SCONF4, value) ||
+        !sh36735_read_regs(AFE_SCONF4, &readback, 1) || value != readback)
+    {
+        s_afe_configured = false;
+        System_ERROR_UserCallback(ERROR_SPI);
+        return false;
+    }
+    Registers_AFE1.sonf4 = readback;
+    AFE3520_SyncSeriesNum(series);
+    return true;
 }
 bool afe_set_balance(uint32_t mask)
 {

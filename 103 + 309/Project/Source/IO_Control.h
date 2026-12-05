@@ -195,7 +195,7 @@ union Switch_OnOFF_Function {
 /*
 ��������ѡһ��
 */
-#define _MOS_SAME_DOOR_NO_PRECHG
+#define _MOS_DIFF_DOOR_NO_PRECHG
 // #define _MOS_SAME_DOOR_HAVE_PRECHG
 //#define _MOS_BOOTSTRAP_CIR
 
@@ -205,7 +205,7 @@ union Switch_OnOFF_Function {
 //#define _RELAY_DIFF_DOOR_HAVE_PRECHG
 
 
-#if (defined _MOS_SAME_DOOR_NO_PRECHG)||(defined _MOS_SAME_DOOR_HAVE_PRECHG)||(defined _MOS_OTHER)||(defined _MOS_BOOTSTRAP_CIR)
+#if (defined _MOS_DIFF_DOOR_NO_PRECHG)||(defined _MOS_SAME_DOOR_HAVE_PRECHG)||(defined _MOS_OTHER)||(defined _MOS_BOOTSTRAP_CIR)
 #define _MOS
 #else
 #define _RELAY

@@ -1,4 +1,5 @@
 #include "main.h"
+#include "afe.h"
 
 #define COMMON_UPPER_RX_TIMEOUT_MS 20U
 
@@ -1650,30 +1651,32 @@ void Sci_WrRegs_0x10_SocElement(struct RS485MSG *s)
 
 void Sci_WrRegs_0x10_SystemElement(struct RS485MSG *s)
 {
-	UINT8 i;
-	UINT16 u16WrRegNum;
-	u16WrRegNum = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	if (u16WrRegNum == 4)
-	{
-		for (i = 0; i < 4; ++i)
-		{
-			*(&OtherElement.u16Sys_SeriesNum + i) = (UINT16)(s->u16Buffer[2 * i + 8] + (s->u16Buffer[2 * i + 7] << 8));
-		}
-		u32E2P_OtherElement1_WriteFlag |= EE_FLAG_OTHER1_SYS_SERIES_NUM;
-		u32E2P_OtherElement1_WriteFlag |= EE_FLAG_OTHER1_SYS_CS_RESIS;
-		u32E2P_OtherElement1_WriteFlag |= EE_FLAG_OTHER1_SYS_CS_NUM;
-		u32E2P_OtherElement1_WriteFlag |= EE_FLAG_OTHER1_SYS_PRECHG_TIME;
-		AFE3520_SyncSeriesNum(OtherElement.u16Sys_SeriesNum);
-		// CS£¬Ö±½ÓÊ¹ÓÃ²»ÐèÒªÔÙ¸³Öµ£¬TODO
-		// »¹ÊÇ¸³Öµ°É£¬Ìá¸ßÐ§ÂÊ
-		AFE3520_UpdateSenseResScaleSafe();
-		AFE_PARAM_WRITE_Flag = 1; // CS¼ìÁ÷µç×èÐÞ¸Ä£¬Ôò¹ýÁ÷±£»¤µÈÒª¸ú×ÅÐÞ¸Ä¡£
-	}
-	else
-	{
-		s->AckType = RS485_ACK_NEG;
-		s->ErrorType = RS485_ERROR_CMD_INVALID;
-	}
+    uint16_t v[4];
+    uint8_t i;
+    uint16_t count = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
+    if (count != 4u)
+        goto invalid;
+    for (i = 0; i < 4u; ++i)
+        v[i] = (uint16_t)(s->u16Buffer[8 + 2u*i] + (s->u16Buffer[7 + 2u*i] << 8));
+
+    if (v[0] < AFE3520_CELL_SERIES_MIN || v[0] > AFE3520_CELL_SERIES_MAX ||
+        v[1] == 0u || v[2] == 0u || v[2] > 10000u || v[3] > 50000u ||
+        ((uint32_t)v[2] * 1000u / v[1]) == 0u)
+        goto invalid;
+    if (!afe_set_series((uint8_t)v[0]))
+        goto invalid;
+
+    OtherElement.u16Sys_CS_Res = v[1];
+    OtherElement.u16Sys_CS_Res_Num = v[2];
+    OtherElement.u16Sys_PreChg_Time = v[3];
+    AFE3520_UpdateSenseResScaleSafe();
+    u32E2P_OtherElement1_WriteFlag |= EE_FLAG_OTHER1_SYS_SERIES_NUM |
+        EE_FLAG_OTHER1_SYS_CS_RESIS | EE_FLAG_OTHER1_SYS_CS_NUM |
+        EE_FLAG_OTHER1_SYS_PRECHG_TIME;
+    return;
+invalid:
+    s->AckType = RS485_ACK_NEG;
+    s->ErrorType = RS485_ERROR_DATA_INVALID;
 }
 
 void Sci_WrRegs_0x10_HeatCoolElement(struct RS485MSG *s)
@@ -2004,7 +2007,7 @@ void Sci_WrReg_0x06_BMS_FunctionON(struct RS485MSG *s)
 				System_Func_StartUp.bits.b1StartUpFlag_MOS = 1;
 				System_Func_StartUp.bits.b1StartUpFlag_Relay = 1;
 			}
-			sh36735_write_reg_u8(0x41, 0x03);
+			/* Normal protection and charger policy own the open request. */
 			break;
 
 		case 6: // ¼ÓÈÈ¹¦ÄÜ
@@ -2072,7 +2075,7 @@ void Sci_WrReg_0x06_BMS_FunctionOFF(struct RS485MSG *s)
 		System_OnOFF_Func.all &= ~((UINT32)1 << (u16SciRegData - 1)); // ¹¦ÄÜÍ¾ÖÐ¹Ø±Õ²»ÐèÒª³õÊ¼»¯ÑéÖ¤
 		if (System_OnOFF_Func.bits.b1OnOFF_MOS_Relay == 0)
 		{
-			sh36735_write_reg_u8(0x41, 0);
+			(void)afe_set_mos(false, false);
 		}
 		if (u16SciRegData == 0x0B)
 		{
