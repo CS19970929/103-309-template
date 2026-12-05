@@ -1,4 +1,5 @@
 #include "main.h"
+#include "afe.h"
 
 UINT8 u8IICFaultcnt1 = 0;
 UINT8 u8WakeCnt1 = 0;
@@ -19,8 +20,7 @@ UINT32 u32_ChgCur_mA = 0;
 UINT32 u32_DsgCur_mA = 0;
 
 #define AFE_UPDATE_PERIOD_MS ((UINT16)200u)
-#define AFE_UPDATE_STALE_FAIL_CNT ((UINT16)(5u * 1000u / AFE_UPDATE_PERIOD_MS))
-#define AFE_UPDATE_FORCE_SLEEP_FAIL_CNT ((UINT16)(60u * 1000u / AFE_UPDATE_PERIOD_MS))
+#define AFE_UPDATE_SAFE_STOP_CNT ((UINT16)(5000u / AFE_UPDATE_PERIOD_MS))
 #define AFE_LOAD_REMOVE_CRLD_DISABLE ((UINT8)0u)
 #define AFE_LOAD_REMOVE_CRLD_ENABLE ((UINT8)2u)
 #define AFE_LOAD_REMOVE_PROTECT_MASK ((UINT16)(AFE_FLAG_OCD1 | AFE_FLAG_OCD2 | AFE_FLAG_SC))
@@ -318,46 +318,35 @@ void DataLoad_TemperatureMaxMinFind(void)
 static UINT16 s_u16AfeUpdateFailCnt = 0;
 static UINT8 s_u8AfeLastUpdateErr = AFE_UPDATE_OK;
 
-static void AFE_ClearStaleRuntimeData(void)
+static bool s_measure_valid;
+
+bool bms_sample_valid(void)
 {
-	g_stCellInfoReport.u16Ichg = 0;
-	g_stCellInfoReport.u16IDischg = 0;
-	u32_ChgCur_mA = 0;
-	u32_DsgCur_mA = 0;
-	g_stCellInfoReport.balance_status = 0;
-	g_stCellInfoReport.u16BalanceFlag1 = 0;
-	g_stCellInfoReport.u16BalanceFlag2 = 0;
+    return s_measure_valid && afe_is_configured();
 }
 
 static void AFE_UpdateFailDeal(UINT8 result)
 {
-	if (s_u16AfeUpdateFailCnt < AFE_UPDATE_FORCE_SLEEP_FAIL_CNT)
-	{
-		s_u16AfeUpdateFailCnt++;
-	}
+    s_measure_valid = false;
+    s_u8AfeLastUpdateErr = result;
+    sys_time.crc_err = true;
+    if (s_u16AfeUpdateFailCnt < AFE_UPDATE_SAFE_STOP_CNT)
+        ++s_u16AfeUpdateFailCnt;
 
-	if (s_u8AfeLastUpdateErr != result)
-	{
-		s_u8AfeLastUpdateErr = result;
-	}
-
-	sys_time.crc_err = true;
-	if (s_u16AfeUpdateFailCnt >= AFE_UPDATE_STALE_FAIL_CNT)
-	{
-		AFE_ClearStaleRuntimeData();
-	}
-
-	if (s_u16AfeUpdateFailCnt >= AFE_UPDATE_FORCE_SLEEP_FAIL_CNT)
-	{
-		s_u16AfeUpdateFailCnt = AFE_UPDATE_FORCE_SLEEP_FAIL_CNT;
-		entersleep(DEEP_MODE);
-	}
+    /* A transient SPI failure is not a battery protection. Persistent loss
+       of monitoring requires a best-effort safe output request, not sleep. */
+    if (s_u16AfeUpdateFailCnt >= AFE_UPDATE_SAFE_STOP_CNT)
+    {
+        ChargeCtrl_ForceOff(CHARGE_CLOSE_AFE_COMM);
+        SH367309_DriverMos_Ctrl(GPIO_DSG, 0);
+    }
 }
 
 static void AFE_UpdateOkDeal(void)
 {
 	s_u16AfeUpdateFailCnt = 0;
 	s_u8AfeLastUpdateErr = AFE_UPDATE_OK;
+	s_measure_valid = true;
 }
 
 void DataLoad_Current(void)
@@ -369,9 +358,6 @@ void DataLoad_Current(void)
 		u32_ChgCur_mA = AFE3520_CadcRawToCurrentMa(SH367309_Read_AFE1.u16Current);
 		// t_i32temp = (UINT32)(0xFFFF - SH367309_Read_AFE1.u16Current + 1) * g_u32CS_Res_AFE / (21470) * 200; // mA
 
-		log_i("******************************************\n");
-		log_i("AFE value->%d\n", u32_ChgCur_mA);
-
 		u32_DsgCur_mA = 0;
 	}
 	else
@@ -380,47 +366,29 @@ void DataLoad_Current(void)
 		// u32_DsgCur_mA = (UINT32)(0xFFFF - SH367309_Read_AFE1.u16Current + 1) * 200 * g_u32CS_Res_AFE / (21470); // mA
 		u32_DsgCur_mA = AFE3520_CadcRawToCurrentMa((UINT16)(0xFFFF - SH367309_Read_AFE1.u16Current + 1)); // mA
 
-		log_i("******************************************\n");
-		log_i("AFE value->%d\n", u32_DsgCur_mA);
-
 		u32_ChgCur_mA = 0;
 	}
 
-	// DataLoad_CurrentCali();
-
-	if (u32_DsgCur_mA > 2000)
-	{
-		u32_DsgCur_mA = ((u32_DsgCur_mA * g_u16CalibCoefK[MDL_IDSG])) + (INT32)g_i16CalibCoefB[MDL_IDSG] * 1000; // B值是基于A为单位计算出来的
-	}
-	else
-	{
-		u32_DsgCur_mA = ((u32_DsgCur_mA * 1024));
-	}
-
-	if (u32_ChgCur_mA > 2000)
-	{
-		u32_ChgCur_mA = ((u32_ChgCur_mA * g_u16CalibCoefK[MDL_ICHG])) + (INT32)g_i16CalibCoefB[MDL_ICHG] * 1000;
-	}
-	else
-	{
-		u32_ChgCur_mA = ((u32_ChgCur_mA * 1024));
-	}
-
-	// 改为INT32
-	u32_ChgCur_mA = u32_ChgCur_mA > 0 ? u32_ChgCur_mA : 0;
-	u32_DsgCur_mA = u32_DsgCur_mA > 0 ? u32_DsgCur_mA : 0;
-
-	g_stCellInfoReport.u16Ichg = (UINT16)((u32_ChgCur_mA >> 10) / 100);
-	g_stCellInfoReport.u16IDischg = (UINT16)((u32_DsgCur_mA >> 10) / 100);
-
-	if (g_stCellInfoReport.u16Ichg <= 2)
-	{
-		g_stCellInfoReport.u16Ichg = 0;
-	}
-	if (g_stCellInfoReport.u16IDischg <= 2)
-	{
-		g_stCellInfoReport.u16IDischg = 0;
-	}
+    /* Preserve the existing gain/offset scaling; use signed 64-bit
+       intermediates before clamping to prevent unsigned wrap. */
+    {
+        int64_t chg = (int64_t)u32_ChgCur_mA *
+            (u32_ChgCur_mA > 2000u ? g_u16CalibCoefK[MDL_ICHG] : 1024u);
+        int64_t dsg = (int64_t)u32_DsgCur_mA *
+            (u32_DsgCur_mA > 2000u ? g_u16CalibCoefK[MDL_IDSG] : 1024u);
+        if (u32_ChgCur_mA > 2000u)
+            chg += (int64_t)g_i16CalibCoefB[MDL_ICHG] * 1000;
+        if (u32_DsgCur_mA > 2000u)
+            dsg += (int64_t)g_i16CalibCoefB[MDL_IDSG] * 1000;
+        if (chg < (int64_t)200 * 1024) chg = 0;
+        if (dsg < (int64_t)200 * 1024) dsg = 0;
+        if (chg > 0xFFFFFFFFLL) chg = 0xFFFFFFFFLL;
+        if (dsg > 0xFFFFFFFFLL) dsg = 0xFFFFFFFFLL;
+        u32_ChgCur_mA = (UINT32)chg;
+        u32_DsgCur_mA = (UINT32)dsg;
+    }
+    g_stCellInfoReport.u16Ichg = (UINT16)((u32_ChgCur_mA >> 10) / 100);
+    g_stCellInfoReport.u16IDischg = (UINT16)((u32_DsgCur_mA >> 10) / 100);
 
 #ifdef __VIRTURE_CURRENT__
 	if (sys_time.isdebugenable == 1)
@@ -728,13 +696,12 @@ void App_AFEGet(void)
 	UINT8 afe_result;
 	AFE_ProtectType load_remove_flags;
 
-	if (0 == g_st_SysTimeFlag.bits.b1Sys200msFlag3 || 1 == gu8_TxEnable_SCI1 || 1 == gu8_TxEnable_SCI2 || 1 == gu8_TxEnable_SCI3)
-	{
+	if (!g_st_SysTimeFlag.bits.b1Sys200msFlag3)
 		return;
-	}
 
-	if (u32E2P_Pro_VolCur_WriteFlag != 0 || u32E2P_Pro_Temp_WriteFlag != 0 || u32E2P_Pro_Other_WriteFlag != 0 || u32E2P_OtherElement1_WriteFlag != 0 || u32E2P_RTC_Element_WriteFlag != 0 || u8E2P_SocTable_WriteFlag != 0 || u8E2P_CopperLoss_WriteFlag != 0 || u8E2P_KB_WriteFlag != 0)
+	if (!afe_is_configured())
 	{
+		AFE_UpdateFailDeal(AFE_UPDATE_ERR_SCONF);
 		return;
 	}
 
@@ -742,7 +709,6 @@ void App_AFEGet(void)
 	afe_result = UpdateVoltageFromBqMaximo();
 	if (afe_result != AFE_UPDATE_OK)
 	{
-		ChargeCtrl_ForceOff(CHARGE_CLOSE_AFE_COMM);
 		AFE_UpdateFailDeal(afe_result);
 		return;
 	}
@@ -828,8 +794,6 @@ void App_AFEGet(void)
 	else if (is_AFE_UTD && g_stCellInfoReport.u16TempMin > PRT_E2ROMParas.u16TdischgUTp_Rcv)
 		SH_AFE_ClearProtectFlag(AFE_FLAG_UTD);
 
-	if (is_AFE_COV || is_AFE_CUV || is_AFE_OCC || is_AFE_ODC || is_AFE_OTC || is_AFE_UTC || is_AFE_OTD || is_AFE_UTD || IS_AFE_SC)
-	{
 		fault_report(&cov1_flag, is_AFE_COV, CellOvp_Third);
 		fault_report(&cuv1_flag, is_AFE_CUV, CellUvp_Third);
 		fault_report(&otc1_flag, is_AFE_OTC, CellChgOTp_Third);
@@ -838,10 +802,7 @@ void App_AFEGet(void)
 		fault_report(&utd1_flag, is_AFE_UTD, CellDsgUTp_Third);
 		fault_report(&occ1_flag, is_AFE_OCC, IchgOcp_Third);
 		fault_report(&ocd1_flag, is_AFE_ODC, IdischgOcp_Third);
-	}
 
-	SH_AFE_GetProtectStatus();
 
-	App_MOS_Relay_Ctrl();
 	// test_read_afe_param();
 }

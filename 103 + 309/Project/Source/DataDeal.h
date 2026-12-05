@@ -201,6 +201,7 @@ extern UINT32 g_u32CS_Res_AFE;
 UINT8 AFE3520_NormalizeSeriesNum(UINT16 series);
 void AFE3520_SyncSeriesNum(UINT16 series);
 UINT32 AFE3520_UpdateSenseResScaleSafe(void);
+bool bms_sample_valid(void);
 void App_AFEGet(  void);
 
 #endif	/* DATADEAL_SYS_H */

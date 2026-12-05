@@ -39,22 +39,27 @@ int main(void)
 			(void)afe_init();
 		}
 		App_AFEGet();
-		App_WarnCtrl();
+		if (bms_sample_valid())
+		{
+			App_WarnCtrl();
+			SH_AFE_GetProtectStatus();
+			if (g_st_SysTimeFlag.bits.b1Sys200msFlag3)
+				App_MOS_Relay_Ctrl();
+		}
 
+		App_SOC();
 		App_Sci();
+		App_FlashUpdate();
 		App_E2promDeal();
 		App_CellBalance();
 #ifdef __FUNC__CAN__
 		App_Can();
 #endif					 // __FUNC__CAN__
-		App_SleepDeal(); // 关闭这个功能的话，在InitVar()中System_OnOFF_Func相关�?零，或者直接屏�?
-		// sleep();
-		App_SOC();
+		App_SleepDeal();
 
 #ifdef __FUNC__HEAT__
 		App_Heat_Cool_Ctrl();
 #endif
-		App_FlashUpdate();
 		App_LogRecord();
 		App_ProID_Deal();
 

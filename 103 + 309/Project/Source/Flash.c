@@ -47,7 +47,7 @@ FLASH_Status FlashWriteOneHalfWord(uint32_t StartAddr, uint16_t Buffer)
     FLASH_Unlock();
     FLASH_ClearFlag(FLASH_FLAG_EOP | FLASH_FLAG_PGERR | FLASH_FLAG_WRPRTERR);
 
-    if ((previous & Buffer) != Buffer)
+    if (previous != 0xFFFFu)
     {
         /* Do not erase a page containing firmware or unrelated data. */
         for (p = page; p < page + page_size; p += 2u)
