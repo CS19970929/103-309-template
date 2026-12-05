@@ -1,6 +1,8 @@
 #ifndef DATADEAL_SYS_H
 #define DATADEAL_SYS_H
 
+#include <stdbool.h>
+
 #define CompensateNUM 			16
 
 #define CopperLoss_Min 			(UINT16)0

@@ -29,23 +29,20 @@ UINT8 LogTime_Map(UINT32 *Time_S_Cnt)
 	return result;
 }
 
-void LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
+static bool LogEvent_EEPROM(LogEventArray event, UINT32 *Time_S_Cnt)
 {
-	UINT16 temp = 0;
-
-	if (BMS_LOG_POINT >= EVENT_RECORD_LENGTH)
-		BMS_LOG_POINT = 0;
-	BMS_LOG_RECORD[BMS_LOG_POINT][0] = event;
-	BMS_LOG_RECORD[BMS_LOG_POINT][1] = LogTime_Map(Time_S_Cnt);
-	if (event == BMS_START_UP)
-		BMS_LOG_RECORD[BMS_LOG_POINT][1] = 0;
-	++BMS_LOG_POINT;
-	// if(++BMS_LOG_POINT >= 100)BMS_LOG_POINT = 0;		//这样写完蛋了，下面需要减1
-
-	temp = BMS_LOG_RECORD[BMS_LOG_POINT - 1][0] + (BMS_LOG_RECORD[BMS_LOG_POINT - 1][1] << 8);
-
-	WriteEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + ((BMS_LOG_POINT - 1) << 1), temp);
-	WriteEEPROM_Word_NoZone(E2P_ADDR_E2POS_EVENT_POINT, BMS_LOG_POINT);
+	UINT8 pos = BMS_LOG_POINT < EVENT_RECORD_LENGTH ? BMS_LOG_POINT : 0;
+	UINT32 elapsed = *Time_S_Cnt;
+	UINT8 interval = event == BMS_START_UP ? 0 : LogTime_Map(&elapsed);
+	UINT16 value = (UINT16)event | ((UINT16)interval << 8);
+	if (WriteEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + 2u * pos, value) ||
+	    WriteEEPROM_Word_NoZone(E2P_ADDR_E2POS_EVENT_POINT, pos + 1u))
+		return false;
+	BMS_LOG_RECORD[pos][0] = event;
+	BMS_LOG_RECORD[pos][1] = interval;
+	BMS_LOG_POINT = pos + 1u;
+	*Time_S_Cnt = 0;
+	return true;
 }
 
 void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
@@ -57,16 +54,16 @@ void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
 	{
 		if (LogRecord_Flag.bits.Log_StartUp)
 		{ // 直接使用，直接修改，别的不能自己修改
-			LogEvent_EEPROM(event, Time_S_Cnt);
-			LogRecord_Flag.bits.Log_StartUp = 0;
+			if (LogEvent_EEPROM(event, Time_S_Cnt))
+				LogRecord_Flag.bits.Log_StartUp = 0;
 		}
 	}
 	else if (BMS_SLEEP == event)
 	{
 		if (LogRecord_Flag.bits.Log_Sleep)
 		{
-			LogEvent_EEPROM(event, Time_S_Cnt);
-			LogRecord_Flag.bits.Log_Sleep = 0;
+			if (LogEvent_EEPROM(event, Time_S_Cnt))
+				LogRecord_Flag.bits.Log_Sleep = 0;
 			Sleep_Mode.bits.b1_ToSleepFlag = 0; // 释放，进入休眠
 		}
 	}
@@ -74,8 +71,8 @@ void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
 	{ // 因为CBC不会被清除，只会一直叠加上去，所以用这个记录
 		if (su8_CBC_Temp != temp)
 		{ // 有一些会瞬间触发好几次中断，导致CBC加几次，问题不大，因为这个是S级别响应。
-			su8_CBC_Temp = temp;
-			LogEvent_EEPROM(event, Time_S_Cnt);
+			if (LogEvent_EEPROM(event, Time_S_Cnt))
+				su8_CBC_Temp = temp;
 		}
 	}
 	else
@@ -85,8 +82,8 @@ void LogEvent_Record(UINT8 temp, LogEventArray event, UINT32 *Time_S_Cnt)
 		case 0:
 			if (temp)
 			{
-				LogEvent_EEPROM(event, Time_S_Cnt);
-				su8_Event[event] = 1;
+				if (LogEvent_EEPROM(event, Time_S_Cnt))
+					su8_Event[event] = 1;
 				// 这里后续会有EEPROM操作
 			}
 			break;
@@ -254,32 +251,22 @@ E，实际上BMS调教之后出去，不会出现这种状况，就算出现了�
 void ReadEEPROM_EventRecord_Parameters(void)
 {
 	UINT8 i;
-	UINT16 t_u16RdTemp;
-
-	BMS_LOG_POINT = ReadEEPROM_Word_NoZone(E2P_ADDR_E2POS_EVENT_POINT);
-	if (BMS_LOG_POINT >= 101)
-	{ // 如果指针出问题，全部Reset
+	UINT16 value = ReadEEPROM_Word_NoZone(E2P_ADDR_E2POS_EVENT_POINT);
+	BMS_LOG_POINT = value <= EVENT_RECORD_LENGTH ? (UINT8)value : 0;
+	if (value > EVENT_RECORD_LENGTH)
 		System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-		EEPROM_ResetData_EventRecord_ToDefault();
-	}
-
 	for (i = 0; i < EVENT_RECORD_LENGTH; ++i)
 	{
-		t_u16RdTemp = ReadEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + (i << 1));
-		if (((t_u16RdTemp & 0x00FF) <= EVENT_NUM) && (t_u16RdTemp >> 8) <= 171)
-		{														  // NULL的值有两个，0和255，255是为了别的板子不需要再刷一次EEPROM
-			BMS_LOG_RECORD[i][0] = (UINT8)(t_u16RdTemp & 0x00FF); // 基于上面那个全部reset，255位NULL值取消
-			BMS_LOG_RECORD[i][1] = (UINT8)(t_u16RdTemp >> 8);	  // 就算旧板子也没问题。
+		value = ReadEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + 2u * i);
+		if ((value & 0xFFu) <= EVENT_NUM && (value >> 8) <= 171u)
+		{
+			BMS_LOG_RECORD[i][0] = (UINT8)value;
+			BMS_LOG_RECORD[i][1] = (UINT8)(value >> 8);
 		}
 		else
 		{
-			if (0 == System_ErrFlag.u8ErrFlag_Com_EEPROM)
-			{
-				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-			}
 			BMS_LOG_RECORD[i][0] = 0;
 			BMS_LOG_RECORD[i][1] = 0;
-			WriteEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + (i << 1), 0); // 出现错误，日志可以偷偷尝试修改为默认值。别的绝对不可以。
 		}
 	}
 }

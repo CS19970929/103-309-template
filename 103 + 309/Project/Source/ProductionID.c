@@ -11,14 +11,20 @@ void InitProID(void)
 	ProductionInfor.BMS_SoftWareVersionHeadAdress = E2P_ADDR_E2POS_SOFTWARE_VER;
 
 	ProductionInfor.BMS_SerialNumberLength = ReadEEPROM_Word_NoZone(ProductionInfor.BMS_SerialNumberHeadAdress);
+	if (ProductionInfor.BMS_SerialNumberLength > PRODUCT_ID_LENGTH_MAX)
+		ProductionInfor.BMS_SerialNumberLength = 0;
 	ProductionInfor.BMS_HardWareVersionLength = ReadEEPROM_Word_NoZone(ProductionInfor.BMS_HardWareVersionHeadAdress);
+	if (ProductionInfor.BMS_HardWareVersionLength > PRODUCT_ID_LENGTH_MAX)
+		ProductionInfor.BMS_HardWareVersionLength = 0;
 	ProductionInfor.BMS_SoftWareVersionLength = ReadEEPROM_Word_NoZone(ProductionInfor.BMS_SoftWareVersionHeadAdress);
+	if (ProductionInfor.BMS_SoftWareVersionLength > PRODUCT_ID_LENGTH_MAX)
+		ProductionInfor.BMS_SoftWareVersionLength = 0;
 
-	// ’‚—˘–¥ø…“‘¬£ø
+	// ËøôÊ†∑ÂÜôÂèØ‰ª•ÂêóÔºü
 	for (i = 0; i < (PRODUCT_ID_LENGTH_MAX >> 1); i++)
 	{
 		*((UINT16 *)(&ProductionInfor.BMS_SerialNumber[i * 2])) =
-			ReadEEPROM_Word_NoZone(ProductionInfor.BMS_SerialNumberHeadAdress + 2 + i * 2); // Õ˘∫Û≈≤“ªŒª
+			ReadEEPROM_Word_NoZone(ProductionInfor.BMS_SerialNumberHeadAdress + 2 + i * 2); // ÂæÄÂêéÊå™‰∏Ä‰Ωç
 
 		*((UINT16 *)(&ProductionInfor.BMS_HardWareVersion[i * 2])) =
 			ReadEEPROM_Word_NoZone(ProductionInfor.BMS_HardWareVersionHeadAdress + 2 + i * 2);
@@ -28,42 +34,27 @@ void InitProID(void)
 	}
 }
 
-void WriteProID(void)
+static bool save_id(UINT16 addr, UINT16 len, const UINT8 *data)
 {
 	UINT8 i;
+	for (i = 0; i < PRODUCT_ID_LENGTH_MAX; i += 2)
+		if (WriteEEPROM_Word_NoZone(addr + 2u + i,
+		    (UINT16)data[i] | ((UINT16)data[i + 1] << 8)))
+			return false;
+	return !WriteEEPROM_Word_NoZone(addr, len);
+}
 
-	if (ProductionInfor.BMS_SerialNumber_WriteFlag)
-	{
-		WriteEEPROM_Word_NoZone(ProductionInfor.BMS_SerialNumberHeadAdress, ProductionInfor.BMS_SerialNumberLength);
-		for (i = 0; i < (PRODUCT_ID_LENGTH_MAX >> 1); i++)
-		{
-			WriteEEPROM_Word_NoZone(ProductionInfor.BMS_SerialNumberHeadAdress + 2 + i * 2,
-									  *((UINT16 *)(&ProductionInfor.BMS_SerialNumber[i * 2])));
-		}
+void WriteProID(void)
+{
+	if (ProductionInfor.BMS_SerialNumber_WriteFlag &&
+	    save_id(ProductionInfor.BMS_SerialNumberHeadAdress, ProductionInfor.BMS_SerialNumberLength, ProductionInfor.BMS_SerialNumber))
 		ProductionInfor.BMS_SerialNumber_WriteFlag = 0;
-	}
-
-	if (ProductionInfor.BMS_HardWareVersion_WriteFlag)
-	{
-		WriteEEPROM_Word_NoZone(ProductionInfor.BMS_HardWareVersionHeadAdress, ProductionInfor.BMS_HardWareVersionLength);
-		for (i = 0; i < (PRODUCT_ID_LENGTH_MAX >> 1); i++)
-		{
-			WriteEEPROM_Word_NoZone(ProductionInfor.BMS_HardWareVersionHeadAdress + 2 + i * 2,
-									  *((UINT16 *)(&ProductionInfor.BMS_HardWareVersion[i * 2])));
-		}
+	if (ProductionInfor.BMS_HardWareVersion_WriteFlag &&
+	    save_id(ProductionInfor.BMS_HardWareVersionHeadAdress, ProductionInfor.BMS_HardWareVersionLength, ProductionInfor.BMS_HardWareVersion))
 		ProductionInfor.BMS_HardWareVersion_WriteFlag = 0;
-	}
-
-	if (ProductionInfor.BMS_SoftWareVersion_WriteFlag)
-	{
-		WriteEEPROM_Word_NoZone(ProductionInfor.BMS_SoftWareVersionHeadAdress, ProductionInfor.BMS_SoftWareVersionLength);
-		for (i = 0; i < (PRODUCT_ID_LENGTH_MAX >> 1); i++)
-		{
-			WriteEEPROM_Word_NoZone(ProductionInfor.BMS_SoftWareVersionHeadAdress + 2 + i * 2,
-									  *((UINT16 *)(&ProductionInfor.BMS_SoftWareVersion[i * 2])));
-		}
+	if (ProductionInfor.BMS_SoftWareVersion_WriteFlag &&
+	    save_id(ProductionInfor.BMS_SoftWareVersionHeadAdress, ProductionInfor.BMS_SoftWareVersionLength, ProductionInfor.BMS_SoftWareVersion))
 		ProductionInfor.BMS_SoftWareVersion_WriteFlag = 0;
-	}
 }
 
 void WriteProID_Default(void)
@@ -82,6 +73,9 @@ void WriteProID_Default(void)
 	memcpy(&ProductionInfor.BMS_SoftWareVersion[0], BMS_SOFTWARE_VERDION_DEFAULT, softwareCount);
 	memcpy(&ProductionInfor.BMS_SerialNumber[0], BMS_SERIAL_NUMBER_DEFAULT, serialNumberCount);
 
+	ProductionInfor.BMS_SerialNumberLength = serialNumberCount;
+	ProductionInfor.BMS_HardWareVersionLength = harewareCount;
+	ProductionInfor.BMS_SoftWareVersionLength = softwareCount;
 	ProductionInfor.BMS_SerialNumber_WriteFlag = 1;
 	ProductionInfor.BMS_HardWareVersion_WriteFlag = 1;
 	ProductionInfor.BMS_SoftWareVersion_WriteFlag = 1;
@@ -100,7 +94,8 @@ void App_ProID_Deal(void)
 		break;
 
 	case 1:
-		WriteProID();
+		if (g_st_SysTimeFlag.bits.b1Sys100msFlag)
+			WriteProID();
 		break;
 
 	default:

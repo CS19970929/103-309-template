@@ -2,6 +2,8 @@
 
 SYSINFO_T sysinfo;
 
+static bool store_failed;
+
 UINT32 u32E2P_Pro_VolCur_WriteFlag = 0;
 UINT32 u32E2P_Pro_Temp_WriteFlag = 0;
 UINT32 u32E2P_Pro_Other_WriteFlag = 0;
@@ -17,38 +19,38 @@ UINT8 u8E2P_KB_WritePos = 0;
 
 void InitData_E2prom(void);
 
-// ²úÉúIICÆğÊ¼ĞÅºÅ
+// äº§ç”ŸIICèµ·å§‹ä¿¡å·
 void IIC_Start_SEE(void)
 {
-	SDA_OUT_SEE(); // sdaÏßÊä³ö
+	SDA_OUT_SEE(); // sdaçº¿è¾“å‡º
 	IIC_SDA_SEE = 1;
 	IIC_SCL_SEE = 1;
 	__delay_us(DELAY_US_IIC_EEPROM);
 	IIC_SDA_SEE = 0; // START:when CLK is high,DATA change form high to low
 	__delay_us(DELAY_US_IIC_EEPROM);
-	IIC_SCL_SEE = 0; // Ç¯×¡I2C×ÜÏß£¬×¼±¸·¢ËÍ»ò½ÓÊÕÊı¾İ
+	IIC_SCL_SEE = 0; // é’³ä½I2Cæ€»çº¿ï¼Œå‡†å¤‡å‘é€æˆ–æ¥æ”¶æ•°æ®
 }
 
-// ²úÉúIICÍ£Ö¹ĞÅºÅ
+// äº§ç”ŸIICåœæ­¢ä¿¡å·
 void IIC_Stop_SEE(void)
 {
-	SDA_OUT_SEE(); // sdaÏßÊä³ö
+	SDA_OUT_SEE(); // sdaçº¿è¾“å‡º
 	IIC_SCL_SEE = 0;
 	IIC_SDA_SEE = 0; // STOP:when CLK is high DATA change form low to high
 	__delay_us(DELAY_US_IIC_EEPROM);
 	IIC_SCL_SEE = 1;
 	__delay_us(DELAY_US_IIC_EEPROM);
-	IIC_SDA_SEE = 1; // ·¢ËÍI2C×ÜÏß½áÊøĞÅºÅ
+	IIC_SDA_SEE = 1; // å‘é€I2Cæ€»çº¿ç»“æŸä¿¡å·
 	__delay_us(DELAY_US_IIC_EEPROM);
 }
 
-// µÈ´ıÓ¦´ğĞÅºÅµ½À´
-// ·µ»ØÖµ£º1£¬½ÓÊÕÓ¦´ğÊ§°Ü
-//         0£¬½ÓÊÕÓ¦´ğ³É¹¦
+// ç­‰å¾…åº”ç­”ä¿¡å·åˆ°æ¥
+// è¿”å›å€¼ï¼š1ï¼Œæ¥æ”¶åº”ç­”å¤±è´¥
+//         0ï¼Œæ¥æ”¶åº”ç­”æˆåŠŸ
 UINT8 IIC_Wait_Ack_SEE(void)
 {
 	UINT8 ucErrTime = 0;
-	SDA_IN_SEE(); // SDAÉèÖÃÎªÊäÈë
+	SDA_IN_SEE(); // SDAè®¾ç½®ä¸ºè¾“å…¥
 	// IIC_SDA_SEE=1;__delay_us(4);
 	IIC_SCL_SEE = 1;
 	__delay_us(DELAY_US_IIC_EEPROM);
@@ -61,12 +63,12 @@ UINT8 IIC_Wait_Ack_SEE(void)
 			return 1;
 		}
 	}
-	IIC_SCL_SEE = 0; // Ê±ÖÓÊä³ö0
+	IIC_SCL_SEE = 0; // æ—¶é’Ÿè¾“å‡º0
 	__delay_us(DELAY_US_IIC_EEPROM);
 	return 0;
 }
 
-// ²úÉúACKÓ¦´ğ
+// äº§ç”ŸACKåº”ç­”
 void IIC_Ack_SEE(void)
 {
 	IIC_SCL_SEE = 0;
@@ -78,7 +80,7 @@ void IIC_Ack_SEE(void)
 	IIC_SCL_SEE = 0;
 }
 
-// ²»²úÉúACKÓ¦´ğ
+// ä¸äº§ç”ŸACKåº”ç­”
 void IIC_NAck_SEE(void)
 {
 	IIC_SCL_SEE = 0;
@@ -90,15 +92,15 @@ void IIC_NAck_SEE(void)
 	IIC_SCL_SEE = 0;
 }
 
-// IIC·¢ËÍÒ»¸ö×Ö½Ú
-// ·µ»Ø´Ó»úÓĞÎŞÓ¦´ğ
-// 1£¬ÓĞÓ¦´ğ
-// 0£¬ÎŞÓ¦´ğ
+// IICå‘é€ä¸€ä¸ªå­—èŠ‚
+// è¿”å›ä»æœºæœ‰æ— åº”ç­”
+// 1ï¼Œæœ‰åº”ç­”
+// 0ï¼Œæ— åº”ç­”
 void IIC_Send_Byte_SEE(UINT8 txd)
 {
 	UINT8 t;
 	SDA_OUT_SEE();
-	IIC_SCL_SEE = 0; // À­µÍÊ±ÖÓ¿ªÊ¼Êı¾İ´«Êä
+	IIC_SCL_SEE = 0; // æ‹‰ä½æ—¶é’Ÿå¼€å§‹æ•°æ®ä¼ è¾“
 	for (t = 0; t < 8; t++)
 	{
 		// IIC_SDA=(txd&0x80)>>7;
@@ -107,7 +109,7 @@ void IIC_Send_Byte_SEE(UINT8 txd)
 		else
 			IIC_SDA_SEE = 0;
 		txd <<= 1;
-		__delay_us(DELAY_US_IIC_EEPROM); // ¶ÔTEA5767ÕâÈı¸öÑÓÊ±¶¼ÊÇ±ØĞëµÄ
+		__delay_us(DELAY_US_IIC_EEPROM); // å¯¹TEA5767è¿™ä¸‰ä¸ªå»¶æ—¶éƒ½æ˜¯å¿…é¡»çš„
 		IIC_SCL_SEE = 1;
 		__delay_us(DELAY_US_IIC_EEPROM);
 		IIC_SCL_SEE = 0;
@@ -115,11 +117,11 @@ void IIC_Send_Byte_SEE(UINT8 txd)
 	}
 }
 
-// ¶Á1¸ö×Ö½Ú£¬ack=1Ê±£¬·¢ËÍACK£¬ack=0£¬·¢ËÍnACK
+// è¯»1ä¸ªå­—èŠ‚ï¼Œack=1æ—¶ï¼Œå‘é€ACKï¼Œack=0ï¼Œå‘é€nACK
 UINT8 IIC_Read_Byte_SEE(unsigned char ack)
 {
 	unsigned char i, receive = 0;
-	SDA_IN_SEE(); // SDAÉèÖÃÎªÊäÈë
+	SDA_IN_SEE(); // SDAè®¾ç½®ä¸ºè¾“å…¥
 	for (i = 0; i < 8; i++)
 	{
 		IIC_SCL_SEE = 0;
@@ -131,283 +133,209 @@ UINT8 IIC_Read_Byte_SEE(unsigned char ack)
 		__delay_us(DELAY_US_IIC_EEPROM);
 	}
 	if (!ack)
-		IIC_NAck_SEE(); // ·¢ËÍnACK
+		IIC_NAck_SEE(); // å‘é€nACK
 	else
-		IIC_Ack_SEE(); // ·¢ËÍACK
+		IIC_Ack_SEE(); // å‘é€ACK
 	return receive;
 }
 
-// ÒÔÏÂÏë·¨Ê§°Ü
+// ä»¥ä¸‹æƒ³æ³•å¤±è´¥
 UINT8 ReadEEPROM_Byte2(UINT16 addr, UINT8 *data)
 {
 	IIC_Start_SEE();
-	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_W); // ·¢ËÍĞ´ÃüÁî
+	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_W); // å‘é€å†™å‘½ä»¤
 	if (1 == IIC_Wait_Ack_SEE())
 	{
-		return 1; // µ«ÊÇ·µ»ØÖµµÄÎÊÌâ£¬Ö»ÄÜÔÚÕâÀï¼ÓÁË
+		return 1; // ä½†æ˜¯è¿”å›å€¼çš„é—®é¢˜ï¼Œåªèƒ½åœ¨è¿™é‡ŒåŠ äº†
 	}
 
 #ifndef AT24C02
-	IIC_Send_Byte_SEE(addr >> 8); // ·¢ËÍ¸ßµØÖ·
+	IIC_Send_Byte_SEE(addr >> 8); // å‘é€é«˜åœ°å€
 	if (1 == IIC_Wait_Ack_SEE())
 	{
 		return 1;
 	}
 #endif
 
-	IIC_Send_Byte_SEE(addr % 256); // ·¢ËÍµÍµØÖ·
+	IIC_Send_Byte_SEE(addr % 256); // å‘é€ä½åœ°å€
 	if (1 == IIC_Wait_Ack_SEE())
 	{
 		return 1;
 	}
 
 	IIC_Start_SEE();
-	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_R); // ½øÈë½ÓÊÕÄ£Ê½
+	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_R); // è¿›å…¥æ¥æ”¶æ¨¡å¼
 	if (1 == IIC_Wait_Ack_SEE())
 	{
 		return 1;
 	}
 
 	*data = IIC_Read_Byte_SEE(0);
-	IIC_Stop_SEE(); // ²úÉúÒ»¸öÍ£Ö¹Ìõ¼ş
+	IIC_Stop_SEE(); // äº§ç”Ÿä¸€ä¸ªåœæ­¢æ¡ä»¶
 	return 0;
 }
 
-// ºóĞøÎ¬»¤ÈËÔ±½ûÖ¹Ê¹ÓÃÕâ¸öº¯Êı
+// åç»­ç»´æŠ¤äººå‘˜ç¦æ­¢ä½¿ç”¨è¿™ä¸ªå‡½æ•°
 UINT8 WriteEEPROM_Byte(UINT16 addr, UINT8 val)
 {
 	Feed_IWatchDog;
 	MCUO_E2PR_WP = 0;
 
 	IIC_Start_SEE();
-	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_W); // ·¢ËÍĞ´ÃüÁî
+	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_W); // å‘é€å†™å‘½ä»¤
 	if (1 == IIC_Wait_Ack_SEE())
 	{
-		return 1;
+		goto fail;
 	}
 
 #ifndef AT24C02
-	IIC_Send_Byte_SEE(addr >> 8); // ·¢ËÍ¸ßµØÖ·
+	IIC_Send_Byte_SEE(addr >> 8); // å‘é€é«˜åœ°å€
 	if (1 == IIC_Wait_Ack_SEE())
 	{
-		return 1;
+		goto fail;
 	}
 
 #endif
 
-	IIC_Send_Byte_SEE(addr % 256); // ·¢ËÍµÍµØÖ·
+	IIC_Send_Byte_SEE(addr % 256); // å‘é€ä½åœ°å€
 	if (1 == IIC_Wait_Ack_SEE())
 	{
-		return 1;
+		goto fail;
 	}
-	IIC_Send_Byte_SEE(val); // ·¢ËÍ×Ö½Ú
+	IIC_Send_Byte_SEE(val); // å‘é€å­—èŠ‚
 	if (1 == IIC_Wait_Ack_SEE())
 	{
-		return 1;
+		goto fail;
 	}
-	IIC_Stop_SEE(); // ²úÉúÒ»¸öÍ£Ö¹Ìõ¼ş
-	__delay_ms(5);	// EEPROMÌØĞÔ£¬ĞèÒª5ms±£Ö¤Ğ´Íê
+	IIC_Stop_SEE(); // äº§ç”Ÿä¸€ä¸ªåœæ­¢æ¡ä»¶
+	__delay_ms(5);	// EEPROMç‰¹æ€§ï¼Œéœ€è¦5msä¿è¯å†™å®Œ
 
 	MCUO_E2PR_WP = 1;
 	Feed_IWatchDog;
 	return 0;
+fail:
+	IIC_Stop_SEE();
+	MCUO_E2PR_WP = 1;
+	Feed_IWatchDog;
+	return 1;
 }
 
 UINT8 ReadEEPROM_Byte(UINT16 addr)
 {
-	UINT8 temp = 0;
+	UINT8 data = 0xFF;
 	Feed_IWatchDog;
-	IIC_Start_SEE();
-	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_W); // ·¢ËÍĞ´ÃüÁî
-	if (1 == IIC_Wait_Ack_SEE())
+	if (ReadEEPROM_Byte2(addr, &data))
 	{
-		System_ERROR_UserCallback(ERROR_EEPROM_COM); // ±¾À´´òËãÔÚ×îºóÒ»²ã²Åµ÷ÓÃÕâ¸öº¯Êı£¬Õâ¸ö±à³Ì·ç¸ñ
-		return 0;									 // µ«ÊÇ·µ»ØÖµµÄÎÊÌâ£¬Ö»ÄÜÔÚÕâÀï¼ÓÁË
-	}
-
-#ifndef AT24C02
-	IIC_Send_Byte_SEE(addr >> 8); // ·¢ËÍ¸ßµØÖ·
-	if (1 == IIC_Wait_Ack_SEE())
-	{
+		store_failed = true;
 		System_ERROR_UserCallback(ERROR_EEPROM_COM);
-		return 0;
 	}
+	return data;
+}
 
-#endif
-
-	IIC_Send_Byte_SEE(addr % 256); // ·¢ËÍµÍµØÖ·
-	if (1 == IIC_Wait_Ack_SEE())
-	{
-		System_ERROR_UserCallback(ERROR_EEPROM_COM);
-		return 0;
-	}
-
-	IIC_Start_SEE();
-	IIC_Send_Byte_SEE(sEEAddress | I2C_RW_R); // ½øÈë½ÓÊÕÄ£Ê½
-	if (1 == IIC_Wait_Ack_SEE())
-	{
-		System_ERROR_UserCallback(ERROR_EEPROM_COM);
-		return 0;
-	}
-
-	temp = IIC_Read_Byte_SEE(0);
-	IIC_Stop_SEE(); // ²úÉúÒ»¸öÍ£Ö¹Ìõ¼ş
+static bool read_word_checked(UINT16 addr, UINT16 *value)
+{
+	UINT8 lo, hi;
 	Feed_IWatchDog;
-	return temp;
+	if (ReadEEPROM_Byte2(addr, &lo) || ReadEEPROM_Byte2(addr + 1, &hi))
+	{
+		store_failed = true;
+		System_ERROR_UserCallback(ERROR_EEPROM_COM);
+		return false;
+	}
+	*value = (UINT16)lo | ((UINT16)hi << 8);
+	return true;
 }
 
 UINT16 ReadEEPROM_Word_NoZone(UINT16 addr)
 {
-	UINT16 tmp16a;
-	UINT8 tmp8a, tmp8b;
-	tmp8a = ReadEEPROM_Byte(addr);	   // ¶ÁÈ¡µÍÎ»µØÖ·A¶ÔÓ¦µÄÊı¾İ
-	tmp8b = ReadEEPROM_Byte(addr + 1); // ¶ÁÈ¡¸ßÎ»µØÖ·A+1¶ÔÓ¦µÄÊı¾İ
-	tmp16a = tmp8b;
-	tmp16a = (tmp16a << 8) | tmp8a; // Êı¾İ´æ´¢
-
-	return tmp16a;
+	UINT16 value = 0xFFFF;
+	(void)read_word_checked(addr, &value);
+	return value;
 }
 
-// Ö÷Òªµ÷Õâ¸ö£¬¼ÓÁË¼¸¾ä»°
+// ä¸»è¦è°ƒè¿™ä¸ªï¼ŒåŠ äº†å‡ å¥è¯
 UINT8 WriteEEPROM_Word_NoZone(UINT16 addr, UINT16 data)
 {
-	UINT8 tmp8a, tmp8b, WriteCounter = 0, result = 0;
-	UINT16 tmp_addr, tmp16;
-	;
-
-	tmp_addr = addr; // ÒÆÖ²ÍüÁËÕâ¾ä»°
-	WriteCounter = 0;
-	do
+	UINT16 value;
+	UINT8 attempt;
+	for (attempt = 0; attempt < 2; ++attempt)
 	{
-		result += WriteEEPROM_Byte(tmp_addr, data & 0xff);	 // Êı¾İµÄµÍ8Î»Ğ´ÈëEEPROM
-		result += WriteEEPROM_Byte(tmp_addr + 1, data >> 8); // Êı¾İµÄ¸ß8Î»Ğ´ÈëEEPROM
-		tmp8a = ReadEEPROM_Byte(tmp_addr);					 // »ñÈ¡¸Õ´æÈëEEPROMµÄµÍ8Î»Êı¾İ
-		tmp8b = ReadEEPROM_Byte(tmp_addr + 1);				 // »ñÈ¡¸Õ´æÈëEEPROMµÄ¸ß8Î»Êı¾İ
-		tmp16 = (tmp8b << 8) | tmp8a;						 // ´æ´¢¶Áµ½µÄÊı¾İÓÚ±äÁ¿tmp16
-
-		WriteCounter++;
-		if (WriteCounter > 2 || result != 0)
-		{			  /*ÅĞ¶Ïtmp16 != dataµÄ¼ÆÊı*/
-			++result; // ÒªÌø³öÀ´Ö´ĞĞĞ´±£»¤ÖÃÎ»
-			break;
-		}
-	} while (tmp16 != data);
-	return result;
+		if (!read_word_checked(addr, &value))
+			continue;
+		if (value == data)
+			return 0;
+		if (WriteEEPROM_Byte(addr, (UINT8)data) ||
+		    WriteEEPROM_Byte(addr + 1, (UINT8)(data >> 8)))
+			continue;
+		if (read_word_checked(addr, &value) && value == data)
+			return 0;
+	}
+	store_failed = true;
+	System_ERROR_UserCallback(ERROR_EEPROM_COM);
+	return 1;
 }
 
 /*
-=================ÒÔÏÂ½øÈëµÚ¶ş²ãÓ¦ÓÃ½×¶Î=================
+=================ä»¥ä¸‹è¿›å…¥ç¬¬äºŒå±‚åº”ç”¨é˜¶æ®µ=================
 */
+static void load_words(UINT16 count, const UINT16 *addr, UINT16 *dst,
+                       const UINT16 *min, const UINT16 *max)
+{
+	UINT16 i, value;
+	for (i = 0; i < count; ++i)
+	{
+		if (!read_word_checked(addr[i], &value))
+			continue;
+		if (value >= min[i] && value <= max[i])
+			dst[i] = value;
+		else
+			System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+	}
+}
+
 void ReadEEPROM_ByteData_StartUp(void)
 {
-	UINT16 i;
-	UINT16 t_u16RdTemp;
-	INT16 t_i16RdTemp;
-	UINT16 t_u16TempMax, t_u16TempMin;
+	UINT16 i, value;
+	INT16 offset;
+	const struct PRT_E2ROM_PARAS pmin = E2P_PROTECT_MIN_PRT;
+	const struct PRT_E2ROM_PARAS pmax = E2P_PROTECT_MAX_PRT;
+	const struct PRT_E2ROM_PARAS paddr = E2P_ADDR_E2POS_PROTECT;
+	const struct OTHER_ELEMENT omin = OtherElement_min;
+	const struct OTHER_ELEMENT omax = OtherElement_max;
+	const struct OTHER_ELEMENT oaddr = E2P_ADDR_E2POS_OTHER_ELEMENT1;
+	const struct HEAT_COOL_ELEMENT hmin = HeatCoolElement_Min;
+	const struct HEAT_COOL_ELEMENT hmax = HeatCoolElement_Max;
+	const struct HEAT_COOL_ELEMENT haddr = E2P_ADDR_E2POS_HEAT_COOL;
 
-	const struct PRT_E2ROM_PARAS PrtE2paras_Min = E2P_PROTECT_MIN_PRT;
-	const struct PRT_E2ROM_PARAS PrtE2paras_Max = E2P_PROTECT_MAX_PRT;
-	const struct PRT_E2ROM_PARAS PrtE2paras_Pos = E2P_ADDR_E2POS_PROTECT;
-
-	const struct OTHER_ELEMENT OtherElement_to_Max = OtherElement_max;
-	const struct OTHER_ELEMENT OtherElement_to_Min = OtherElement_min;
-	const struct OTHER_ELEMENT OtherElement_to_Pos = E2P_ADDR_E2POS_OTHER_ELEMENT1;
-
-	const struct HEAT_COOL_ELEMENT HeatCoolEle_Max = HeatCoolElement_Max;
-	const struct HEAT_COOL_ELEMENT HeatCoolEle_Min = HeatCoolElement_Min;
-	const struct HEAT_COOL_ELEMENT HeatCoolEle_Pos = E2P_ADDR_E2POS_HEAT_COOL;
-
-	for (i = 0; i < E2P_PARA_NUM_PROTECT; ++i)
-	{ // ±£»¤µã
-		t_u16RdTemp = ReadEEPROM_Word_NoZone((UINT16) * (&PrtE2paras_Pos.u16VcellOvp_First + i));
-		t_u16TempMax = (*(&PrtE2paras_Max.u16VcellOvp_First + i));
-		t_u16TempMin = (*(&PrtE2paras_Min.u16VcellOvp_First + i));
-		*(&PRT_E2ROMParas.u16VcellOvp_First + i) = t_u16RdTemp;
-		if ((t_u16RdTemp >= t_u16TempMin) && (t_u16RdTemp <= t_u16TempMax))
-		{
-		}
-		else
-		{
-			if (0 == System_ErrFlag.u8ErrFlag_Com_EEPROM)
-			{ // ÕâÑùÆäÊµ²»Ì«ºÃ£¬×îºÃµÄ°ì·¨ÊÇ°ÑReadEEPROM_Word_NoZone()Õâ¸öº¯Êı¸ÄÔìÒÔÏÂ
-				// g_st_SysStatusFlag.bits.b1EepromErr = 1;		//ÖØĞÂ¸ÄÔìÁËÒ»ÏÂÕâ¸öº¯Êı£¬×îºóÊ§°Ü¸æÖÕ£¬²»¸ÄºÃ¹ı¸Ä
-				System_ERROR_UserCallback(ERROR_EEPROM_STORE); // Ö»ÒªÈ·±£Í¨Ñ¶Ã»ÎÊÌâ£¬¾ÍÊÇÕâ¸ö´íÎó¡£
-			}
-		}
-	}
+	load_words(E2P_PARA_NUM_PROTECT, &paddr.u16VcellOvp_First,
+	           &PRT_E2ROMParas.u16VcellOvp_First, &pmin.u16VcellOvp_First, &pmax.u16VcellOvp_First);
+	load_words(E2P_PARA_NUM_OTHER_ELEMENT1, &oaddr.u16Balance_OpenVoltage,
+	           &OtherElement.u16Balance_OpenVoltage, &omin.u16Balance_OpenVoltage, &omax.u16Balance_OpenVoltage);
+	load_words(E2P_PARA_NUM_HEAT_COOL, &haddr.u16Heat_OpenTemp,
+	           &Heat_Cool_Element.u16Heat_OpenTemp, &hmin.u16Heat_OpenTemp, &hmax.u16Heat_OpenTemp);
 
 	for (i = 0; i < E2P_PARA_NUM_CALIB_K; ++i)
-	{ // KÖµ
-		t_u16RdTemp = ReadEEPROM_Word_NoZone(E2P_ADDR_START_CALIB_K + (i << 1));
-		g_u16CalibCoefK[i] = t_u16RdTemp;
-		if ((t_u16RdTemp >= SYSKMIN) && (t_u16RdTemp <= SYSKMAX))
+	{
+		if (read_word_checked(E2P_ADDR_START_CALIB_K + 2u * i, &value))
 		{
-		}
-		else
-		{
-			if (0 == System_ErrFlag.u8ErrFlag_Com_EEPROM)
-			{
+			if (value >= SYSKMIN && value <= SYSKMAX)
+				g_u16CalibCoefK[i] = value;
+			else
 				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-			}
 		}
-
-		t_i16RdTemp = ReadEEPROM_Word_NoZone(E2P_ADDR_START_CALIB_B + (i << 1));
-		g_i16CalibCoefB[i] = t_i16RdTemp; // BÖµ
-		if ((t_i16RdTemp >= SYSBMIN) && (t_i16RdTemp <= SYSBMAX))
+		if (read_word_checked(E2P_ADDR_START_CALIB_B + 2u * i, &value))
 		{
-		}
-		else
-		{
-			if (0 == System_ErrFlag.u8ErrFlag_Com_EEPROM)
-			{
+			offset = (INT16)value;
+			if (offset >= SYSBMIN && offset <= SYSBMAX)
+				g_i16CalibCoefB[i] = offset;
+			else
 				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-			}
 		}
 	}
-
-	for (i = 0; i < E2P_PARA_NUM_OTHER_ELEMENT1; ++i)
-	{ // Other_CanAdd
-		t_u16RdTemp = ReadEEPROM_Word_NoZone((UINT16) * (&OtherElement_to_Pos.u16Balance_OpenVoltage + i));
-		t_u16TempMax = (*(&OtherElement_to_Max.u16Balance_OpenVoltage + i));
-		t_u16TempMin = (*(&OtherElement_to_Min.u16Balance_OpenVoltage + i));
-		*(&OtherElement.u16Balance_OpenVoltage + i) = t_u16RdTemp;
-		if ((t_u16RdTemp >= t_u16TempMin) && (t_u16RdTemp <= t_u16TempMax))
-		{
-		}
-		else
-		{
-			if (0 == System_ErrFlag.u8ErrFlag_Com_EEPROM)
-			{
-				// g_st_SysStatusFlag.bits.b1EepromErr = 1;
-				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-			}
-		}
-	}
-
-	for (i = 0; i < E2P_PARA_NUM_HEAT_COOL; ++i)
-	{ // HeatCool_element
-		t_u16RdTemp = ReadEEPROM_Word_NoZone((UINT16) * (&HeatCoolEle_Pos.u16Heat_OpenTemp + i));
-		t_u16TempMax = (*(&HeatCoolEle_Max.u16Heat_OpenTemp + i));
-		t_u16TempMin = (*(&HeatCoolEle_Min.u16Heat_OpenTemp + i));
-		*(&Heat_Cool_Element.u16Heat_OpenTemp + i) = t_u16RdTemp;
-		if ((t_u16RdTemp >= t_u16TempMin) && (t_u16RdTemp <= t_u16TempMax))
-		{
-		}
-		else
-		{
-			if (0 == System_ErrFlag.u8ErrFlag_Com_EEPROM)
-			{
-				// g_st_SysStatusFlag.bits.b1EepromErr = 1;
-				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-			}
-		}
-	}
-
-	// ReadEEPROM_AFE_Parameters();
 	ReadEEPROM_EventRecord_Parameters();
 }
 
-// SciÃüÁîµÄÊı¾İ
+// Sciå‘½ä»¤çš„æ•°æ®
 void EEPROM_ResetData_AllToDefault(void)
 {
 	const struct PRT_E2ROM_PARAS PrtE2PARAS_Default = E2P_PROTECT_DEFAULT_PRT;
@@ -447,176 +375,134 @@ void EEPROM_ResetData_AllToDefault(void)
 	u32E2P_HeatCool_WriteFlag = E2P_PARA_ALL_HEAT_COOL_ELE;
 }
 
-// ÀúÊ·±£»¤¼ÇÂ¼reset
+// å†å²ä¿æŠ¤è®°å½•reset
 void EEPROM_ResetData_OtherToDefault(void)
 {
 	EEPROM_ResetData_AFE_ParametersToDefault();
 	EEPROM_ResetData_EventRecord_ToDefault();
 
-	SystemMonitorResetData_EEPROM(); // ÏµÍ³¹¦ÄÜÑ¡È¡±êÖ¾Î»´æ´¢
+	SystemMonitorResetData_EEPROM(); // ç³»ç»ŸåŠŸèƒ½é€‰å–æ ‡å¿—ä½å­˜å‚¨
 }
 
-// SciÃüÁî±íÖĞ£¬ÒòÎªSTM8µÄÔµ¹Ê£¬¾ö¶¨È«²¿´ÓÍ¨Ñ¶ÖĞÒÆ³öÀ´Ğ´
+// Sciå‘½ä»¤è¡¨ä¸­ï¼Œå› ä¸ºSTM8çš„ç¼˜æ•…ï¼Œå†³å®šå…¨éƒ¨ä»é€šè®¯ä¸­ç§»å‡ºæ¥å†™
+static void write_pending(UINT32 *flags, UINT8 count,
+                          const UINT16 *addr, const UINT16 *data)
+{
+	UINT8 i;
+	for (i = 0; i < count; ++i)
+	{
+		UINT32 mask = (UINT32)1u << i;
+		if (*flags & mask)
+		{
+			if (!WriteEEPROM_Word_NoZone(addr[i], data[i]))
+				*flags &= ~mask;
+			return;
+		}
+	}
+}
+
+static bool params_pending(void)
+{
+	return u8E2P_KB_WriteFlag || u32E2P_Pro_VolCur_WriteFlag ||
+	       u32E2P_Pro_Temp_WriteFlag || u32E2P_Pro_Other_WriteFlag ||
+	       u32E2P_OtherElement1_WriteFlag || u32E2P_HeatCool_WriteFlag;
+}
+
+static void clear_param_pending(void)
+{
+	u8E2P_KB_WriteFlag = 0;
+	u32E2P_Pro_VolCur_WriteFlag = 0;
+	u32E2P_Pro_Temp_WriteFlag = 0;
+	u32E2P_Pro_Other_WriteFlag = 0;
+	u32E2P_OtherElement1_WriteFlag = 0;
+	u32E2P_HeatCool_WriteFlag = 0;
+}
+
 void WriteEEPROM_ByteData_Circle(void)
 {
-	UINT8 i = 0;
-	UINT8 u8temp;
-	const struct PRT_E2ROM_PARAS PrtE2paras_Pos = E2P_ADDR_E2POS_PROTECT;
-	const struct OTHER_ELEMENT OtherCanAdd_Pos = E2P_ADDR_E2POS_OTHER_ELEMENT1;
-	const struct HEAT_COOL_ELEMENT HeatCoolEle_Pos = E2P_ADDR_E2POS_HEAT_COOL;
+	const struct PRT_E2ROM_PARAS pa = E2P_ADDR_E2POS_PROTECT;
+	const struct OTHER_ELEMENT oa = E2P_ADDR_E2POS_OTHER_ELEMENT1;
+	const struct HEAT_COOL_ELEMENT ha = E2P_ADDR_E2POS_HEAT_COOL;
+	UINT8 i;
 
 	if (u8E2P_KB_WriteFlag)
-	{ // ÍêÃÀKBÖµ²Ù×÷£¬¼È¿ÉÈ«²¿Ğ´Ò»±é£¬Ò²¿ÉÒÔµ¥¶ÀĞ´ÆäÖĞÒ»¶ÔKBÖµ
-		WriteEEPROM_Word_NoZone((E2P_ADDR_START_CALIB_K + (u8E2P_KB_WritePos << 1)), g_u16CalibCoefK[u8E2P_KB_WritePos]);
-		WriteEEPROM_Word_NoZone((E2P_ADDR_START_CALIB_B + (u8E2P_KB_WritePos << 1)), g_i16CalibCoefB[u8E2P_KB_WritePos]);
-		++u8E2P_KB_WritePos; // Èç¹ûu8E2P_KB_WriteFlag=0£¬ÔòPos¾ÍËã´íÒ²Ã»ÓÃ£¬±ğµÄµØ·½ÏëĞŞ¸ÄKBÖµµÄ»°£¬ÕâÁ½Õß±ØĞëÍ¬Ê±²Ù×÷¡£
-		--u8E2P_KB_WriteFlag;
-	}
-	else if (u32E2P_Pro_VolCur_WriteFlag & E2P_PARA_ALL_VOLCUR_PROTECT)
 	{
-		while (i < E2P_PARA_ALL_VOLCUR_PROTECT)
+		i = u8E2P_KB_WritePos;
+		if (i >= KB_NUM)
 		{
-			if ((u32E2P_Pro_VolCur_WriteFlag >> i) & 1)
-			{
-				WriteEEPROM_Word_NoZone((UINT16) * (&PrtE2paras_Pos.u16VcellOvp_First + i),
-										*(&PRT_E2ROMParas.u16VcellOvp_First + i));
-				u32E2P_Pro_VolCur_WriteFlag -= ((long)1 << i); // °´Î»²Ù×÷£¬ÓĞÒ»¸ö¼õÒ»¸ö¡£
-				break;
-			}
-			i++;
+			u8E2P_KB_WriteFlag = 0;
+			System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+			return;
+		}
+		if (!WriteEEPROM_Word_NoZone(E2P_ADDR_START_CALIB_K + 2u * i, g_u16CalibCoefK[i]) &&
+		    !WriteEEPROM_Word_NoZone(E2P_ADDR_START_CALIB_B + 2u * i, (UINT16)g_i16CalibCoefB[i]))
+		{
+			++u8E2P_KB_WritePos;
+			--u8E2P_KB_WriteFlag;
 		}
 	}
-	else if (u32E2P_Pro_Temp_WriteFlag & E2P_PARA_ALL_TEM_PROTECT)
-	{
-		while (i < E2P_PARA_ALL_TEM_PROTECT)
-		{
-			if ((u32E2P_Pro_Temp_WriteFlag >> i) & 1)
-			{
-				WriteEEPROM_Word_NoZone((UINT16) * (&PrtE2paras_Pos.u16TChgOTp_First + i),
-										*(&PRT_E2ROMParas.u16TChgOTp_First + i));
-				u32E2P_Pro_Temp_WriteFlag -= ((long)1 << i);
-				break;
-			}
-			i++;
-		}
-	}
-	else if (u32E2P_Pro_Other_WriteFlag & E2P_PARA_ALL_OTHER_PROTECT)
-	{
-		while (i < E2P_PARA_ALL_OTHER_PROTECT)
-		{
-			if ((u32E2P_Pro_Other_WriteFlag >> i) & 1)
-			{
-				WriteEEPROM_Word_NoZone((UINT16) * (&PrtE2paras_Pos.u16VdeltaOvp_First + i),
-										*(&PRT_E2ROMParas.u16VdeltaOvp_First + i));
-				u32E2P_Pro_Other_WriteFlag -= ((long)1 << i);
-				break;
-			}
-			i++;
-		}
-	}
-	else if (u32E2P_OtherElement1_WriteFlag & E2P_PARA_ALL_OTHER_ELEMENT1)
-	{
-		while (i < E2P_PARA_ALL_OTHER_ELEMENT1)
-		{
-			if ((u32E2P_OtherElement1_WriteFlag >> i) & 1)
-			{
-				WriteEEPROM_Word_NoZone((UINT16) * (&OtherCanAdd_Pos.u16Balance_OpenVoltage + i),
-										*(&OtherElement.u16Balance_OpenVoltage + i));
-				u32E2P_OtherElement1_WriteFlag -= ((long)1 << i);
-				break;
-			}
-			i++;
-		}
-	}
-	// else if (u32E2P_RTC_Element_WriteFlag)
-	// {
-	// 	while (i < E2P_PARA_ALL_RTC_ELEMENT)
-	// 	{
-	// 		if ((u32E2P_RTC_Element_WriteFlag >> i) & 1)
-	// 		{
-	// 			WriteEEPROM_Word_NoZone((UINT16) * (&RTC_Element_Pos.RTC_Time_Year + i),
-	// 									  *(&RTC_time.RTC_Time_Year + i));
-	// 			u32E2P_RTC_Element_WriteFlag -= ((long)1 << i);
-	// 			break;
-	// 		}
-	// 		i++;
-	// 	}
-	// }
-	// else if (u8E2P_SocTable_WriteFlag)
-	// {
-	// 	u8temp = E2P_PARA_NUM_SOC_TABLE - u8E2P_SocTable_WriteFlag;
-	// 	WriteEEPROM_Word_NoZone(E2P_ADDR_START_SOC_TABLE + (u8temp << 1), SOC_Table_Set[u8temp]);
-	// 	u8E2P_SocTable_WriteFlag--;
-	// }
-	// else if (u8E2P_CopperLoss_WriteFlag)
-	// {
-	// 	u8temp = E2P_PARA_NUM_COPPERLOSS - u8E2P_CopperLoss_WriteFlag;
-	// 	WriteEEPROM_Word_NoZone(E2P_ADDR_START_COPPERLOSS + (u8temp << 1), CopperLoss[u8temp]);
-	// 	WriteEEPROM_Word_NoZone(E2P_ADDR_START_COPPERLOSS_NUM + (u8temp << 1), CopperLoss_Num[u8temp]);
-	// 	u8E2P_CopperLoss_WriteFlag--;
-	// }
+	else if (u32E2P_Pro_VolCur_WriteFlag)
+		write_pending(&u32E2P_Pro_VolCur_WriteFlag, E2P_PARA_NUM_VOLCUR_PROTECT,
+		              &pa.u16VcellOvp_First, &PRT_E2ROMParas.u16VcellOvp_First);
+	else if (u32E2P_Pro_Temp_WriteFlag)
+		write_pending(&u32E2P_Pro_Temp_WriteFlag, E2P_PARA_NUM_TEMP_PROTECT,
+		              &pa.u16TChgOTp_First, &PRT_E2ROMParas.u16TChgOTp_First);
+	else if (u32E2P_Pro_Other_WriteFlag)
+		write_pending(&u32E2P_Pro_Other_WriteFlag, E2P_PARA_NUM_OTHER_PROTECT,
+		              &pa.u16VdeltaOvp_First, &PRT_E2ROMParas.u16VdeltaOvp_First);
+	else if (u32E2P_OtherElement1_WriteFlag)
+		write_pending(&u32E2P_OtherElement1_WriteFlag, E2P_PARA_NUM_OTHER_ELEMENT1,
+		              &oa.u16Balance_OpenVoltage, &OtherElement.u16Balance_OpenVoltage);
 	else if (u32E2P_HeatCool_WriteFlag)
-	{
-		for (i = 0; i < E2P_PARA_NUM_HEAT_COOL; ++i)
-		{
-			if ((u32E2P_HeatCool_WriteFlag >> i) & 1)
-			{
-				WriteEEPROM_Word_NoZone((UINT16) * (&HeatCoolEle_Pos.u16Heat_OpenTemp + i), *(&Heat_Cool_Element.u16Heat_OpenTemp + i));
-				u32E2P_HeatCool_WriteFlag -= ((long)1 << i);
-				break;
-			}
-		}
-	}
+		write_pending(&u32E2P_HeatCool_WriteFlag, E2P_PARA_NUM_HEAT_COOL,
+		              &ha.u16Heat_OpenTemp, &Heat_Cool_Element.u16Heat_OpenTemp);
 	else if (gu8_Reset_EventRecord)
 	{
-		u8temp = 100 - gu8_Reset_EventRecord;
-		WriteEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + (u8temp << 1), 0);
-		gu8_Reset_EventRecord--;
-		if (gu8_Reset_EventRecord == 1)
-		{
-			WriteEEPROM_Word_NoZone(E2P_ADDR_E2POS_EVENT_POINT, 0);
-		}
+		i = 100u - gu8_Reset_EventRecord;
+		if (!WriteEEPROM_Word_NoZone(E2P_ADDR_START_EVENT_RECORD + 2u * i, 0) &&
+		    (gu8_Reset_EventRecord != 1u || !WriteEEPROM_Word_NoZone(E2P_ADDR_E2POS_EVENT_POINT, 0)))
+			--gu8_Reset_EventRecord;
 	}
 }
 
 void InitE2PROM_i2c(void)
 {
 	GPIO_InitTypeDef GPIO_InitStructure;
-	// PB3_I2C_SCL_eeprom£¬PB5_I2C_SDA_eeprom
+	// PB3_I2C_SCL_eepromï¼ŒPB5_I2C_SDA_eeprom
 	RCC_APB2PeriphClockCmd(RCC_APB2Periph_AFIO, ENABLE);
-	// GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);	//PB3ÎªJTAG¿Ú
+	// GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);	//PB3ä¸ºJTAGå£
 
 	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_10 | GPIO_Pin_11;
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_10 | GPIO_Pin_11); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_10 | GPIO_Pin_11); // è¾“å‡ºé«˜
 
 	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_13;
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_13); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_13); // è¾“å‡ºé«˜
 }
 
 void InitE2PROM(void)
 {
 	GPIO_InitTypeDef GPIO_InitStructure;
-	// PB3_I2C_SCL_eeprom£¬PB5_I2C_SDA_eeprom
+	// PB3_I2C_SCL_eepromï¼ŒPB5_I2C_SDA_eeprom
 	RCC_APB2PeriphClockCmd(RCC_APB2Periph_AFIO, ENABLE);
-	// GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);	//PB3ÎªJTAG¿Ú
+	// GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);	//PB3ä¸ºJTAGå£
 
 	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_10 | GPIO_Pin_11;
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_10 | GPIO_Pin_11); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_10 | GPIO_Pin_11); // è¾“å‡ºé«˜
 
 	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_13;
 	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_13); // Êä³ö¸ß
+	GPIO_SetBits(GPIOB, GPIO_Pin_13); // è¾“å‡ºé«˜
 
 	__delay_ms(100);
 
@@ -625,52 +511,43 @@ void InitE2PROM(void)
 
 void InitData_E2prom(void)
 {
-#if 1
-	if (EEPROM_VALUE_BEGIN_FLAG == ReadEEPROM_Word_NoZone(EEPROM_ADDR_PASS))
-	{ // µÚ¶ş´ÎÉÏµç¾Í»áÖ´ĞĞÕâ¸ö
+	UINT16 marker;
+	UINT16 attempts;
+	store_failed = false;
+	EEPROM_ResetData_AllToDefault();
+	if (!read_word_checked(EEPROM_ADDR_PASS, &marker))
+	{
+		clear_param_pending();
+		AFE3520_UpdateSenseResScaleSafe();
+		return;
+	}
+	if (marker == EEPROM_VALUE_BEGIN_FLAG)
+	{
+		clear_param_pending();
 		ReadEEPROM_ByteData_StartUp();
 		AFE3520_UpdateSenseResScaleSafe();
+		return;
 	}
-	else
-	{ // µÚÒ»´ÎÉÏµç£¬ÓÃÓÚÁ¿²ú
-		EEPROM_ResetData_AllToDefault();
-		while (u8E2P_KB_WriteFlag || u32E2P_Pro_VolCur_WriteFlag || u32E2P_Pro_Temp_WriteFlag || u32E2P_Pro_Other_WriteFlag || u8E2P_SocTable_WriteFlag || u8E2P_CopperLoss_WriteFlag || u32E2P_RTC_Element_WriteFlag || u32E2P_OtherElement1_WriteFlag || u32E2P_HeatCool_WriteFlag)
-		{ // 0x2000,0x2100,0x2200,0x2300
-			WriteEEPROM_ByteData_Circle();
-		}
-		EEPROM_ResetData_OtherToDefault(); // °ÑE2P_BEGIN_FLAGĞ´½øÍ·µØÖ·£¬
-										   // Èç¹ûÓĞ±ğµÄÌí¼Ó£¬¿ÉÒÔÍùÕâ¸öº¯ÊıĞ´£¬Ä¿Ç°¼ÓÁË±£»¤¼ÇÂ¼³õÊ¼»¯
+
+	/* Keep the old product/version marker policy, but never reset-loop on I/O failure. */
+	for (attempts = 0; attempts < 256u && params_pending() && !store_failed; ++attempts)
+		WriteEEPROM_ByteData_Circle();
+
+	if (!params_pending() && !store_failed)
+	{
+		EEPROM_ResetData_OtherToDefault();
 		WriteProID_Default();
-		// {
-		// 	bool ret = false;
-		// 	do
-		// 	{
-		// 		initAFE1_IIC();
-		// 		AFE_IsReady();
-		// 		AFE_PARAM_WRITE_Flag = 1;
-		// 		// ret = fac_sh367309_param_init_first_powerup();
-		// 		ret = SH367309_UpdataAfeConfig();
-		// 	} while (ret == false);
-		// 	DataLoad_CurrentCali_startup();
-		// }
 		soc_factory_param_init_first();
-
-		WriteEEPROM_Word_NoZone(EEPROM_ADDR_PASS, EEPROM_VALUE_BEGIN_FLAG); // µÚÒ»´ÎÉÏµç³õÊ¼»¯Íê³É
-
-		MCU_RESET();
+		if (!store_failed && !WriteEEPROM_Word_NoZone(EEPROM_ADDR_PASS, EEPROM_VALUE_BEGIN_FLAG))
+			MCU_RESET();
 	}
-#endif
+	clear_param_pending();
+	System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+	AFE3520_UpdateSenseResScaleSafe();
 }
 
 void App_E2promDeal(void)
 {
-	if (u8E2P_KB_WriteFlag || u32E2P_Pro_VolCur_WriteFlag || u32E2P_Pro_Temp_WriteFlag || u32E2P_Pro_Other_WriteFlag || u8E2P_SocTable_WriteFlag || u8E2P_CopperLoss_WriteFlag || u32E2P_RTC_Element_WriteFlag || u32E2P_OtherElement1_WriteFlag || u32E2P_HeatCool_WriteFlag)
-	{ // 0x2000,0x2100,0x2200,0x2300
+	if (g_st_SysTimeFlag.bits.b1Sys100msFlag && (params_pending() || gu8_Reset_EventRecord))
 		WriteEEPROM_ByteData_Circle();
-	}
-
-	if (gu8_Reset_EventRecord)
-	{ // ²¹³äÔÚÕâÀï°É
-		WriteEEPROM_ByteData_Circle();
-	}
 }
