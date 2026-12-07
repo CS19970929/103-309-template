@@ -148,8 +148,11 @@ static void AFE_RestoreCurValues(const UINT16 *values)
 static UINT8 AFE_SaveCurValuesToFlash(void)
 {
 	UINT16 values[AFE_PARAMETES_TOTAL_LENGTH];
-
+	UINT16 i;
+	AFE_Value_Typedef *param = &AFE_Parameters_RS485_Struction.u16VcellOvp;
 	AFE_CopyCurValues(values);
+	for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i)
+		if (values[i]<param[i].minValue || values[i]>param[i].maxValue) return 0U;
 	return StorageFlash_SaveAfeData(values, AFE_PARAMETES_TOTAL_LENGTH);
 }
 
@@ -330,56 +333,39 @@ void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 	}
 }
 
+static void AFE_LoadDefaultValues(void)
+{
+    UINT16 i;
+    AFE_Value_Typedef *param=&AFE_Parameters_RS485_Struction.u16VcellOvp;
+    for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i) param[i].curValue=param[i].defaultValue;
+}
+
 UINT8 EEPROM_ResetData_AFE_ParametersToDefault(void)
 {
-	UINT8 i;
-	UINT16 *P = (UINT16 *)&AFE_Parameters_RS485_Struction.u16VcellOvp.defaultValue;
-
-	RTC_SetCounter(0);
-
-	Feed_IWatchDog;
-	for (i = 0; i < AFE_PARAMETES_TOTAL_LENGTH; ++i)
-	{
-		*(P + i * 4 - 1) = *(P + i * 4);
-	}
-	Feed_IWatchDog;
-
-	if (!AFE_SaveCurValuesToFlash())
-	{
-		return 0;
-	}
-
-	AFE_PARAM_WRITE_Flag = 1;
-	return 1;
+    UINT16 old[AFE_PARAMETES_TOTAL_LENGTH];
+    AFE_CopyCurValues(old);
+    AFE_LoadDefaultValues();
+    if (!AFE_SaveCurValuesToFlash()) {
+        AFE_RestoreCurValues(old);
+        return 0U;
+    }
+    AFE_PARAM_WRITE_Flag=1;
+    return 1U;
 }
 
 void ReadEEPROM_AFE_Parameters(void)
 {
-	UINT16 i;
-	AFE_Value_Typedef *P = &AFE_Parameters_RS485_Struction.u16VcellOvp;
-	UINT16 values[AFE_PARAMETES_TOTAL_LENGTH];
-	UINT8 use_default = 0;
-
-	if (!StorageFlash_LoadAfeData(values, AFE_PARAMETES_TOTAL_LENGTH))
-	{
-		use_default = 1;
-	}
-
-	for (i = 0; i < AFE_PARAMETES_TOTAL_LENGTH; ++i)
-	{
-		if (!use_default)
-		{
-			(P + i)->curValue = values[i];
-			if (((P + i)->curValue < (P + i)->minValue) || ((P + i)->curValue > (P + i)->maxValue))
-			{
-				use_default = 1;
-			}
-		}
-	}
-
-	if (use_default)
-	{
-		System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-		EEPROM_ResetData_AFE_ParametersToDefault();
-	}
+    UINT16 i, values[AFE_PARAMETES_TOTAL_LENGTH];
+    UINT8 valid=StorageFlash_LoadAfeData(values,AFE_PARAMETES_TOTAL_LENGTH);
+    AFE_Value_Typedef *param=&AFE_Parameters_RS485_Struction.u16VcellOvp;
+    if (valid) {
+        for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i)
+            if (values[i]<param[i].minValue || values[i]>param[i].maxValue) { valid=0U; break; }
+    }
+    if (valid) AFE_RestoreCurValues(values);
+    else {
+        AFE_LoadDefaultValues();
+        if (!AFE_SaveCurValuesToFlash()) System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+    }
+    AFE_PARAM_WRITE_Flag=1;
 }

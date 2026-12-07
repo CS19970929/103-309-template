@@ -51,3 +51,6 @@ logs/
 # comm tool Keil generated files
 firmware/comm_tool_f103ret6/keil/DebugConfig/
 firmware/comm_tool_f103ret6/keil/build_logs/
+
+# Generated firmware identity
+103 + 309/Project/Source/conf/BuildId.h
