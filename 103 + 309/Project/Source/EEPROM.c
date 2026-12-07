@@ -155,6 +155,11 @@ static UINT8 EEPROM_RWParamDataIsValid(const STORAGE_FLASH_RW_PARAM_DATA *data)
 	const struct OTHER_ELEMENT other_max = OtherElement_max;
 	const struct HEAT_COOL_ELEMENT heat_cool_min = HeatCoolElement_Min;
 	const struct HEAT_COOL_ELEMENT heat_cool_max = HeatCoolElement_Max;
+	/* Reject a shunt configuration whose scaled divisor is zero. */
+	if (data->other[29] == 0U || ((UINT32)data->other[30] * 1000U) / data->other[29] == 0U)
+	{
+		return 0U;
+	}
 	if (!EEPROM_WordBlockInRange(data->protect,
 								 &protect_min.u16VcellOvp_First,
 								 &protect_max.u16VcellOvp_First,

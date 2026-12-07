@@ -130,6 +130,8 @@ struct OTHER_ELEMENT {
 #define  BMS_SOFTWARE_VERDION_DEFAULT   "a009-20260928-c073v1p0"  //32
 #define  BMS_SERIAL_NUMBER_DEFAULT  	  "LiTech"
 
+#define BMS_SERIES_MIN 5U
+#define BMS_SERIES_MAX 16U
 #define SNum 		16
 
 
@@ -144,7 +146,7 @@ struct OTHER_ELEMENT {
 	                           	 0,		0,		0,		0,\
 	                             1000,	1,		1000,	1,		0, 	0, 	0, 	0,\
 	                             1, 	1, 		1, 		1,\
-	                             3,		1,		1,		0}
+	                             BMS_SERIES_MIN,		1,		1,		0}
 
 
 #ifdef TERNARYLI
@@ -169,7 +171,7 @@ struct OTHER_ELEMENT {
 	                             65000,65000,65000,65000,\
 	                             5000,65000,5000,65000,50000,50000,50000,50000,\
 	                             65000,50000,50000,50000,\
-	                             32,65000,10000,50000}
+	                             BMS_SERIES_MAX,65000,10000,50000}
 
 
 
