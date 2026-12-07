@@ -980,26 +980,19 @@ static bool Refresh_Parameters(void)
     return true;
 }
 
+typedef char AfeConfigLayout[(sizeof(AFE_Parameters_RS485_Typedef)==AFE_PARAMETES_TOTAL_LENGTH*sizeof(AFE_Value_Typedef))?1:-1];
 void AFE_GetConfig(UINT16 *values)
 {
-	UINT16 i;
-	AFE_Value_Typedef *param = &AFE_Parameters_RS485_Struction.u16VcellOvp;
-
-	for (i = 0; i < AFE_PARAMETES_TOTAL_LENGTH; ++i)
-	{
-		values[i] = (param + i)->curValue;
-	}
+    UINT16 i;
+    for (i=0U;i<AFE_PARAMETES_TOTAL_LENGTH;++i)
+        memcpy(values+i,(const UINT8 *)&AFE_Parameters_RS485_Struction+i*sizeof(AFE_Value_Typedef),sizeof(*values));
 }
 
 void AFE_ApplyConfig(const UINT16 *values)
 {
-	UINT16 i;
-	AFE_Value_Typedef *param = &AFE_Parameters_RS485_Struction.u16VcellOvp;
-
-	for (i = 0; i < AFE_PARAMETES_TOTAL_LENGTH; ++i)
-	{
-		(param + i)->curValue = values[i];
-	}
+    UINT16 i;
+    for (i=0U;i<AFE_PARAMETES_TOTAL_LENGTH;++i)
+        memcpy((UINT8 *)&AFE_Parameters_RS485_Struction+i*sizeof(AFE_Value_Typedef),values+i,sizeof(*values));
 }
 
 UINT8 AFE_ConfigValuesValid(const UINT16 *values)
@@ -1056,48 +1049,30 @@ bool SH367309_UpdataAfeConfig(void)
     return true;
 }
 
-UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
+UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 addr,struct RS485MSG *s)
 {
-	UINT16 u16WrRegNum;
-	UINT16 u16SciRegStartAddr;
-	int i = 0;
-	UINT16 offset = 0;
-	UINT16 *P = (UINT16 *)&AFE_Parameters_RS485_Struction;
-	UINT16 snapshot[AFE_PARAMETES_TOTAL_LENGTH];
-	(void)u16Channel;
-
-	u16SciRegStartAddr = s->u16Buffer[3] + (s->u16Buffer[2] << 8);
-	u16WrRegNum = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-
-	if ((u16SciRegStartAddr >= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START) && (u16SciRegStartAddr <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END) && (u16SciRegStartAddr + u16WrRegNum - 1 <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END))
-	{
-		offset = u16SciRegStartAddr - RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START;
-        if (!u16WrRegNum || u16WrRegNum>AFE_PARAMETES_TOTAL_LENGTH-offset ||
-            s->u16Buffer[6] != u16WrRegNum*2U) {
-            s->AckType=RS485_ACK_NEG; s->ErrorType=RS485_ERROR_DATA_INVALID; return 1U;
-        }
-		AFE_GetConfig(snapshot);
-
-		Feed_IWatchDog;
-		for (i = 0; i < u16WrRegNum; i++)
-		{
-			*(P + (i + offset) * 4) = s->u16Buffer[8 + i * 2] + (s->u16Buffer[7 + i * 2] << 8);
-		}
-		Feed_IWatchDog;
-
-		if (!ConfigStore_Save())
-		{
-			AFE_ApplyConfig(snapshot);
-			s->AckType = RS485_ACK_NEG;
-			s->ErrorType = RS485_ERROR_CMD_INVALID;
-			return 1;
-		}
-
-		AFE_RequestConfig();
-		return 1;
-	}
-
-	return 0;
+    UINT16 count=s->u16Buffer[5]+(s->u16Buffer[4]<<8),offset,i;
+    UINT16 old[AFE_PARAMETES_TOTAL_LENGTH],next[AFE_PARAMETES_TOTAL_LENGTH];
+    if (addr<RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START || addr>RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END)
+        return 0U;
+    offset=addr-RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START;
+    if (!count || count>AFE_PARAMETES_TOTAL_LENGTH-offset || s->u16Buffer[6]!=count*2U) {
+        s->AckType=RS485_ACK_NEG; s->ErrorType=RS485_ERROR_DATA_INVALID; return 1U;
+    }
+    AFE_GetConfig(old);
+    memcpy(next,old,sizeof(next));
+    for (i=0U;i<count;++i)
+        next[offset+i]=s->u16Buffer[8U+2U*i]+(s->u16Buffer[7U+2U*i]<<8);
+    if (!AFE_ConfigValuesValid(next)) {
+        s->AckType=RS485_ACK_NEG; s->ErrorType=RS485_ERROR_DATA_INVALID; return 1U;
+    }
+    if (!memcmp(next,old,sizeof(next))) return 1U;
+    AFE_ApplyConfig(next);
+    if (!ConfigStore_Save()) {
+        AFE_ApplyConfig(old);
+        s->AckType=RS485_ACK_NEG; s->ErrorType=RS485_ERROR_CMD_INVALID;
+    } else AFE_RequestConfig();
+    return 1U;
 }
 
 void Sci_WrReg_0x06_Reset_AFE_Parameters(struct RS485MSG *s)
@@ -1118,27 +1093,21 @@ void Sci_WrReg_0x06_Reset_AFE_Parameters(struct RS485MSG *s)
 	}
 }
 
-void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
+void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s,UINT8 buff[])
 {
-	UINT16 u16SciTemp;
-	UINT16 i = 0;
-	UINT16 j;
-	UINT16 *P = (UINT16 *)&AFE_Parameters_RS485_Struction;
-	(void)s;
-
-	for (j = 0; j < AFE_PARAMETES_TOTAL_LENGTH; j++)
-	{
-		u16SciTemp = *(P + j * 4);
-		t_u8BuffTemp[i++] = (u16SciTemp >> 8) & 0x00FF;
-		t_u8BuffTemp[i++] = u16SciTemp & 0x00FF;
-	}
+    UINT16 values[AFE_PARAMETES_TOTAL_LENGTH],i;
+    (void)s;
+    AFE_GetConfig(values);
+    for (i=0U;i<AFE_PARAMETES_TOTAL_LENGTH;++i) {
+        buff[2U*i]=(UINT8)(values[i]>>8);
+        buff[2U*i+1U]=(UINT8)values[i];
+    }
 }
 
 void AFE_LoadDefaults(void)
 {
-    UINT16 i;
-    AFE_Value_Typedef *param=&AFE_Parameters_RS485_Struction.u16VcellOvp;
-    for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i) param[i].curValue=param[i].defaultValue;
+    const AFE_Parameters_RS485_Typedef defaults=AFE_PARAMETERS_RS485_STRUCTION_DEFAULT;
+    AFE_Parameters_RS485_Struction=defaults;
 }
 
 UINT8 EEPROM_ResetData_AFE_ParametersToDefault(void)

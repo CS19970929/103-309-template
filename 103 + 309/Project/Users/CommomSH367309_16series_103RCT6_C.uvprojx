@@ -443,6 +443,11 @@
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
             </File>
+              <File>
+              <FileName>registers.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Source\registers.c</FilePath>
+            </File>
             <File>
               <FileName>SOC.c</FileName>
               <FileType>1</FileType>
@@ -1241,6 +1246,11 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
+            </File>
+              <File>
+              <FileName>registers.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Source\registers.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>

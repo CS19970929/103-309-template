@@ -32,7 +32,7 @@ def main():
             require((UVPROJ.parent / path.replace("\\", "/")).is_file(),
                     name + ": " + path)
         for filename in ("SocEnhance.c", "SOC.c", "Flash.c", "ConfigStore.c",
-                         "LogRecord.c", "ProductionID.c", "power.c", "sh367309.c"):
+                         "LogRecord.c", "ProductionID.c", "power.c", "sh367309.c", "registers.c"):
             require(any(path.replace("\\", "/").endswith("/" + filename)
                         for path in paths), name + " includes " + filename)
         regions = [(int(r.findtext("StartAddress", "0"), 0),
