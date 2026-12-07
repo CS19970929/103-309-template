@@ -54,7 +54,7 @@ void soc_sample(Soc *soc, const SocConfig *c, const SocSample *s, const SocTrips
 /* C073 adapter; no hardware dependencies in the SOC core. */
 void SOC_PublishReportData(void);
 uint8_t SOC_SaveSnapshotBeforeSleep(void);
-uint8_t SOC_ResetStoredSnapshotToDefault(void);
+uint8_t SOC_SetCycles(uint16_t cycles);
 uint8_t SOC_RequestSetOnce(uint8_t percent);
 void SOC_ConfigChanged(void);
 void SOC_RtcElapsed(uint32_t seconds);

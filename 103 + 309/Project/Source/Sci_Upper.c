@@ -753,31 +753,11 @@ static void Sci_WriteWordsFromRequest(struct RS485MSG *s, UINT16 *dst, UINT16 of
 
 static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count)
 {
-	if (Sci_RangeOverlaps(offset, count, 0, 8))
-	{
-#if AFE_TYPE == bq76xx_afe
-#elif AFE_TYPE == sh36xx
-		AFE_RequestConfig();
-#else
-#error "error!!!"
-#endif
-	}
-
-	if (Sci_RangeOverlaps(offset, count, 8, 8) ||
-		Sci_RangeOverlaps(offset, count, 28, 4))
-	{
-		AFE_RequestConfig();
-	}
-
-	if (Sci_RangeOverlaps(offset, count, 28, 4))
-	{
-		SeriesNum = (UINT8)OtherElement.u16Sys_SeriesNum;
-		if (OtherElement.u16Sys_CS_Res != 0)
-		{
-			g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000) / OtherElement.u16Sys_CS_Res;
-		}
-	}
-	if (Sci_RangeOverlaps(offset, count, 24, 8)) SOC_ConfigChanged();
+    if (Sci_RangeOverlaps(offset,count,10U,2U) || Sci_RangeOverlaps(offset,count,28U,3U)) {
+        ConfigStore_ApplyRuntime();
+        AFE_RequestConfig();
+    }
+    if (Sci_RangeOverlaps(offset,count,24U,7U)) SOC_ConfigChanged();
 }
 
 void Sci_Deal_WrRegs_0x10(struct RS485MSG *s)
@@ -1973,45 +1953,66 @@ void Sci_WrRegs_0x10_RTC(struct RS485MSG *s)
     Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
 }
 
+static void scale_pack_limits(UINT16 previous, UINT16 next)
+{
+    ProtectionLimit limits[PROT_COUNT];
+    unsigned i;
+    if (previous==next || !previous) return;
+    memcpy(limits,&PRT_E2ROMParas,sizeof(limits));
+    for (i=PROT_PACK_OV;i<=PROT_PACK_UV;++i) {
+        ProtectionLimit *l=&limits[i];
+        l->alarm1=(UINT16)(((UINT32)l->alarm1*next+previous/2U)/previous);
+        l->alarm2=(UINT16)(((UINT32)l->alarm2*next+previous/2U)/previous);
+        l->trip=(UINT16)(((UINT32)l->trip*next+previous/2U)/previous);
+        l->release=(UINT16)(((UINT32)l->release*next+previous/2U)/previous);
+    }
+    memcpy(&PRT_E2ROMParas,limits,sizeof(limits));
+}
+
 void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
 {
-	UINT16 offset;
-	UINT16 u16WrRegNum;
-	UINT16 snapshot[E2P_PARA_NUM_OTHER_ELEMENT1];
-	const struct OTHER_ELEMENT other_min = OtherElement_min;
-	const struct OTHER_ELEMENT other_max = OtherElement_max;
-	UINT16 *base = &OtherElement.u16Balance_OpenVoltage;
-
-	u16WrRegNum = Sci_GetWrRegNum(s);
-	offset = (UINT16)(u16Channel - RS485_CMD_ADDR_BALANCE_OV);
-	if (!Sci_WrRegsByteCountValid(s, u16WrRegNum) ||
-		!Sci_RangeFits(offset, u16WrRegNum, E2P_PARA_NUM_OTHER_ELEMENT1))
-	{
-		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
-		return;
-	}
-
-	if (!Sci_WrValuesInRange(s,
-							 offset,
-							 u16WrRegNum,
-							 &other_min.u16Balance_OpenVoltage,
-							 &other_max.u16Balance_OpenVoltage))
-	{
-		Sci_SetWrError(s, RS485_ERROR_DATA_INVALID);
-		return;
-	}
-
-	Sci_CopyWords(snapshot, base, E2P_PARA_NUM_OTHER_ELEMENT1);
-	Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
-
-	if (!ConfigStore_Save())
-	{
-		Sci_CopyWords(base, snapshot, E2P_PARA_NUM_OTHER_ELEMENT1);
-		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
-		return;
-	}
-
-	Sci_ApplyOtherElementSideEffects(offset, u16WrRegNum);
+    UINT16 offset=(UINT16)(u16Channel-RS485_CMD_ADDR_BALANCE_OV);
+    UINT16 count= Sci_GetWrRegNum(s), i, value, requested_cycles;
+    UINT16 words[E2P_PARA_NUM_OTHER_ELEMENT1], old_words[E2P_PARA_NUM_OTHER_ELEMENT1];
+    UINT16 lo[E2P_PARA_NUM_OTHER_ELEMENT1], hi[E2P_PARA_NUM_OTHER_ELEMENT1];
+    const struct OTHER_ELEMENT omin=OtherElement_min, omax=OtherElement_max;
+    struct OTHER_ELEMENT old=OtherElement;
+    struct PRT_E2ROM_PARAS old_protect=PRT_E2ROMParas;
+    UINT16 old_short_delay=AFE_Parameters_RS485_Struction.u16CBC_DelayT.curValue;
+    UINT16 old_short_current=AFE_Parameters_RS485_Struction.u16CBC_Cur_DSG.curValue;
+    if (!Sci_WrRegsByteCountValid(s,count) || !Sci_RangeFits(offset,count,E2P_PARA_NUM_OTHER_ELEMENT1)) {
+        Sci_SetWrError(s,RS485_ERROR_CMD_INVALID); return;
+    }
+    memcpy(words,&OtherElement,sizeof(words)); memcpy(old_words,words,sizeof(words));
+    memcpy(lo,&omin,sizeof(lo)); memcpy(hi,&omax,sizeof(hi));
+    for (i=0U;i<count;++i) {
+        UINT16 index=offset+i;
+        value=Sci_GetWrValue(s,i);
+        if (!ConfigStore_OtherWritable(index)) {
+            if (value!=words[index]) { Sci_SetWrError(s,RS485_ERROR_RONLY_NO_W); return; }
+        } else if (value<lo[index] || value>hi[index]) {
+            Sci_SetWrError(s,RS485_ERROR_DATA_INVALID); return;
+        }
+        words[index]=value;
+    }
+    if (!memcmp(words,old_words,sizeof(words))) return;
+    memcpy(&OtherElement,words,sizeof(words));
+    requested_cycles=OtherElement.u16Soc_Cycle_times;
+    OtherElement.u16Soc_Cycle_times=old.u16Soc_Cycle_times;
+    AFE_Parameters_RS485_Struction.u16CBC_DelayT.curValue=OtherElement.u16CBC_DelayT;
+    AFE_Parameters_RS485_Struction.u16CBC_Cur_DSG.curValue=OtherElement.u16CBC_Cur_DSG;
+    scale_pack_limits(old.u16Sys_SeriesNum,OtherElement.u16Sys_SeriesNum);
+    if (!ConfigStore_Save()) {
+        OtherElement=old;
+        PRT_E2ROMParas=old_protect;
+        AFE_Parameters_RS485_Struction.u16CBC_DelayT.curValue=old_short_delay;
+        AFE_Parameters_RS485_Struction.u16CBC_Cur_DSG.curValue=old_short_current;
+        Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
+        return;
+    }
+    Sci_ApplyOtherElementSideEffects(offset,count);
+    if (requested_cycles!=old.u16Soc_Cycle_times && !SOC_SetCycles(requested_cycles))
+        Sci_SetWrError(s,RS485_ERROR_CMD_INVALID);
 }
 
 void Sci_WrRegs_0x10_Balance(struct RS485MSG *s)
@@ -2192,39 +2193,25 @@ void Sci_WrReg_0x06_Reset_ProtectElement(struct RS485MSG *s)
 
 void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 {
-	UINT16 u16SciRegData;
-	UINT8 i;
-	UINT16 snapshot[E2P_PARA_NUM_OTHER_ELEMENT1];
-	UINT16 *base = &OtherElement.u16Balance_OpenVoltage;
-	const struct OTHER_ELEMENT OtherElement_Default = OtherElement_default;
-
-	u16SciRegData = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	if (0x0001 == u16SciRegData)
-	{
-		Sci_CopyWords(snapshot, base, E2P_PARA_NUM_OTHER_ELEMENT1);
-		for (i = 0; i < E2P_PARA_NUM_OTHER_ELEMENT1; ++i)
-		{
-			*(base + i) = *(&OtherElement_Default.u16Balance_OpenVoltage + i);
-		}
-
-		if (!ConfigStore_Save())
-		{
-			Sci_CopyWords(base, snapshot, E2P_PARA_NUM_OTHER_ELEMENT1);
-				Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
-			return;
-		}
-        Sci_ApplyOtherElementSideEffects(0U, E2P_PARA_NUM_OTHER_ELEMENT1);
-	}
-	else
-	{
-		s->AckType = RS485_ACK_NEG;
-		s->ErrorType = RS485_ERROR_DATA_INVALID;
-	}
+    const struct OTHER_ELEMENT defaults=OtherElement_default;
+    struct OTHER_ELEMENT old=OtherElement;
+    struct PRT_E2ROM_PARAS old_protect=PRT_E2ROMParas;
+    if ((UINT16)(s->u16Buffer[5]+(s->u16Buffer[4]<<8))!=1U) {
+        Sci_SetWrError(s,RS485_ERROR_DATA_INVALID); return;
+    }
+    OtherElement=defaults;
+    OtherElement.u16Soc_Cycle_times=old.u16Soc_Cycle_times;
+    OtherElement.u16CBC_DelayT=AFE_Parameters_RS485_Struction.u16CBC_DelayT.curValue;
+    OtherElement.u16CBC_Cur_DSG=AFE_Parameters_RS485_Struction.u16CBC_Cur_DSG.curValue;
+    scale_pack_limits(old.u16Sys_SeriesNum,OtherElement.u16Sys_SeriesNum);
+    if (!ConfigStore_Save()) {
+        OtherElement=old;
+        PRT_E2ROMParas=old_protect;
+        Sci_SetWrError(s,RS485_ERROR_CMD_INVALID); return;
+    }
+    Sci_ApplyOtherElementSideEffects(0U,E2P_PARA_NUM_OTHER_ELEMENT1);
 }
 
-// 关于这个函数
-// A:��次打�这个功能，以前从来没打开过，则因为各种标志位变量都没变过(switch结构里面�)，所以会进�初始化验证
-// B:其中关闭了，又打�，则已经初�化过一次，这�打�就继�按照上一次的进度继续下去
 void Sci_WrReg_0x06_BMS_FunctionON(struct RS485MSG *s)
 {
 	UINT16 u16SciRegData;

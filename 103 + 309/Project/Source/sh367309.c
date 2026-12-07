@@ -980,7 +980,7 @@ static bool Refresh_Parameters(void)
     return true;
 }
 
-static void AFE_CopyCurValues(UINT16 *values)
+void AFE_GetConfig(UINT16 *values)
 {
 	UINT16 i;
 	AFE_Value_Typedef *param = &AFE_Parameters_RS485_Struction.u16VcellOvp;
@@ -991,7 +991,7 @@ static void AFE_CopyCurValues(UINT16 *values)
 	}
 }
 
-static void AFE_RestoreCurValues(const UINT16 *values)
+void AFE_ApplyConfig(const UINT16 *values)
 {
 	UINT16 i;
 	AFE_Value_Typedef *param = &AFE_Parameters_RS485_Struction.u16VcellOvp;
@@ -1002,15 +1002,19 @@ static void AFE_RestoreCurValues(const UINT16 *values)
 	}
 }
 
-static UINT8 AFE_SaveCurValuesToFlash(void)
+UINT8 AFE_ConfigValuesValid(const UINT16 *values)
 {
-	UINT16 values[AFE_PARAMETES_TOTAL_LENGTH];
-	UINT16 i;
-	AFE_Value_Typedef *param = &AFE_Parameters_RS485_Struction.u16VcellOvp;
-	AFE_CopyCurValues(values);
-	for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i)
-		if (values[i]<param[i].minValue || values[i]>param[i].maxValue) return 0U;
-	return StorageFlash_SaveAfeData(values, AFE_PARAMETES_TOTAL_LENGTH);
+    UINT16 i;
+    const AFE_Parameters_RS485_Typedef defaults=AFE_PARAMETERS_RS485_STRUCTION_DEFAULT;
+    AFE_Value_Typedef item;
+    for (i=0U;i<AFE_PARAMETES_TOTAL_LENGTH;++i) {
+        memcpy(&item,(const UINT8 *)&defaults+i*sizeof(item),sizeof(item));
+        if (values[i]<item.minValue || values[i]>item.maxValue) return 0U;
+        if (i>=14U && i<=21U && values[i]>1400U) return 0U;
+    }
+    return values[1]<values[0] && values[4]>values[3] &&
+           values[15]<values[14] && values[17]>values[16] &&
+           values[19]<values[18] && values[21]>values[20];
 }
 
 bool SH367309_UpdataAfeConfig(void)
@@ -1068,7 +1072,11 @@ UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
 	if ((u16SciRegStartAddr >= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START) && (u16SciRegStartAddr <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END) && (u16SciRegStartAddr + u16WrRegNum - 1 <= RS485_CMD_ADDR_AFE_ROM_PARAMETERS_END))
 	{
 		offset = u16SciRegStartAddr - RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START;
-		AFE_CopyCurValues(snapshot);
+        if (!u16WrRegNum || u16WrRegNum>AFE_PARAMETES_TOTAL_LENGTH-offset ||
+            s->u16Buffer[6] != u16WrRegNum*2U) {
+            s->AckType=RS485_ACK_NEG; s->ErrorType=RS485_ERROR_DATA_INVALID; return 1U;
+        }
+		AFE_GetConfig(snapshot);
 
 		Feed_IWatchDog;
 		for (i = 0; i < u16WrRegNum; i++)
@@ -1077,9 +1085,9 @@ UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
 		}
 		Feed_IWatchDog;
 
-		if (!AFE_SaveCurValuesToFlash())
+		if (!ConfigStore_Save())
 		{
-			AFE_RestoreCurValues(snapshot);
+			AFE_ApplyConfig(snapshot);
 			s->AckType = RS485_ACK_NEG;
 			s->ErrorType = RS485_ERROR_CMD_INVALID;
 			return 1;
@@ -1126,7 +1134,7 @@ void Sci_ACK_0x03_RW_AFE_Parameters(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 	}
 }
 
-static void AFE_LoadDefaultValues(void)
+void AFE_LoadDefaults(void)
 {
     UINT16 i;
     AFE_Value_Typedef *param=&AFE_Parameters_RS485_Struction.u16VcellOvp;
@@ -1136,29 +1144,13 @@ static void AFE_LoadDefaultValues(void)
 UINT8 EEPROM_ResetData_AFE_ParametersToDefault(void)
 {
     UINT16 old[AFE_PARAMETES_TOTAL_LENGTH];
-    AFE_CopyCurValues(old);
-    AFE_LoadDefaultValues();
-    if (!AFE_SaveCurValuesToFlash()) {
-        AFE_RestoreCurValues(old);
+    AFE_GetConfig(old);
+    AFE_LoadDefaults();
+    if (!ConfigStore_Save()) {
+        AFE_ApplyConfig(old);
         return 0U;
     }
     AFE_RequestConfig();
     return 1U;
 }
 
-void ReadEEPROM_AFE_Parameters(void)
-{
-    UINT16 i, values[AFE_PARAMETES_TOTAL_LENGTH];
-    UINT8 valid=StorageFlash_LoadAfeData(values,AFE_PARAMETES_TOTAL_LENGTH);
-    AFE_Value_Typedef *param=&AFE_Parameters_RS485_Struction.u16VcellOvp;
-    if (valid) {
-        for (i=0U; i<AFE_PARAMETES_TOTAL_LENGTH; ++i)
-            if (values[i]<param[i].minValue || values[i]>param[i].maxValue) { valid=0U; break; }
-    }
-    if (valid) AFE_RestoreCurValues(values);
-    else {
-        AFE_LoadDefaultValues();
-        if (!AFE_SaveCurValuesToFlash()) System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-    }
-    AFE_RequestConfig();
-}

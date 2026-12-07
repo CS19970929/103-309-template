@@ -32,7 +32,7 @@ def main():
             require((UVPROJ.parent / path.replace("\\", "/")).is_file(),
                     name + ": " + path)
         for filename in ("SocEnhance.c", "SOC.c", "Flash.c", "ConfigStore.c",
-                         "LogRecord.c", "ProductionID.c", "rtc_sleep.c"):
+                         "LogRecord.c", "ProductionID.c", "rtc_sleep.c", "sh367309.c"):
             require(any(path.replace("\\", "/").endswith("/" + filename)
                         for path in paths), name + " includes " + filename)
         regions = [(int(r.findtext("StartAddress", "0"), 0),
@@ -50,7 +50,7 @@ def main():
         match = re.search(r"0x[0-9A-Fa-f]+", value)
         return int(match.group(), 16) if match else addr(value.strip())
     pages = [addr("FLASH_ADDR_STORAGE_" + kind + "_SLOT_" + slot)
-             for kind in ("AFE", "RW_PARAM", "LOG", "SOC", "SN")
+             for kind in ("CONFIG", "LOG", "SOC", "SN")
              for slot in ("A", "B")]
     require(len(set(pages)) == len(pages), "independent storage pages")
     require(all(0x0801C000 <= v and v + 1024 <= 0x0801F000

@@ -3,7 +3,6 @@
 
 static Soc s_soc;
 static SocConfig s_config;
-static uint16_t s_cycle_setting;
 static uint32_t s_ms;
 
 static SocConfig read_config(void)
@@ -33,7 +32,8 @@ void SOC_PublishReportData(void)
     g_stCellInfoReport.SocElement.u16CapacityNow = report_capacity(s_soc.initialized ? s_soc.state.remaining_uas : full/2);
     g_stCellInfoReport.SocElement.u16CapacityFull = report_capacity(full);
     g_stCellInfoReport.SocElement.u16CapacityFactory = report_capacity(full);
-    g_stCellInfoReport.SocElement.u16Cycle_times = s_soc.initialized ? soc_cycles(&s_soc, &s_config) : s_cycle_setting;
+    g_stCellInfoReport.SocElement.u16Cycle_times = s_soc.initialized ? soc_cycles(&s_soc, &s_config) : OtherElement.u16Soc_Cycle_times;
+    OtherElement.u16Soc_Cycle_times=g_stCellInfoReport.SocElement.u16Cycle_times;
 }
 
 static uint8_t save_candidate(const Soc *candidate, const SocConfig *config)
@@ -47,10 +47,9 @@ void InitData_SOC(void)
     SocSnapshot snapshot;
     memset(&s_soc, 0, sizeof(s_soc));
     s_config = read_config();
-    s_cycle_setting = OtherElement.u16Soc_Cycle_times;
     s_ms = 0U;
     if (!StorageFlash_LoadSocData(&snapshot) || !soc_restore(&s_soc, &s_config, &snapshot))
-        soc_set_cycles(&s_soc, &s_config, s_cycle_setting);
+        soc_set_cycles(&s_soc, &s_config, OtherElement.u16Soc_Cycle_times);
     SOC_PublishReportData();
 }
 
@@ -86,14 +85,9 @@ void SOC_RtcElapsed(uint32_t seconds)
 void SOC_ConfigChanged(void)
 {
     SocConfig next = read_config();
-    uint16_t cycles = OtherElement.u16Soc_Cycle_times;
     uint8_t save = 0U;
     if (next.capacity_dah != s_config.capacity_dah) {
         soc_resize(&s_soc, s_config.capacity_dah, next.capacity_dah);
-        save = 1U;
-    }
-    if (cycles != s_cycle_setting) {
-        soc_set_cycles(&s_soc, &next, cycles);
         save = 1U;
     }
     if (next.full_mv != s_config.full_mv || next.empty_mv != s_config.empty_mv) {
@@ -101,7 +95,6 @@ void SOC_ConfigChanged(void)
         save = 1U;
     }
     s_config = next;
-    s_cycle_setting = cycles;
     if (save && s_soc.initialized) (void)save_candidate(&s_soc, &s_config);
     SOC_PublishReportData();
 }
@@ -117,13 +110,15 @@ uint8_t SOC_RequestSetOnce(uint8_t percent)
     return 1U;
 }
 
-uint8_t SOC_ResetStoredSnapshotToDefault(void)
+uint8_t SOC_SetCycles(uint16_t cycles)
 {
-    Soc candidate = {0};
-    SocConfig c = read_config();
-    soc_set_cycles(&candidate, &c, OtherElement.u16Soc_Cycle_times);
-    soc_manual(&candidate, &c, 50U, 0U);
-    return save_candidate(&candidate, &c);
+    Soc candidate=s_soc;
+    if (!candidate.initialized) soc_manual(&candidate,&s_config,50U,s_ms);
+    soc_set_cycles(&candidate,&s_config,cycles);
+    if (!save_candidate(&candidate,&s_config)) return 0U;
+    s_soc=candidate;
+    SOC_PublishReportData();
+    return 1U;
 }
 
 uint8_t SOC_SaveSnapshotBeforeSleep(void)

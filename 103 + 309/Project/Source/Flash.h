@@ -2,6 +2,7 @@
 #define PROJECT_STORAGE_FLASH_H
 
 #include "SocEnhance.h"
+#include "ConfigStore.h"
 
 #define FLASH_ADDR_IAP_START             0x08000000
 #define FLASH_ADDR_APP_START             0x08004800
@@ -21,10 +22,8 @@
 #endif
 #define FLASH_STORAGE_SLOT_SIZE          FLASH_STORAGE_PAGE_SIZE
 
-#define FLASH_ADDR_STORAGE_AFE_SLOT_A    ((UINT32)0x0801C000)
-#define FLASH_ADDR_STORAGE_RW_PARAM_SLOT_A ((UINT32)0x0801C400)
-#define FLASH_ADDR_STORAGE_AFE_SLOT_B    ((UINT32)0x0801C800)
-#define FLASH_ADDR_STORAGE_RW_PARAM_SLOT_B ((UINT32)0x0801CC00)
+#define FLASH_ADDR_STORAGE_CONFIG_SLOT_A    ((UINT32)0x0801C000)
+#define FLASH_ADDR_STORAGE_CONFIG_SLOT_B    ((UINT32)0x0801C800)
 #define FLASH_ADDR_STORAGE_LOG_SLOT_A    ((UINT32)0x0801D000)
 #define FLASH_ADDR_STORAGE_LOG_SLOT_B    ((UINT32)0x0801D800)
 #define FLASH_ADDR_STORAGE_SOC_SLOT_A    FLASH_ADDR_SH367309_VALUE
@@ -32,9 +31,6 @@
 #define FLASH_ADDR_STORAGE_SN_SLOT_A     ((UINT32)0x0801E400)
 #define FLASH_ADDR_STORAGE_SN_SLOT_B     ((UINT32)0x0801EC00)
 
-#define FLASH_STORAGE_AFE_WORD_COUNT     ((UINT16)24)
-#define FLASH_STORAGE_RW_PARAM_PROTECT_WORD_COUNT   65
-#define FLASH_STORAGE_RW_PARAM_OTHER_WORD_COUNT     32
 #define FLASH_STORAGE_LOG_RECORD_COUNT   ((UINT16)100)
 
 #define FLASH_309_RTC_RTC_VALUE          ((UINT16)0x1222)
@@ -60,14 +56,6 @@
 #define BOOT_FLAG_RESET_VALUE            FLASH_SLEEP_RESET_VALUE
 typedef SocSnapshot STORAGE_FLASH_SOC_DATA;
 
-typedef struct {
-    UINT32 refresh_id;
-    UINT16 protect[FLASH_STORAGE_RW_PARAM_PROTECT_WORD_COUNT];
-    UINT16 other[FLASH_STORAGE_RW_PARAM_OTHER_WORD_COUNT];
-    UINT16 chg_k, dsg_k;
-    INT16 chg_b, dsg_b;
-} STORAGE_FLASH_RW_PARAM_DATA;
-
 UINT8 AppUpgrade_RequestIap(void);
 UINT8 AppUpgrade_IsPending(void);
 
@@ -75,10 +63,8 @@ UINT8 StorageFlash_LoadSerial(UINT8 *data, UINT16 length);
 UINT8 StorageFlash_SaveSerial(const UINT8 *data, UINT16 length);
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data);
-UINT8 StorageFlash_LoadAfeData(UINT16 *values, UINT16 word_count);
-UINT8 StorageFlash_SaveAfeData(const UINT16 *values, UINT16 word_count);
-UINT8 StorageFlash_LoadRwParamData(STORAGE_FLASH_RW_PARAM_DATA *data);
-UINT8 StorageFlash_SaveRwParamData(const STORAGE_FLASH_RW_PARAM_DATA *data);
+UINT8 StorageFlash_LoadConfig(BmsConfig *data);
+UINT8 StorageFlash_SaveConfig(const BmsConfig *data);
 UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2]);
 UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta);
 UINT8 StorageFlash_ClearLog(void);

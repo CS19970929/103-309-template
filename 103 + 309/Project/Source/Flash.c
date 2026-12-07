@@ -3,8 +3,7 @@
 
 #define FLASH_STORAGE_MAGIC_SN ((UINT32)0x534E3031)
 #define FLASH_STORAGE_MAGIC_SOC ((UINT32)0x534F4333)
-#define FLASH_STORAGE_MAGIC_AFE ((UINT32)0x41464532)
-#define FLASH_STORAGE_MAGIC_RW_PARAM ((UINT32)0x52575032)
+#define FLASH_STORAGE_MAGIC_CONFIG ((UINT32)0x43464733)
 #define FLASH_STORAGE_VERSION 2U
 #define FLASH_SIZE_REG_ADDR ((UINT32)0x1FFFF7E0)
 #define APP_UPGRADE_MAILBOX_ADDR ((UINT32)0x20004FE0)
@@ -23,10 +22,6 @@ typedef struct {
     UINT16 reserved;
 } STORAGE_FLASH_HEADER;
 typedef struct {
-    UINT32 refresh_id;
-    UINT16 values[FLASH_STORAGE_AFE_WORD_COUNT];
-} AfeRecord;
-typedef struct {
     UINT32 magic, magic_inv, request, request_inv, crc;
 } APP_UPGRADE_MAILBOX;
 
@@ -42,12 +37,14 @@ static volatile UINT8 s_busy;
 static UINT8 s_iap_requested;
 static UINT32 s_iap_start_tick;
 #define IAP_ACK_TIMEOUT_TICKS 50U /* 500 ms */
-static UINT32 s_afe_refresh_id, s_rw_refresh_id;
+static UINT32 s_refresh_id;
 
 static UINT8 flash_available(void)
 {
     UINT16 kb = *(volatile const UINT16 *)FLASH_SIZE_REG_ADDR;
-    return kb >= 128U && kb != 0xFFFFU;
+    /* The existing layout is specifically for the 128 KiB / 1 KiB class.
+     * A larger F103 density can use 2 KiB erase pages. */
+    return kb == 128U;
 }
 
 static UINT8 storage_error(void)
@@ -79,8 +76,7 @@ static UINT16 StorageFlash_CalcCrc(const UINT8 *data, UINT16 length)
 
 static UINT8 storage_page_allowed(uint32_t page)
 {
-    return page==FLASH_ADDR_STORAGE_AFE_SLOT_A || page==FLASH_ADDR_STORAGE_AFE_SLOT_B ||
-           page==FLASH_ADDR_STORAGE_RW_PARAM_SLOT_A || page==FLASH_ADDR_STORAGE_RW_PARAM_SLOT_B ||
+    return page==FLASH_ADDR_STORAGE_CONFIG_SLOT_A || page==FLASH_ADDR_STORAGE_CONFIG_SLOT_B ||
            page==FLASH_ADDR_STORAGE_SOC_SLOT_A || page==FLASH_ADDR_STORAGE_SOC_SLOT_B ||
            page==FLASH_ADDR_STORAGE_LOG_SLOT_A || page==FLASH_ADDR_STORAGE_LOG_SLOT_B ||
            page==FLASH_ADDR_STORAGE_SN_SLOT_A || page==FLASH_ADDR_STORAGE_SN_SLOT_B;
@@ -234,8 +230,7 @@ static UINT8 journal_save(const uint32_t pages[2], UINT32 magic, const void *dat
     return 1U;
 }
 
-static const uint32_t afe_pages[2]={FLASH_ADDR_STORAGE_AFE_SLOT_A,FLASH_ADDR_STORAGE_AFE_SLOT_B};
-static const uint32_t rw_pages[2]={FLASH_ADDR_STORAGE_RW_PARAM_SLOT_A,FLASH_ADDR_STORAGE_RW_PARAM_SLOT_B};
+static const uint32_t config_pages[2]={FLASH_ADDR_STORAGE_CONFIG_SLOT_A,FLASH_ADDR_STORAGE_CONFIG_SLOT_B};
 static const uint32_t soc_pages[2]={FLASH_ADDR_STORAGE_SOC_SLOT_A,FLASH_ADDR_STORAGE_SOC_SLOT_B};
 
 static const uint32_t sn_pages[2]={FLASH_ADDR_STORAGE_SN_SLOT_A,FLASH_ADDR_STORAGE_SN_SLOT_B};
@@ -272,43 +267,21 @@ UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data)
     return journal_save(soc_pages,FLASH_STORAGE_MAGIC_SOC,data,(UINT16)sizeof(*data));
 }
 
-UINT8 StorageFlash_LoadAfeData(UINT16 *values, UINT16 word_count)
+UINT8 StorageFlash_LoadConfig(BmsConfig *data)
 {
-    AfeRecord data;
-    if (!values || word_count!=FLASH_STORAGE_AFE_WORD_COUNT ||
-        !journal_load(afe_pages,FLASH_STORAGE_MAGIC_AFE,&data,(UINT16)sizeof(data))) return 0U;
-    s_afe_refresh_id=data.refresh_id;
-    if (refresh_required(data.refresh_id)) return 0U;
-    memcpy(values,data.values,sizeof(data.values));
-    return 1U;
-}
-
-UINT8 StorageFlash_SaveAfeData(const UINT16 *values, UINT16 word_count)
-{
-    AfeRecord data={0};
-    if (!values || word_count!=FLASH_STORAGE_AFE_WORD_COUNT) return storage_error();
-    data.refresh_id=refresh_receipt(s_afe_refresh_id);
-    memcpy(data.values,values,sizeof(data.values));
-    if (!journal_save(afe_pages,FLASH_STORAGE_MAGIC_AFE,&data,(UINT16)sizeof(data))) return 0U;
-    s_afe_refresh_id=data.refresh_id;
-    return 1U;
-}
-
-UINT8 StorageFlash_LoadRwParamData(STORAGE_FLASH_RW_PARAM_DATA *data)
-{
-    if (!journal_load(rw_pages,FLASH_STORAGE_MAGIC_RW_PARAM,data,(UINT16)sizeof(*data))) return 0U;
-    s_rw_refresh_id=data->refresh_id;
+    if (!journal_load(config_pages,FLASH_STORAGE_MAGIC_CONFIG,data,(UINT16)sizeof(*data))) return 0U;
+    s_refresh_id=data->refresh_id;
     return !refresh_required(data->refresh_id);
 }
 
-UINT8 StorageFlash_SaveRwParamData(const STORAGE_FLASH_RW_PARAM_DATA *data)
+UINT8 StorageFlash_SaveConfig(const BmsConfig *data)
 {
-    STORAGE_FLASH_RW_PARAM_DATA record;
+    BmsConfig record;
     if (!data) return storage_error();
     record=*data;
-    record.refresh_id=refresh_receipt(s_rw_refresh_id);
-    if (!journal_save(rw_pages,FLASH_STORAGE_MAGIC_RW_PARAM,&record,(UINT16)sizeof(record))) return 0U;
-    s_rw_refresh_id=record.refresh_id;
+    record.refresh_id=refresh_receipt(s_refresh_id);
+    if (!journal_save(config_pages,FLASH_STORAGE_MAGIC_CONFIG,&record,(UINT16)sizeof(record))) return 0U;
+    s_refresh_id=record.refresh_id;
     return 1U;
 }
 
