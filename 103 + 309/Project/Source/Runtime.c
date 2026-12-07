@@ -16,6 +16,7 @@ void Runtime_Boot(void)
 	InitIO();
 	InitSystemMonitorData_EEPROM();
 	ConfigStore_Init();
+	LogRecord_Init();
 	InitAFE1();
 	InitCan();
 	InitADC();

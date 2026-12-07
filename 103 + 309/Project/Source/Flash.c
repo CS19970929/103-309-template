@@ -375,17 +375,14 @@ UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_REC
     return 1U;
 }
 
-static UINT8 log_append_word(UINT16 value)
+static UINT8 log_append_word(LogScan *scan,UINT16 value)
 {
-    LogScan scan;
-    if (!flash_available()) return storage_error();
-    scan=log_scan();
     FLASH_LOG_ENTRY entry;
-    UINT8 page=scan.found?scan.page:0U;
+    UINT8 page=scan->found?scan->page:0U;
     UINT8 erase=0U;
-    uint32_t addr=scan.next[page];
+    uint32_t addr=scan->next[page];
     FLASH_Status result=FLASH_COMPLETE;
-    if (!scan.found) {
+    if (!scan->found) {
         addr=log_pages[page];
         erase=1U;
     } else if (addr+sizeof(entry)>log_pages[page]+FLASH_STORAGE_PAGE_SIZE) {
@@ -393,7 +390,7 @@ static UINT8 log_append_word(UINT16 value)
         addr=log_pages[page];
         erase=1U;
     }
-    entry.seq=scan.found?(UINT16)(scan.seq+1U):0U;
+    entry.seq=scan->found?(UINT16)(scan->seq+1U):0U;
     entry.value=value;
     entry.crc=StorageFlash_CalcCrc((const UINT8 *)&entry,4U);
     entry.commit=LOG_COMMIT;
@@ -410,19 +407,37 @@ static UINT8 log_append_word(UINT16 value)
         System_ERROR_UserCallback(ERROR_EEPROM_STORE);
         return 0U;
     }
+    scan->found=1U;
+    scan->page=page;
+    scan->seq=entry.seq;
+    scan->next[page]=addr+sizeof(entry);
     return 1U;
 }
 
-UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta)
+UINT8 StorageFlash_AppendLogs(const UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2],UINT8 start,UINT8 count)
 {
-    if (event==0U || event>=EVENT_NUM || delta>171U) return 0U;
-    return log_append_word((UINT16)(event | ((UINT16)delta<<8)));
+    LogScan scan;
+    UINT8 n;
+    if (!count) return 0U;
+    if (!records || start>=FLASH_STORAGE_LOG_RECORD_COUNT || count>FLASH_STORAGE_LOG_RECORD_COUNT) return 0U;
+    if (!flash_available()) return storage_error();
+    scan=log_scan();
+    for (n=0U;n<count;++n) {
+        UINT8 i=(UINT8)((start+n)%FLASH_STORAGE_LOG_RECORD_COUNT);
+        UINT8 event=records[i][0],delta=records[i][1];
+        if (!event || event>=EVENT_NUM || delta>171U ||
+            !log_append_word(&scan,(UINT16)(event|((UINT16)delta<<8)))) break;
+        Feed_IWatchDog;
+    }
+    return n;
 }
 
 UINT8 StorageFlash_ClearLog(void)
 {
-    /* A committed clear marker is atomic; older events are ignored on boot. */
-    return log_append_word(LOG_CLEAR);
+    LogScan scan;
+    if (!flash_available()) return storage_error();
+    scan=log_scan();
+    return log_append_word(&scan,LOG_CLEAR);
 }
 
 static volatile APP_UPGRADE_MAILBOX *AppUpgrade_Mailbox(void)

@@ -2,29 +2,6 @@
 
 struct PRT_E2ROM_PARAS PRT_E2ROMParas;
 
-union FAULT_FLAG_FIRST Fault_Flag_Fisrt;
-union FAULT_FLAG_SECOND Fault_Flag_Second;
-union FAULT_FLAG_THIRD Fault_Flag_Third;
-
-UINT16 Fault_record_Third[Record_len];
-
-UINT16 Fault_record_Third2[Record_len];
-
-UINT8 FaultPoint_Third;
-
-UINT8 FaultPoint_Third2;
-
-void FaultWarnRecord2(enum FaultFlag num);
-
-void FaultWarnRecord2(enum FaultFlag num)
-{
-	if (FaultPoint_Third2 >= Record_len)
-	{
-		FaultPoint_Third2 = 0;
-	}
-	Fault_record_Third2[FaultPoint_Third2++] = num;
-}
-
 /* The wire bits do not follow the parameter order for all temperatures.
  * Keep one explicit mapping rather than relying on struct bitfield order. */
 static const UINT16 wire_bits[PROT_COUNT] = {

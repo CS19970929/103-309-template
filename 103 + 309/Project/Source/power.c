@@ -182,7 +182,7 @@ static void enter_rtc(void)
     InitRunAfterStopWakeup();
     RTC_ClearStopWakeup();
     g_irq_t=NO_IRQ;
-    su32_Interval_S_Tcnt+=g_power.rtc_seconds;
+    LogRecord_AddSeconds(g_power.rtc_seconds);
     low_reset();
 }
 

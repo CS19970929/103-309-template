@@ -66,7 +66,7 @@ UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_LoadConfig(BmsConfig *data);
 UINT8 StorageFlash_SaveConfig(const BmsConfig *data);
 UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2]);
-UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta);
+UINT8 StorageFlash_AppendLogs(const UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2], UINT8 start, UINT8 count);
 UINT8 StorageFlash_ClearLog(void);
 UINT8 StorageFlash_IsBusy(void);
 

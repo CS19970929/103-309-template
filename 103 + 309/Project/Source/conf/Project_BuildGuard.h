@@ -7,10 +7,6 @@
 #define PROJECT_CFG_HOST_WRITE_ENABLE 1
 #endif
 
-#ifndef PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC
-#define PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC 3600
-#endif
-
 #ifndef PROJECT_CFG_BUILD_PROFILE
 #define PROJECT_CFG_BUILD_PROFILE 0
 #endif
@@ -88,11 +84,6 @@
 	 (PROJECT_CFG_IRQ_DEBUG_ENABLE != 0) || \
 	 (PROJECT_CFG_IRQ_DEBUG_EVENT_ENABLE != 0))
 #error "Debug watch, system debug and IRQ debug must stay disabled for release build profile"
-#endif
-
-/* log */
-#if (PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC > 86400)
-#error "Invalid PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC"
 #endif
 
 #endif /* PROJECT_BUILD_GUARD_H */

@@ -120,5 +120,4 @@ void ConfigStore_Init(void)
     sync_afe_aliases();
     ConfigStore_ApplyRuntime();
     AFE_RequestConfig();
-    ReadEEPROM_EventRecord_Parameters();
 }

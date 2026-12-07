@@ -47,76 +47,6 @@ enum FaultFlag {
 };
 
 
-union FAULT_FLAG_FIRST {
-    UINT16 all;
-    struct Fault_Flag_First {
-		UINT8 CellOvp_First     :1;
-		UINT8 CellUvp_First     :1;
-		UINT8 BatOvp_First      :1;
-		UINT8 BatUvp_First      :1;
-		
-		UINT8 IchgOcp_First  	:1;
-		UINT8 IdischgOcp_First  :1;
-		UINT8 CellChgOTp_First  :1;
-		UINT8 CellChgUTp_First  :1;
-		
-		UINT8 CellDsgOTp_First  :1;
-		UINT8 CellDsgUTp_First  :1;
-		UINT8 MosOTp_First		:1;
-		UINT8 VdeltaOvp_First	:1;
-		
-		UINT8 CellSocUp_First	:1;
-		UINT8 Rcv				:3;
-     }bits;	
-};
-
-union FAULT_FLAG_SECOND {
-    UINT16 all;
-    struct Fault_Flag_Second {
-		UINT8 CellOvp_Second    :1;
-		UINT8 CellUvp_Second    :1;
-		UINT8 BatOvp_Second     :1;
-		UINT8 BatUvp_Second     :1;
-		
-		UINT8 IchgOcp_Second    :1;
-		UINT8 IdischgOcp_Second :1;
-		UINT8 CellChgOTp_Second :1;
-		UINT8 CellDsgOTp_Second :1;
-		
-		UINT8 CellChgUTp_Second :1;
-		UINT8 CellDsgUTp_Second :1;
-		UINT8 MosOTp_Second     :1;
-		UINT8 VdeltaOvp_Second	:1;
-		
-		UINT8 CellSocUp_Second	:1;
-		UINT8 Rcv				:3;
-     }bits;	
-};
-
-union FAULT_FLAG_THIRD {
-    UINT16 all;
-    struct Fault_Flag_Third {
-		UINT8 CellOvp_Third     :1;
-		UINT8 CellUvp_Third     :1;
-		UINT8 BatOvp_Third      :1;
-		UINT8 BatUvp_Third      :1;
-		
-		UINT8 IchgOcp_Third     :1;
-		UINT8 IdischgOcp_Third  :1;
-		UINT8 CellChgOTp_Third  :1;
-		UINT8 CellChgUTp_Third  :1;
-		
-		UINT8 CellDsgOTp_Third  :1;
-		UINT8 CellDsgUTp_Third  :1;
-		UINT8 MosOTp_Third      :1;
-		UINT8 VdeltaOvp_Third   :1;
-		
-		UINT8 CellSocUp_Third   :1;
-		UINT8 Rcv				:3;
-     }bits;
-};
-
-
 struct PRT_E2ROM_PARAS {
 //--------------parameters store sequence and its address allocation-----------
 	UINT16	u16VcellOvp_First;
@@ -364,17 +294,6 @@ struct PRT_E2ROM_PARAS {
 #define Record_len 10
 
 extern struct PRT_E2ROM_PARAS PRT_E2ROMParas;
-extern union FAULT_FLAG_FIRST Fault_Flag_Fisrt;
-extern union FAULT_FLAG_SECOND Fault_Flag_Second;
-extern union FAULT_FLAG_THIRD Fault_Flag_Third;
-
-extern UINT16 Fault_record_Third[Record_len];
-
-extern UINT16 Fault_record_Third2[Record_len];
-
-extern UINT8  FaultPoint_Third;
-extern UINT8  FaultPoint_Third2;
-
 void FaultWarnRecord2(enum FaultFlag num);
 void Protection_Interrupt(void);
 UINT8 Protection_Update(void);

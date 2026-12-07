@@ -554,30 +554,10 @@ static void Sci_PutFactoryAgingStatusWords(UINT8 buff[], UINT16 *index)
         Sci_PutWordBE(buff, index, 0U);
 }
 
-static UINT8 Sci_RecordBackIndex(UINT8 point, UINT16 back)
+static void Sci_PutLatestFaultWords(UINT8 buff[], UINT16 *index)
 {
-	INT16 index;
-
-	index = (INT16)point - 1 - (INT16)back;
-	if (index < 0)
-	{
-		index = (INT16)(index + Record_len);
-	}
-
-	return (UINT8)index;
-}
-
-static void Sci_PutLatestFaultWords(UINT8 buff[], UINT16 *index, const UINT16 record[], UINT8 point)
-{
-	UINT16 value;
-
-	value = (UINT16)((record[Sci_RecordBackIndex(point, 0U)] << 8) |
-					 record[Sci_RecordBackIndex(point, 1U)]);
-	Sci_PutWordBE(buff, index, value);
-
-	value = (UINT16)((record[Sci_RecordBackIndex(point, 2U)] << 8) |
-					 record[Sci_RecordBackIndex(point, 3U)]);
-	Sci_PutWordBE(buff, index, value);
+    Sci_PutWordBE(buff,index,(UINT16)((LogRecord_RecentFault(0U)<<8)|LogRecord_RecentFault(1U)));
+    Sci_PutWordBE(buff,index,(UINT16)((LogRecord_RecentFault(2U)<<8)|LogRecord_RecentFault(3U)));
 }
 
 static void Sci_CopyProductIdBytes(UINT8 dst[],
@@ -823,10 +803,8 @@ void Sci_Deal_WrRegs_0x10(struct RS485MSG *s)
 
 void Sci_ACK_0x03_ReadRegs_LCD(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 {
-	UINT16 u16SciTemp;
-	UINT16 i, j;
+	UINT16 i;
 	UINT16 u16SourceOffset = 0U;
-	INT8 k;
 
 	i = 0;
 	if ((s->u16RdRegStartAddr >= (UINT16)(RS485_ADDR_CURRENT_DIAG - RS485_ADDR_RO_LCD)) &&
@@ -854,13 +832,8 @@ void Sci_ACK_0x03_ReadRegs_LCD(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 		case 0: // LCD
 			break;
 		case 1: // 上位机�三级保护�60+10=70�
-			for (j = 0; j < Record_len; j++)
-			{
-				k = (INT8)Sci_RecordBackIndex(FaultPoint_Third, j);
-				u16SciTemp = Fault_record_Third[k];
-				Sci_PutWordBE(t_u8BuffTemp, &i, u16SciTemp);
-				Sci_PutZeroWordsBE(t_u8BuffTemp, &i, 6U);
-			}
+			/* This legacy detailed record window was never populated. */
+			Sci_PutZeroWordsBE(t_u8BuffTemp,&i,Record_len*7U);
 			break;
 
 		case 2: // 序列号，�件版�号，�件版��
@@ -922,7 +895,7 @@ void Sci_ACK_0x03_ReadRegs_Data(struct RS485MSG *s, UINT8 t_u8BuffTemp[])
 	Sci_PutWordBE(t_u8BuffTemp, &i, u16SciTemp);
 
 	Sci_PutZeroWordsBE(t_u8BuffTemp, &i, 4U);
-	Sci_PutLatestFaultWords(t_u8BuffTemp, &i, Fault_record_Third2, FaultPoint_Third2);
+	Sci_PutLatestFaultWords(t_u8BuffTemp, &i);
 
 	for (j = 0; j < 12; j++)
 	{ // 0xD002到这里�
@@ -2139,25 +2112,12 @@ void Sci_WrReg_0x06_Reset_CalibCoef(struct RS485MSG *s)
 
 void Sci_WrReg_0x06_Reset_ProtectRecord(struct RS485MSG *s)
 {
-	UINT16 u16SciRegData;
-	UINT8 i;
-	u16SciRegData = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	if (0x0001 == u16SciRegData)
-	{
-		for (i = 0; i < Record_len; ++i)
-		{
-			Fault_record_Third2[i] = 0;
-		}
-		FaultPoint_Third2 = 0;
-		Fault_Flag_Fisrt.all = 0;
-		Fault_Flag_Second.all = 0;
-		Fault_Flag_Third.all = 0;
-	}
-	else
-	{
-		s->AckType = RS485_ACK_NEG;
-		s->ErrorType = RS485_ERROR_DATA_INVALID;
-	}
+    if ((s->u16Buffer[5]+(s->u16Buffer[4]<<8))==1U)
+        LogRecord_ClearRecentFaults();
+    else {
+        s->AckType=RS485_ACK_NEG;
+        s->ErrorType=RS485_ERROR_DATA_INVALID;
+    }
 }
 
 void Sci_WrReg_0x06_Reset_ProtectElement(struct RS485MSG *s)

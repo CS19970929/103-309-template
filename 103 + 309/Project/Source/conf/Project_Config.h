@@ -91,12 +91,6 @@
 
 // </h>
 
-// <h>Flash Log Wear Protection
-
-// <o> Minimum repeat interval for same event seconds <0-86400>
-#define PROJECT_CFG_LOG_RECORD_REPEAT_MIN_INTERVAL_SEC 3600
-// </h>
-
 // <h>Upgrade Parameter Policy
 // <q> Refresh firmware default AFE and RW parameters once per Git build
 // <i> Normal OTA preserves parameters, SOC and logs. New formats initialize independently.
