@@ -646,53 +646,6 @@ void close_ctlc(void)
     MCUO_AFE_CTLC = 0;
 }
 
-static void Protection_Update(void)
-{
-    static UINT16 chg_recover, dsg_recover;
-    UINT8 chg = 1U, dsg = 1U;
-    if (g_stCellInfoReport.u16Ichg >= AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue) {
-        if (!g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp)
-            FaultWarnRecord2(IchgOcp_Second);
-        g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp = 1U;
-        chg_recover = 0U;
-    }
-    if (g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp &&
-        g_stCellInfoReport.u16IDischg < 10U) {
-        chg = 0U;
-        if (++chg_recover >= 150U) {
-            chg_recover = 0U;
-            g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp = 0U;
-        }
-    }
-    if (g_stCellInfoReport.u16IDischg >= AFE_Parameters_RS485_Struction.u16IdsgOcp_First.curValue) {
-        if (!g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp)
-            FaultWarnRecord2(IdischgOcp_Second);
-        g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp = 1U;
-        dsg_recover = 0U;
-    }
-    if (g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp &&
-        g_stCellInfoReport.u16Ichg < 10U) {
-        dsg = 0U;
-        if (++dsg_recover >= 150U) {
-            dsg_recover = 0U;
-            g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp = 0U;
-        }
-    }
-    if ((g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp ||
-         g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp ||
-         g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp ||
-         g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp) &&
-         g_stCellInfoReport.u16IDischg < 10U) chg = 0U;
-    if ((g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp ||
-         g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp ||
-         g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp ||
-         g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp) &&
-         g_stCellInfoReport.u16Ichg < 10U) dsg = 0U;
-    if (SH367309_Reg_Store.REG_BSTATUS1.bits.SC) dsg = 0U;
-    if (AFE_PARAM_WRITE_Flag) { chg = 0U; dsg = 0U; }
-    (void)SH367309_SetMosState(chg, dsg);
-}
-
 void App_AFEGet(void)
 {
     static UINT8 config_delay;
@@ -712,7 +665,9 @@ void App_AFEGet(void)
         DataLoad_Current();
         error = !App_SH367309_Monitor();
     }
-    if (!error) Protection_Update();
+    if (!error) {
+        if (!Protection_Update()) error=1U;
+    } else Protection_Interrupt();
     App_SOC(error == 0U);
     MonitorAFE(error);
 }

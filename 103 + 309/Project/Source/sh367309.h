@@ -355,6 +355,7 @@ void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void);
 
 
 UINT8 App_SH367309_Monitor(void);
+UINT16 AFE_HardwareFaults(void);
 UINT8 SH367309_SetMosState(UINT8 charge, UINT8 discharge);
 
 #define RS485_CMD_ADDR_AFE_ROM_PARAMETERS_START 0x2400  

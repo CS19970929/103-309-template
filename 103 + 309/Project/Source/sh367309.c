@@ -796,93 +796,20 @@ void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
         SH367309_Reg_Store.REG_MTP_CONF = next;
 }
 
-static void SH367309_RecordFaultOnActive(UINT8 *latched, UINT8 active, enum FaultFlag fault)
+UINT16 AFE_HardwareFaults(void)
 {
-	if (active)
-	{
-		if (*latched == 0U)
-		{
-			FaultWarnRecord2(fault);
-			*latched = 1U;
-		}
-	}
-	else
-	{
-		*latched = 0U;
-	}
-}
-
-static void Fault_ChangeToMCU(void)
-{
-	static UINT8 su8_CellOvp_Flag = 0;
-	static UINT8 su8_CellUvp_Flag = 0;
-	static UINT8 su8_IdischgOcp1_Flag = 0;
-	static UINT8 su8_IchgOcp_Flag = 0;
-	static UINT8 su8_CellChgUtp_Flag = 0;
-	static UINT8 su8_CellChgOtp_Flag = 0;
-	static UINT8 su8_CellDsgUtp_Flag = 0;
-	static UINT8 su8_CellDsgOtp_Flag = 0;
-
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp = SH367309_Reg_Store.REG_BSTATUS1.bits.OV;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp = SH367309_Reg_Store.REG_BSTATUS1.bits.UV;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp = SH367309_Reg_Store.REG_BSTATUS1.bits.OCD1 || SH367309_Reg_Store.REG_BSTATUS1.bits.OCD2;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp = SH367309_Reg_Store.REG_BSTATUS1.bits.OCC;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp = SH367309_Reg_Store.REG_BSTATUS2.bits.UTC;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp = SH367309_Reg_Store.REG_BSTATUS2.bits.OTC;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp = SH367309_Reg_Store.REG_BSTATUS2.bits.UTD;
-	g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp = SH367309_Reg_Store.REG_BSTATUS2.bits.OTD;
-	if (SH367309_Reg_Store.REG_BSTATUS1.bits.SC)
-		System_ErrFlag.u8ErrFlag_CBC_DSG = 1;
-	else
-		System_ErrFlag.u8ErrFlag_CBC_DSG = 0;
-
-	SH367309_RecordFaultOnActive(&su8_CellOvp_Flag, SH367309_Reg_Store.REG_BSTATUS1.bits.OV, CellOvp_Third);
-	switch (su8_CellUvp_Flag)
-	{
-	case 0:
-		if (SH367309_Reg_Store.REG_BSTATUS1.bits.UV)
-		{
-			FaultWarnRecord2(CellUvp_Third);
-			su8_CellUvp_Flag = 1;
-		}
-		break;
-	case 1:
-		if (!SH367309_Reg_Store.REG_BSTATUS1.bits.UV)
-		{
-			su8_CellUvp_Flag = 0;
-		}
-		break;
-	default:
-		break;
-	}
-
-	SH367309_RecordFaultOnActive(&su8_IdischgOcp1_Flag,
-								 SH367309_Reg_Store.REG_BSTATUS1.bits.OCD1 || SH367309_Reg_Store.REG_BSTATUS1.bits.OCD2,
-								 IdischgOcp_Third);
-
-	// switch (su8_IdischgOcp2_Flag)
-	// {
-	// case 0:
-	// 	if (g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp)
-	// 	{
-	// 		FaultWarnRecord2(IdischgOcp_Third);
-	// 		su8_IdischgOcp2_Flag = 1;
-	// 	}
-	// 	break;
-	// case 1:
-	// 	if (!g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp)
-	// 	{
-	// 		su8_IdischgOcp2_Flag = 0;
-	// 	}
-	// 	break;
-	// default:
-	// 	break;
-	// }
-	SH367309_RecordFaultOnActive(&su8_IchgOcp_Flag, SH367309_Reg_Store.REG_BSTATUS1.bits.OCC, IchgOcp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellChgUtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.UTC, CellChgUTp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellChgOtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.OTC, CellChgOTp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellDsgUtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.UTD, CellDsgUTp_Third);
-	SH367309_RecordFaultOnActive(&su8_CellDsgOtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.OTD, CellDsgOTp_Third);
+    union MDLCHGFAULT_REG fault = {0};
+    fault.bits.b1CellOvp=SH367309_Reg_Store.REG_BSTATUS1.bits.OV;
+    fault.bits.b1CellUvp=SH367309_Reg_Store.REG_BSTATUS1.bits.UV;
+    fault.bits.b1IdischgOcp=SH367309_Reg_Store.REG_BSTATUS1.bits.OCD1 ||
+                           SH367309_Reg_Store.REG_BSTATUS1.bits.OCD2 ||
+                           SH367309_Reg_Store.REG_BSTATUS1.bits.SC;
+    fault.bits.b1IchgOcp=SH367309_Reg_Store.REG_BSTATUS1.bits.OCC;
+    fault.bits.b1CellChgUtp=SH367309_Reg_Store.REG_BSTATUS2.bits.UTC;
+    fault.bits.b1CellChgOtp=SH367309_Reg_Store.REG_BSTATUS2.bits.OTC;
+    fault.bits.b1CellDischgUtp=SH367309_Reg_Store.REG_BSTATUS2.bits.UTD;
+    fault.bits.b1CellDischgOtp=SH367309_Reg_Store.REG_BSTATUS2.bits.OTD;
+    return fault.all;
 }
 
 UINT8 App_SH367309_Monitor(void)
@@ -899,7 +826,7 @@ UINT8 App_SH367309_Monitor(void)
     g_stCellInfoReport.u16BalanceFlag2 = regs[1];
     SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
                                SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
-    Fault_ChangeToMCU();
+    System_ErrFlag.u8ErrFlag_CBC_DSG = SH367309_Reg_Store.REG_BSTATUS1.bits.SC;
     /* EEPR_WR is AFE status, not an MCU Flash write failure. */
     if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
         System_ERROR_UserCallback(ERROR_SPI);

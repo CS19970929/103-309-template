@@ -65,8 +65,10 @@ void App_SOC(uint8_t valid)
     for (i=0U; i<SeriesNum; ++i) sample.sum_mv += g_stCellInfoReport.u16VCell[i];
     /* SH367309 legacy signed current is positive on charge. */
     sample.ma = -AfeCurrent_GetCurrent_mA();
-    trips.full_trip = g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp != 0U;
-    trips.empty_trip = g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp != 0U;
+    trips.full_trip = g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp ||
+                      g_stCellInfoReport.unMdlFault_Third.bits.b1BatOvp;
+    trips.empty_trip = g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp ||
+                       g_stCellInfoReport.unMdlFault_Third.bits.b1BatUvp;
     s_config.hw_ov_mv = AFE_Parameters_RS485_Struction.u16VcellOvp.curValue;
     s_config.hw_uv_mv = AFE_Parameters_RS485_Struction.u16VcellUvp.curValue;
     s_ms += BMS_SAMPLE_MS;

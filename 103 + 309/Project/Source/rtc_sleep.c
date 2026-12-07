@@ -26,8 +26,7 @@ static bool has_fault(void)
 {
     return AFE_PARAM_WRITE_Flag != 0 ||
            !s_system_status.bits.b1Status_AFE1 ||
-           g_stCellInfoReport.unMdlFault_Third.all != 0U ||
-           g_stCellInfoReport.unMdlFault_Second.all != 0U ||
+           Protection_HasTrip() ||
            SH367309_Reg_Store.REG_BSTATUS1.bits.SC;
 }
 
@@ -86,7 +85,8 @@ static bool low_voltage_pending(void)
         reset_low_counters();
         return false;
     }
-    if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp) {
+    if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp ||
+        g_stCellInfoReport.unMdlFault_Third.bits.b1BatUvp) {
         g_stLowPowerRtcStatus.force = 0U;
         g_stLowPowerRtcStatus.vlow = 0U;
         if (++uv_seconds >= UV_SLEEP_SECONDS) LowPower_Request(DEEP_MODE);

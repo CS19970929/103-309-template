@@ -40,7 +40,8 @@ static UINT8 config_valid(const STORAGE_FLASH_RW_PARAM_DATA *d)
     const struct PRT_E2ROM_PARAS pmin=E2P_PROTECT_MIN_PRT, pmax=E2P_PROTECT_MAX_PRT;
     const struct OTHER_ELEMENT omin=OtherElement_min, omax=OtherElement_max;
     if (!words_valid(d->protect,&pmin,&pmax,FLASH_STORAGE_RW_PARAM_PROTECT_WORD_COUNT) ||
-        !words_valid(d->other,&omin,&omax,FLASH_STORAGE_RW_PARAM_OTHER_WORD_COUNT)) return 0U;
+        !words_valid(d->other,&omin,&omax,FLASH_STORAGE_RW_PARAM_OTHER_WORD_COUNT) ||
+        !Protection_Validate(d->protect)) return 0U;
     if (!d->other[24] || d->other[24]>10000U ||
         d->other[27]<1500U || (UINT32)d->other[27]+100U>=d->other[26] ||
         d->other[26]>(PROJECT_CFG_BAT_CHEMISTRY==1?3700U:4300U)) return 0U;

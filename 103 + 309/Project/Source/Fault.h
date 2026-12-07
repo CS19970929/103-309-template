@@ -1,5 +1,6 @@
 #ifndef FAULT_H
 #define FAULT_H
+#include "ProtectionLimits.h"
 
 enum FaultFlag {
 	CellOvp_First = 1,
@@ -197,39 +198,41 @@ struct PRT_E2ROM_PARAS {
 	UINT16	u16SocUp_Filter;
 };
 
-#define COV_1           3500
-#define COV_2           3600
-#define COV_3           3650
-#define COV_recover     3500
-#define COV_filter1      100
-#define COV_filter2     100
-#define COV_filter3     100
+#if defined(TERNARYLI)
+#define COV_1 4050
+#define COV_2 4150
+#define COV_3 4200
+#define COV_recover 4100
+#define CUV_1 3200
+#define CUV_2 3100
+#define CUV_3 3000
+#define CUV_recover 3200
+#else
+#define COV_1 3500
+#define COV_2 3600
+#define COV_3 3650
+#define COV_recover 3500
+#define CUV_1 3000
+#define CUV_2 3000
+#define CUV_3 2900
+#define CUV_recover 3000
+#endif
+#define COV_filter3 100
+#define CUV_filter3 100
 
-#define CUV_1           3000
-#define CUV_2           3000
-#define CUV_3           2900
-#define CUV_recover     3000
-#define CUV_filter1      100
-#define CUV_filter2     100
-#define CUV_filter3     100
-
-#define BOV_1           (350 * SNum)
-#define BOV_2           (360 * SNum)
-#define BOV_3           (365 * SNum)
-#define BOV_recover     (350 * SNum)
-// #define BOV_1           (2800)
-// #define BOV_2           (2920)
-// #define BOV_3           (3000)
-// #define BOV_recover     (2800)
+#define BOV_1 (COV_1 * SNum / 10)
+#define BOV_2 (COV_2 * SNum / 10)
+#define BOV_3 (COV_3 * SNum / 10)
+#define BOV_recover (COV_recover * SNum / 10)
 #define BOV_filter1      100 
 #define BOV_filter2     100 
 #define BOV_filter3     100 
 
 
-#define BUV_1           (300 * SNum)
-#define BUV_2           (300 * SNum)
-#define BUV_3           (290 * SNum)
-#define BUV_recover     (300 * SNum)
+#define BUV_1 (CUV_1 * SNum / 10)
+#define BUV_2 (CUV_2 * SNum / 10)
+#define BUV_3 (CUV_3 * SNum / 10)
+#define BUV_recover (CUV_recover * SNum / 10)
 #define BUV_filter1      100 
 #define BUV_filter2     100 
 #define BUV_filter3     100 
@@ -373,5 +376,10 @@ extern UINT8  FaultPoint_Third;
 extern UINT8  FaultPoint_Third2;
 
 void FaultWarnRecord2(enum FaultFlag num);
+void Protection_Interrupt(void);
+UINT8 Protection_Update(void);
+UINT8 Protection_RtcWake(void);
+UINT8 Protection_HasTrip(void);
+UINT8 Protection_Validate(const void *parameters);
 
 #endif	/* FAULT_H */
