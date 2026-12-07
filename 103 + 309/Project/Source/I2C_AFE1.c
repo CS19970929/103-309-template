@@ -594,9 +594,13 @@ void InitAFE1(void)
 	close_ctlc();
 
 	AFE_Reset();
-	AFE_IsReady();
-	SH367309_UpdataAfeConfig();
-	MosStartup_ApplyInitialState();
+    AFE_PARAM_WRITE_Flag = 1;
+    if (AFE_IsReady() || !SH367309_UpdataAfeConfig()) {
+        SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
+        SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
+        open_ctlc();
+        return;
+    }
 
 	/*
 	 * Boot-zero calibration is self-gated by its status. It runs once after
@@ -606,7 +610,7 @@ void InitAFE1(void)
 	AfeCurrent_StartupZeroCal();
 
 	open_ctlc();
-	MosStartup_ApplyInitialState();
+    /* Protection_Update opens the requested MOS after a valid sample. */
 }
 
 /*调试心得
@@ -621,7 +625,7 @@ void InitAFE1(void)
 2，(UINT8*)&Registers_AFE1--把该结构体类型的地址转化为UINT8类型的地址(实际上数值没变，也是结构体第一个字节的地址，类型变了而已)
 3，(UINT8)&Registers_AFE1--把该地址值(32位数据)强制转化为8位数据，例如0x2000 0A17转为0x17
 */
-UINT8 UpdateVoltageFromBqMaximo(void)
+UINT8 AFE_ReadSample(void)
 {
 	UINT8 i, result = 0;
 	UINT32 u32temp = 0;
@@ -631,6 +635,9 @@ UINT8 UpdateVoltageFromBqMaximo(void)
 
 	if (MTPRead(MTP_TEMP1, sizeof(Registers_AFE1), (UINT8 *)&Registers_AFE1))
 	{ // demo代码返回1为OK，
+        if (SeriesNum < 5U || SeriesNum > 16U || !SH367309_Reg_Store.TR_ResRef ||
+            U16_SwapEndian(Registers_AFE1.Temp1) > 32768U ||
+            U16_SwapEndian(Registers_AFE1.Temp2) > 32768U) return 1U;
 		for (i = 0; i < SeriesNum; i++)
 		{
 			SH367309_Read_AFE1.u16VCell[i] = ((UINT32)U16_SwapEndian(Registers_AFE1.Cell[i]) * 5 >> 5); ////Vcell*5/32
@@ -642,7 +649,9 @@ UINT8 UpdateVoltageFromBqMaximo(void)
 		u32temp = ((UINT32)SH367309_Reg_Store.TR_ResRef * U16_SwapEndian(Registers_AFE1.Temp2)) / (32769 - U16_SwapEndian(Registers_AFE1.Temp2));
 		UPDNLMT16(u32temp, 65535, 0);
 		SH367309_Read_AFE1.u16TempBat[1] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
-		u32temp = ((UINT32)SH367309_Reg_Store.TR_ResRef * U16_SwapEndian(Registers_AFE1.Temp3)) / (32769 - U16_SwapEndian(Registers_AFE1.Temp3));
+		u32temp = U16_SwapEndian(Registers_AFE1.Temp3);
+        if (u32temp > 32768U) u32temp = 32768U;
+        u32temp = ((UINT32)SH367309_Reg_Store.TR_ResRef * u32temp) / (32769U - u32temp);
 		UPDNLMT16(u32temp, 65535, 0);
 		SH367309_Read_AFE1.u16TempBat[2] = GetEndValue(iSheldTemp_10K_AFE, (UINT16)LENGTH_TBLTEMP_AFE_10K, u32temp);
 

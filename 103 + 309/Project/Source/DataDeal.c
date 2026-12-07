@@ -1,32 +1,10 @@
 #include "main.h"
 #include "CurrentCalibration.h"
 
-const unsigned char SeriesSelect_AFE1[16][16] = {
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 1´®
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 2´®
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 3
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 4
-    {0, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 5
-    {0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 6
-    {0, 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0},      // 7
-    {0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0},      // 8
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0},      // 9
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0, 0, 0, 0, 0},      // 10
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 0, 0, 0, 0},     // 11
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0},    // 12
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0},   // 13
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 0},  // 14
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0}, // 15
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15} // 16
-};
-
 #define MONITOR_AFE_FAIL_LIMIT ((UINT8)50)
 #define MONITOR_AFE_RECOVER_TRIGGER ((UINT8)30)
 #define MONITOR_AFE_RECOVER_RETRY_STEP ((UINT8)5U)
 #define MONITOR_AFE_WAKE_RETRY_LIMIT ((UINT8)20)
-#define MONITOR_AFE_TASK_PERIOD_MS ((UINT16)200)
-#define MONITOR_AFE_SLEEP_DELAY_SEC ((UINT16)(5U * 60U))
-#define MONITOR_AFE_SLEEP_DELAY_TICKS ((UINT16)((MONITOR_AFE_SLEEP_DELAY_SEC * 1000U) / MONITOR_AFE_TASK_PERIOD_MS))
 #define AFE_CURRENT_ADC_FULL_SCALE_MV ((UINT32)200U)
 #define AFE_CURRENT_ADC_DENOMINATOR ((UINT32)21470U)
 #define BOOT_CURRENT_ZERO_SAMPLE_INTERVAL_MS ((UINT16)300U)
@@ -56,17 +34,10 @@ typedef struct _AFE_CURRENT_RUNTIME
     UINT8 lastBstatus3;
 } AFE_CURRENT_RUNTIME;
 
-typedef struct _AFE_MONITOR_CH
-{
-    UINT8 faultCnt;
-    UINT8 wakeCnt;
-    UINT8 errorReported;
-} AFE_MONITOR_CH;
-
-typedef struct _AFE_MONITOR_RUNTIME
-{
-    AFE_MONITOR_CH ch[2];
-    UINT16 sleepDelay[3];
+typedef struct {
+    UINT8 fault_count;
+    UINT8 recover_count;
+    UINT8 reported;
 } AFE_MONITOR_RUNTIME;
 
 typedef struct _DATA_RUNTIME
@@ -112,91 +83,13 @@ UINT32 g_u32CS_Res_AFE;
 
 struct OTHER_ELEMENT OtherElement;
 
-void charger_detect_and_keyLogi_200ms(void)
-{
-}
-
-void Init_Registers(UINT8 num)
-{
-    UINT8 j;
-    switch (num)
-    {
-    case 0:
-        for (j = 0; j < 21; j++)
-        {
-            *(&(Registers_AFE1.Temp1) + j) = 0;
-        }
-        break;
-
-    case 1:
-        break;
-
-    default:
-        break;
-    }
-    // CHG_OFF;
-    // DSG_OFF;
-}
-
-// 这里排列好就行，不需要电池位号映射表。>61000为不用
-// 经过验算，AFE1校准一次，然后本身再校准一次叠加是可以的。不需要确定某一个KB值的做法。
-// 假设先确定用AFE1还是本身的KB的话，会出现问题。如下：
-// 假设需要整体校准，行，AFE1先行，然后发现某几串出问题，继续使用本身KB值，然后本身KB值需要同步前面AFE1的KB值一起算才行
-// 如果又变成单独使用本身KB值校准，出现错误。
-#if 0
 void DataLoad_CellVolt(void)
 {
     UINT8 i;
-    UINT8 series_num = SeriesNum;
-    INT32 t_i32temp;
-
-    for (i = 0; i < series_num; ++i)
-    {
-        UINT8 afe_index = i;
-
-        if (series_num < 5U)
-        {
-            afe_index = 0U;
-        }
-        else if ((series_num == 13U) && (i == 8U))
-        {
-            afe_index = 9U;
-        }
-
-        t_i32temp = (UINT32)SH367309_Read_AFE1.u16VCell[afe_index];
-        g_stCellInfoReport.u16VCell[i] = (UINT16)t_i32temp;
-    }
-
-    if (series_num < 32)
-    {
-        for (i = series_num; i < 25; ++i)
-        {
-            g_stCellInfoReport.u16VCell[i] = 61001;
-        }
-    }
-}
-#endif
-
-void DataLoad_CellVolt(void)
-{
-    UINT8 i;
-    INT32 t_i32temp;
-
-    for (i = 0; i < SeriesNum; ++i)
-    {
-        t_i32temp = (UINT32)SH367309_Read_AFE1.u16VCell[SeriesSelect_AFE1[SeriesNum - 1][i]];
-        g_stCellInfoReport.u16VCell[i] = (UINT16)t_i32temp;
-    }
-
-#ifndef VCELL_DISP_TEST
-    if (SeriesNum < 32)
-    {
-        for (i = SeriesNum; i < 32; ++i)
-        {
-            g_stCellInfoReport.u16VCell[i] = 61001;
-        }
-    }
-#endif // !1
+    for (i = 0U; i < SeriesNum; ++i)
+        g_stCellInfoReport.u16VCell[i] = SH367309_Read_AFE1.u16VCell[i];
+    for (; i < 32U; ++i)
+        g_stCellInfoReport.u16VCell[i] = 61001U;
 }
 
 void DataLoad_CellVoltMaxMinFind(void)
@@ -618,79 +511,6 @@ static UINT16 DataLoad_CurrentMilliAmpX4ToA10(UINT32 current_mA_x4)
     return (UINT16)report_value;
 }
 
-void test_Autocurrent_cycle(void)
-{
-    static uint8_t step = 0;
-
-    switch (step)
-    {
-    case 0:
-        if (g_stCellInfoReport.SocElement.u16Soc < 99)
-        {
-            step = 1;
-            sys_time.CHG = BMS_CAPCITY * 5;
-            sys_time.DSG = 0;
-            g_stCellInfoReport.u16Ichg = sys_time.CHG;
-            g_stCellInfoReport.u16IDischg = 0;
-        }
-        else
-        {
-            step = 1;
-        }
-        break;
-    case 1:
-    {
-        if (g_stCellInfoReport.SocElement.u16Soc >= 99)
-        {
-            step = 2;
-            sys_time.CHG = 0;
-            sys_time.DSG = BMS_CAPCITY * 5;
-            g_stCellInfoReport.u16Ichg = 0;
-            g_stCellInfoReport.u16IDischg = sys_time.DSG;
-        }
-        break;
-    }
-    case 2:
-        if (g_stCellInfoReport.SocElement.u16Soc <= 1)
-        {
-            step = 0;
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-void DataLoad_soc_test(void)
-{
-    static uint8_t test_state = 0;
-
-    switch (test_state)
-    {
-    case 0:
-        if (sys_time.isdebugenable == 1)
-        {
-            g_stCellInfoReport.u16Ichg = sys_time.CHG;
-            g_stCellInfoReport.u16IDischg = 0;
-            test_state = 1;
-        }
-        else
-        {
-            g_stCellInfoReport.u16Ichg = 0;
-            g_stCellInfoReport.u16IDischg = sys_time.DSG;
-            test_state = 1;
-        }
-        break;
-    case 1:
-        g_stCellInfoReport.u16Ichg = 0;
-        g_stCellInfoReport.u16IDischg = 0;
-        test_state = 0;
-        break;
-    default:
-        test_state = 0;
-        break;
-    }
-}
 void DataLoad_Current(void)
 {
     UINT16 raw_code;
@@ -790,163 +610,31 @@ void DataLoad_Current(void)
 #endif
 }
 
-static void MonitorAFE_SetStatus(UINT8 num, UINT8 is_ok)
+static void MonitorAFE(UINT8 result)
 {
-    switch (num)
-    {
-    case 0:
-        SystemRuntime_SetAfeStatus(0U, is_ok);
-        break;
-    case 1:
-        SystemRuntime_SetAfeStatus(1U, is_ok);
-        break;
-    default:
-        break;
-    }
-}
-
-static AFE_MONITOR_CH *MonitorAFE_GetChannel(UINT8 num);
-static void MonitorAFE_ReportError(UINT8 num)
-{
-    switch (num)
-    {
-    case 0:
-        System_ERROR_UserCallback(ERROR_AFE1);
-        break;
-    case 1:
-        System_ERROR_UserCallback(ERROR_AFE2);
-        break;
-    default:
-        break;
-    }
-}
-
-static void MonitorAFE_ClearError(UINT8 num)
-{
-    switch (num)
-    {
-    case 0:
+    AFE_MONITOR_RUNTIME *m = &s_data.mon;
+    SystemRuntime_SetAfeStatus(0U, result == 0U);
+    if (result == 0U) {
+        m->fault_count = 0U;
+        m->recover_count = 0U;
+        m->reported = 0U;
         System_ERROR_UserCallback(ERROR_REMOVE_AFE1);
-        break;
-    case 1:
-        System_ERROR_UserCallback(ERROR_REMOVE_AFE2);
-        break;
-    default:
-        break;
+        return;
     }
-}
-
-static void MonitorAFE_Recover(UINT8 num)
-{
-    switch (num)
-    {
-    case 0:
+    if (m->fault_count < 255U) ++m->fault_count;
+    if (m->fault_count >= MONITOR_AFE_FAIL_LIMIT && !m->reported) {
+        m->reported = 1U;
+        System_ERROR_UserCallback(ERROR_AFE1);
+        /* A transient I2C failure is not a MOS trip. Persistent failure
+         * requests a safe state without trusting stale samples. */
+        (void)SH367309_SetMosState(0U, 0U);
+    }
+    if (m->fault_count >= MONITOR_AFE_RECOVER_TRIGGER &&
+        (m->fault_count - MONITOR_AFE_RECOVER_TRIGGER) / MONITOR_AFE_RECOVER_RETRY_STEP == m->recover_count &&
+        m->recover_count < MONITOR_AFE_WAKE_RETRY_LIMIT) {
+        ++m->recover_count;
         InitAFE1();
-        break;
-    case 1:
-        SH367309_Enable_AFE_Wdt_Cadc_Drivers();
-        break;
-    default:
-        break;
     }
-}
-
-static void MonitorAFE_UpdateChannel(UINT8 num, UINT8 result, UINT8 *fault_cnt, UINT8 *wake_cnt)
-{
-    AFE_MONITOR_CH *channel;
-
-    if ((fault_cnt == 0) || (wake_cnt == 0))
-    {
-        return;
-    }
-
-    channel = MonitorAFE_GetChannel(num);
-    if (channel == 0)
-    {
-        return;
-    }
-
-    if (result != 0)
-    {
-        UINT8 recover_slot;
-
-        if (*fault_cnt < 0xFFU)
-        {
-            ++(*fault_cnt);
-        }
-
-        if (*fault_cnt >= MONITOR_AFE_RECOVER_TRIGGER)
-        {
-            recover_slot = (UINT8)((*fault_cnt - MONITOR_AFE_RECOVER_TRIGGER) / MONITOR_AFE_RECOVER_RETRY_STEP);
-            if ((recover_slot == *wake_cnt) && (*wake_cnt < MONITOR_AFE_WAKE_RETRY_LIMIT))
-            {
-                MonitorAFE_Recover(num);
-                ++(*wake_cnt);
-            }
-        }
-
-        if ((*fault_cnt >= MONITOR_AFE_FAIL_LIMIT) && (channel->errorReported == 0U))
-        {
-            Init_Registers(num);
-            channel->errorReported = 1U;
-            MonitorAFE_ReportError(num);
-        }
-
-        MonitorAFE_SetStatus(num, 0);
-    }
-    else
-    {
-        *fault_cnt = 0U;
-        *wake_cnt = 0U;
-        channel->errorReported = 0U;
-
-        MonitorAFE_SetStatus(num, 1);
-        MonitorAFE_ClearError(num);
-    }
-}
-
-static void MonitorAFE_UpdateSleepDelay(UINT8 is_error, UINT16 *delay_tick)
-{
-    if (delay_tick == 0)
-    {
-        return;
-    }
-
-    if (is_error)
-    {
-        if (++(*delay_tick) >= MONITOR_AFE_SLEEP_DELAY_TICKS)
-        {
-            *delay_tick = 0;
-            LowPower_Request(NORMAL_MODE);
-        }
-    }
-    else
-    {
-        *delay_tick = 0;
-    }
-}
-
-static AFE_MONITOR_CH *MonitorAFE_GetChannel(UINT8 num)
-{
-    if (num >= 2U)
-    {
-        return 0;
-    }
-
-    return &s_data.mon.ch[num];
-}
-
-void MonitorAFE(UINT8 num, UINT8 Result)
-{
-    AFE_MONITOR_CH *channel;
-
-    channel = MonitorAFE_GetChannel(num);
-    if (channel != 0)
-    {
-        MonitorAFE_UpdateChannel(num, Result, &channel->faultCnt, &channel->wakeCnt);
-    }
-
-
 }
 
 void open_ctlc(void)
@@ -958,159 +646,73 @@ void close_ctlc(void)
     MCUO_AFE_CTLC = 0;
 }
 
-void new_todo_logi(void)
+static void Protection_Update(void)
 {
-    static uint16_t occ1_rec_cnt = 0;
-    static uint16_t odc1_rec_cnt = 0;
-    // static uint8_t Driver_Element_MOS_CHG = s_system_status.bits.b1Status_MOS_CHG;
-    // static uint8_t DRIVER_ELEMENT_MOS_DSG = s_system_status.bits.b1Status_MOS_DSG;
-    uint8_t Driver_Element_MOS_CHG = 1;
-    uint8_t DRIVER_ELEMENT_MOS_DSG = 1;
-#ifdef __SOC_5_PROTECT_
-    static uint32_t soc_low_cnt = 0;
-#endif
-    // if(g_stCellInfoReport.unMdlFault_Third.all != 0)
-
-    // static bool first = true;
-    charger_detect_and_keyLogi_200ms();
-
-#ifdef __SOC_5_PROTECT_
-    if (g_stCellInfoReport.SocElement.u16Soc <= 5)
-    {
-        if (g_stCellInfoReport.u16Ichg >= 10)
-        {
-            DRIVER_ELEMENT_MOS_DSG = 1;
-            soc_low_cnt = 0;
-        }
-        else
-        {
-            DRIVER_ELEMENT_MOS_DSG = 0;
-            g_stCellInfoReport.unMdlFault_Third.bits.b1SocLow = 1;
-            if (++soc_low_cnt >= (5 * 60 * 60))
-            {
-                soc_low_cnt = 0;
-                LowPower_Request(DEEP_MODE);
-            }
+    static UINT16 chg_recover, dsg_recover;
+    UINT8 chg = 1U, dsg = 1U;
+    if (g_stCellInfoReport.u16Ichg >= AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue) {
+        if (!g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp)
+            FaultWarnRecord2(IchgOcp_Second);
+        g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp = 1U;
+        chg_recover = 0U;
+    }
+    if (g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp &&
+        g_stCellInfoReport.u16IDischg < 10U) {
+        chg = 0U;
+        if (++chg_recover >= 150U) {
+            chg_recover = 0U;
+            g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp = 0U;
         }
     }
-    else
-    {
-        g_stCellInfoReport.unMdlFault_Third.bits.b1SocLow = 0;
-        soc_low_cnt = 0;
+    if (g_stCellInfoReport.u16IDischg >= AFE_Parameters_RS485_Struction.u16IdsgOcp_First.curValue) {
+        if (!g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp)
+            FaultWarnRecord2(IdischgOcp_Second);
+        g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp = 1U;
+        dsg_recover = 0U;
     }
-#endif // __SOC_5_PROTECT_
-    // 增加软件充电过流
-    if (g_stCellInfoReport.u16Ichg >= AFE_Parameters_RS485_Struction.u16IchgOcp_First.curValue)
-    {
-        g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp = 1;
-        FaultWarnRecord2(IchgOcp_Second);
-        occ1_rec_cnt = 0;
-    }
-    if (g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp && g_stCellInfoReport.u16IDischg < 10)
-    {
-        Driver_Element_MOS_CHG = 0;
-        if (++occ1_rec_cnt >= (5 * 30))
-        {
-            occ1_rec_cnt = 0;
-            g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp = 0;
+    if (g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp &&
+        g_stCellInfoReport.u16Ichg < 10U) {
+        dsg = 0U;
+        if (++dsg_recover >= 150U) {
+            dsg_recover = 0U;
+            g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp = 0U;
         }
     }
-
-    if (g_stCellInfoReport.u16IDischg >= AFE_Parameters_RS485_Struction.u16IdsgOcp_First.curValue)
-    {
-        g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp = 1;
-        FaultWarnRecord2(IdischgOcp_Second);
-        odc1_rec_cnt = 0;
-    }
-    if (g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp && g_stCellInfoReport.u16Ichg < 10)
-    {
-        DRIVER_ELEMENT_MOS_DSG = 0;
-        if (odc1_rec_cnt++ >= (5 * 30))
-        {
-            odc1_rec_cnt = 0;
-            g_stCellInfoReport.unMdlFault_Second.bits.b1IdischgOcp = 0;
-        }
-    }
-
-    // switch (occ1_ararm_state)
-    // {
-    // case 0:
-    //     if (g_stCellInfoReport.unMdlFault_Second.bits.b1IchgOcp)
-    //     {
-    //         FaultWarnRecord2(IchgOcp_Second);
-    //         Driver_Element_MOS_CHG = 0;
-    //         occ1_ararm_state = 1;
-    //     }
-    //     break;
-
-    // default:
-    //     break;
-    // }
-
-    if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp ||
-        g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp ||
-        g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp ||
-        g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp)
-    {
-        Driver_Element_MOS_CHG = 0;
-        if (g_stCellInfoReport.u16IDischg >= 10)
-            Driver_Element_MOS_CHG = 1;
-    }
-    if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp ||
-        g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp ||
-        g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp ||
-        g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp ||
-        SH367309_Reg_Store.REG_BSTATUS1.bits.SC)
-    {
-        DRIVER_ELEMENT_MOS_DSG = 0;
-        if (g_stCellInfoReport.u16Ichg >= 10)
-            DRIVER_ELEMENT_MOS_DSG = 1;
-    }
-
-    // 软件控制mos的逻辑
-    if (s_system_status.bits.b1Status_MOS_CHG != Driver_Element_MOS_CHG)
-    {
-        // log_w();
-        sys_time.cnt_enter_chg_open++;
-        SH367309_DriverMos_Ctrl(GPIO_CHG, Driver_Element_MOS_CHG);
-    }
-    if (s_system_status.bits.b1Status_MOS_DSG != DRIVER_ELEMENT_MOS_DSG)
-    {
-        // log_w();
-        sys_time.cnt_enter_dsg_open++;
-        SH367309_DriverMos_Ctrl(GPIO_DSG, DRIVER_ELEMENT_MOS_DSG);
-    }
+    if ((g_stCellInfoReport.unMdlFault_Third.bits.b1CellOvp ||
+         g_stCellInfoReport.unMdlFault_Third.bits.b1IchgOcp ||
+         g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgOtp ||
+         g_stCellInfoReport.unMdlFault_Third.bits.b1CellChgUtp) &&
+         g_stCellInfoReport.u16IDischg < 10U) chg = 0U;
+    if ((g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp ||
+         g_stCellInfoReport.unMdlFault_Third.bits.b1IdischgOcp ||
+         g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgOtp ||
+         g_stCellInfoReport.unMdlFault_Third.bits.b1CellDischgUtp) &&
+         g_stCellInfoReport.u16Ichg < 10U) dsg = 0U;
+    if (SH367309_Reg_Store.REG_BSTATUS1.bits.SC) dsg = 0U;
+    if (AFE_PARAM_WRITE_Flag) { chg = 0U; dsg = 0U; }
+    (void)SH367309_SetMosState(chg, dsg);
 }
 
 void App_AFEGet(void)
 {
-    UINT8 sample_error;
-    if (0U == SysTime_Take200msTaskPeriod())
-        return;
-
+    static UINT8 config_delay;
+    UINT8 error;
+    if (!SysTime_Take200msTaskPeriod()) return;
     MCUO_DEBUG_LED1 = !MCUO_DEBUG_LED1;
-    sample_error = UpdateVoltageFromBqMaximo();
-    MonitorAFE(0, sample_error);
-
-    DataLoad_CellVolt();
-    DataLoad_CellVoltMaxMinFind();
-    DataLoad_Temperature();
-    DataLoad_TemperatureMaxMinFind();
-    DataLoad_Current();
-    // DataLoad_soc_test();
-    // test_Autocurrent_cycle();
-
-    App_SH367309();
-    new_todo_logi();
-    App_SOC(sample_error == 0U);
-
-#ifdef VCELL_DISP_TEST
-    // {
-    //     g_stCellInfoReport.u16VCell[27] = g_stLowPowerRtcStatus.test_sample_voltage;
-    //     g_stCellInfoReport.u16VCell[28] = g_stLowPowerRtcStatus.last;
-    //     g_stCellInfoReport.u16VCell[29] = g_stLowPowerRtcStatus.cycles;
-    //     g_stCellInfoReport.u16VCell[30] = g_stLowPowerRtcStatus.sleep;
-    // }
-    g_stCellInfoReport.u16VCell[31] = sys_time.rtc_sec_cnt;
-#endif
+    if (config_delay) --config_delay;
+    if (AFE_PARAM_WRITE_Flag && !config_delay) {
+        if (!SH367309_UpdataAfeConfig()) config_delay = 5U;
+    }
+    error = AFE_ReadSample();
+    if (!error) {
+        DataLoad_CellVolt();
+        DataLoad_CellVoltMaxMinFind();
+        DataLoad_Temperature();
+        DataLoad_TemperatureMaxMinFind();
+        DataLoad_Current();
+        error = !App_SH367309_Monitor();
+    }
+    if (!error) Protection_Update();
+    App_SOC(error == 0U);
+    MonitorAFE(error);
 }

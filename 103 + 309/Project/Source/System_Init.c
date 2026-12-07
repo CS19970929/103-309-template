@@ -220,7 +220,8 @@ UINT8 SysTime_Take200msTaskPeriod(void)
 	__disable_irq();
 	if (s_u8Sys200msPendingPeriods != 0U)
 	{
-		s_u8Sys200msPendingPeriods--;
+		/* Do not re-integrate the same AFE conversion for a missed period. */
+        s_u8Sys200msPendingPeriods = 0U;
 		has_period = 1U;
 	}
 

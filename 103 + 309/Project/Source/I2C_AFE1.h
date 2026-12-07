@@ -99,7 +99,7 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf);
 UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf);
 void InitAFE1_Sleep(UINT8 mode);
 void InitAFE1(void);
-UINT8 UpdateVoltageFromBqMaximo(void);
+UINT8 AFE_ReadSample(void);
 
 void initAFE1_IIC(void);
 

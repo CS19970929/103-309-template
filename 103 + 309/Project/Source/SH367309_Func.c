@@ -180,27 +180,29 @@ UINT8 SH367309_SC_DelayT_Set(void)
 	return result;
 }
 
+UINT8 SH367309_SetMosState(UINT8 charge, UINT8 discharge)
+{
+    MTP_REG_CONF next = SH367309_Reg_Store.REG_MTP_CONF;
+    next.bits.CADCON = 1U;
+    next.bits.CHGMOS = charge != 0U;
+    next.bits.DSGMOS = discharge != 0U;
+    if (next.all == SH367309_Reg_Store.REG_MTP_CONF.all) return 1U;
+    if (!MTPWrite(MTP_CONF, 1U, &next.all)) return 0U;
+    SH367309_Reg_Store.REG_MTP_CONF = next;
+    return 1U;
+}
+
 void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
 {
-	switch (Type)
-	{
-	case GPIO_PreCHG:
-		SH367309_Reg_Store.REG_MTP_CONF.bits.PCHMOS = OnOFF;
-		break;
-
-	case GPIO_CHG:
-		SH367309_Reg_Store.REG_MTP_CONF.bits.CHGMOS = OnOFF;
-		break;
-
-	case GPIO_DSG:
-		SH367309_Reg_Store.REG_MTP_CONF.bits.DSGMOS = OnOFF;
-		break;
-
-	default:
-		break;
-	}
-
-	MTPWrite(MTP_CONF, 1, &SH367309_Reg_Store.REG_MTP_CONF.all);
+    MTP_REG_CONF next = SH367309_Reg_Store.REG_MTP_CONF;
+    switch (Type) {
+    case GPIO_PreCHG: next.bits.PCHMOS = OnOFF != 0U; break;
+    case GPIO_CHG: next.bits.CHGMOS = OnOFF != 0U; break;
+    case GPIO_DSG: next.bits.DSGMOS = OnOFF != 0U; break;
+    default: return;
+    }
+    if (MTPWrite(MTP_CONF, 1U, &next.all))
+        SH367309_Reg_Store.REG_MTP_CONF = next;
 }
 
 static void SH367309_RecordFaultOnActive(UINT8 *latched, UINT8 active, enum FaultFlag fault)
@@ -292,67 +294,26 @@ void Fault_ChangeToMCU(void)
 	SH367309_RecordFaultOnActive(&su8_CellDsgOtp_Flag, SH367309_Reg_Store.REG_BSTATUS2.bits.OTD, CellDsgOTp_Third);
 }
 
-void App_SH367309_Monitor(void)
+UINT8 App_SH367309_Monitor(void)
 {
-	static UINT8 su8_EEPR_WR_Flag = 0;
-	// if(MTPRead(MTP_BSTATUS1, 3, &SH367309_Reg_Store.REG_BSTATUS1.all)) {
-	if (MTPRead(MTP_BALANCEH, 5, &SH367309_Reg_Store.u8_MTP_BALANCEH))
-	{
-		// g_stCellInfoReport.u16BalanceFlag1 = SH367309_Reg_Store.u8_MTP_BALANCEL;
-		// g_stCellInfoReport.u16BalanceFlag2 = SH367309_Reg_Store.u8_MTP_BALANCEH;
-		SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
-								   SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
-
-		Fault_ChangeToMCU();
-		// 观察类型，不能被置位，置位说明有问题，配置不对
-		// SH367309_Reg_Store.REG_BSTATUS1.bits.PF;
-		// SH367309_Reg_Store.REG_BSTATUS1.bits.WDT;
-		// SH367309_Reg_Store.REG_BSTATUS3.bits.L0V;
-		// SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR;
-		switch (su8_EEPR_WR_Flag)
-		{
-		case 0:
-			if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
-			{
-				System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-				su8_EEPR_WR_Flag = 1;
-			}
-			break;
-		case 1:
-			// 负载断开(DSGD管教电平低于VDSGD)，持续时间超过负载释放延时tD1，现在设置为2s
-			if (!SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
-			{
-				su8_EEPR_WR_Flag = 0;
-			}
-			break;
-		default:
-			break;
-		}
-
-		if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
-		{
-			System_ERROR_UserCallback(ERROR_SPI);
-		}
-
-		if (SH367309_Reg_Store.REG_BSTATUS1.bits.WDT)
-		{
-			System_ERROR_UserCallback(ERROR_UPPER);
-		}
-
-		if (SH367309_Reg_Store.REG_BSTATUS3.bits.L0V)
-		{
-			System_ERROR_UserCallback(ERROR_CLIENT);
-		}
-	}
-	else
-	{
-		// 读取失败，要做点什么事情？
-		// 进入深度休眠咯？
-	}
-}
-
-void App_SH367309(void)
-{
-	App_SH367309_Monitor();
-	SH367309_UpdataAfeConfig();
+    UINT8 regs[6];
+    if (!MTPRead(MTP_CONF, sizeof(regs), regs)) return 0U;
+    SH367309_Reg_Store.REG_MTP_CONF.all = regs[0];
+    SH367309_Reg_Store.u8_MTP_BALANCEH = regs[1];
+    SH367309_Reg_Store.u8_MTP_BALANCEL = regs[2];
+    SH367309_Reg_Store.REG_BSTATUS1.all = regs[3];
+    SH367309_Reg_Store.REG_BSTATUS2.all = regs[4];
+    SH367309_Reg_Store.REG_BSTATUS3.all = regs[5];
+    SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
+                               SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
+    Fault_ChangeToMCU();
+    if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
+        System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+    if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
+        System_ERROR_UserCallback(ERROR_SPI);
+    if (SH367309_Reg_Store.REG_BSTATUS1.bits.WDT)
+        System_ERROR_UserCallback(ERROR_UPPER);
+    if (SH367309_Reg_Store.REG_BSTATUS3.bits.L0V)
+        System_ERROR_UserCallback(ERROR_CLIENT);
+    return 1U;
 }

@@ -10,7 +10,7 @@ void DataLoad_Current(void);
 
 UINT8 RtcSleep_AfePortUpdateRtcData(void)
 {
-    if (UpdateVoltageFromBqMaximo()) return 0U;
+    if (AFE_ReadSample()) return 0U;
     DataLoad_CellVolt();
     DataLoad_CellVoltMaxMinFind();
     DataLoad_Temperature();
@@ -30,10 +30,7 @@ UINT8 RtcSleep_AfePortHasCurrentWake(enum irqWakeup *source)
 UINT8 RtcSleep_AfePortHasAfeWake(enum irqWakeup *source)
 {
     UINT8 active = 1U;
-    if (MTPRead(MTP_BALANCEH, 5, &SH367309_Reg_Store.u8_MTP_BALANCEH)) {
-        SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
-                                   SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
-        Fault_ChangeToMCU();
+    if (App_SH367309_Monitor()) {
         active = g_stCellInfoReport.unMdlFault_Third.all != 0U ||
                  g_stCellInfoReport.unMdlFault_Second.all != 0U ||
                  SH367309_Reg_Store.REG_BSTATUS1.bits.SC;

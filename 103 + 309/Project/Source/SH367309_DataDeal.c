@@ -37,7 +37,7 @@ int Choose_Right_Value(UINT16 cur_Value, const UINT16 *AFE_list)
 	return i;
 }
 
-void Refresh_Parameters(void)
+static bool Refresh_Parameters(void)
 {
 	int i = 0;
 	int temp = 0;
@@ -49,7 +49,7 @@ void Refresh_Parameters(void)
 		SH367309_Reg_Store.TR_ResRef = 680 + 5 * (TR & 0x7F);
 		ucMTPBuffer[25] = TR & 0x7F;
 		memcpy((UINT8 *)&AFE_ROM_PARAMETERS_Struction, ucMTPBuffer, 26);
-	}
+	} else return false;
 
 	g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000) / OtherElement.u16Sys_CS_Res;
 
@@ -88,7 +88,7 @@ void Refresh_Parameters(void)
 
 	temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Second.curValue * 100 / g_u32CS_Res_AFE;
 	AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1V = Choose_Right_Value(temp, s_sh_afe_ocd1v_occv);
-	temp = AFE_Parameters_RS485_Struction.u16IchgOcp_Filter_Second.curValue * 10;
+	temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Filter_Second.curValue * 10;
 	AFE_ROM_PARAMETERS_Struction.m0CH_0DH.OCD1T = Choose_Right_Value(temp, s_sh_afe_ocd1t);
 
 	// temp = AFE_Parameters_RS485_Struction.u16IdsgOcp_Second.curValue * 100 / g_u32CS_Res_AFE;
@@ -121,6 +121,7 @@ void Refresh_Parameters(void)
 		temp = iSheldTemp_10K_NTC[AFE_TEMPERATURE[i]];
 		*(((UINT8 *)&AFE_ROM_PARAMETERS_Struction.m11H_19H) + i) = (UINT8)(((UINT32)temp << 9) / ((UINT32)SH367309_Reg_Store.TR_ResRef + temp));
 	}
+    return true;
 }
 
 static void AFE_CopyCurValues(UINT16 *values)
@@ -156,107 +157,40 @@ static UINT8 AFE_SaveCurValuesToFlash(void)
 	return StorageFlash_SaveAfeData(values, AFE_PARAMETES_TOTAL_LENGTH);
 }
 
-bool Write_Parameters(void)
-{
-	int i = 0;
-	UINT8 temp[26] = {0};
-	UINT8 verify[26] = {0};
-	UINT8 *P = (UINT8 *)&AFE_ROM_PARAMETERS_Struction;
-
-	if (!MTPRead(0x00, 25, temp))
-	{
-		return false;
-	}
-
-	for (i = 0; i < 25; i++)
-	{
-		if ((temp[i] != P[i]) && !MTPWriteROM((UINT8)i, 1, P + i))
-		{
-			return false;
-		}
-	}
-
-	if (!MTPRead(0x00, 25, verify))
-	{
-		return false;
-	}
-
-	for (i = 0; i < 25; i++)
-	{
-		if (verify[i] != P[i])
-		{
-			System_ERROR_UserCallback(ERROR_AFE1);
-			return false;
-		}
-	}
-
-	return true;
-}
-
 bool SH367309_UpdataAfeConfig(void)
 {
-	bool ret = false;
-	UINT8 isdiff = 0;
-	UINT8 can_compare = 0;
-
-	if (AFE_PARAM_WRITE_Flag)
-	{
-		AFE_PARAM_WRITE_Flag = 0;
-		Refresh_Parameters();
-		{
-			int i = 0;
-			UINT8 temp[26] = {0};
-			UINT8 *P = (UINT8 *)&AFE_ROM_PARAMETERS_Struction;
-
-			if (MTPRead(0x00, 25, temp))
-			{
-				can_compare = 1;
-				for (i = 0; i < 25; i++)
-				{
-					if (temp[i] != P[i])
-					{
-						isdiff = 1;
-						break;
-					}
-				}
-			}
-		}
-
-		if (!can_compare)
-		{
-			AFE_PARAM_WRITE_Flag = 1;
-			return false;
-		}
-
-		if (isdiff)
-		{
-			MCUO_AFE_VPRO = 1;
-			Delay1ms(20);
-			Feed_IWatchDog;
-
-			ret = Write_Parameters();
-
-			Feed_IWatchDog;
-			MCUO_AFE_VPRO = 0;
-			Delay1ms(1);
-
-			AFE_Reset();
-			Delay1ms(5);
-			AFE_IsReady();
-			// SH367309_Enable_AFE_Wdt_Cadc_Drivers();
-			MosStartup_ApplyInitialState();
-			if (!ret)
-			{
-				AFE_PARAM_WRITE_Flag = 1;
-			}
-		}
-		else
-		{
-			ret = true;
-		}
-	}
-
-	return ret;
+    UINT8 current[25], verify[25], i;
+    UINT8 *desired = (UINT8 *)&AFE_ROM_PARAMETERS_Struction;
+    bool ok = true;
+    if (!AFE_PARAM_WRITE_Flag) return true;
+    if (!Refresh_Parameters() || !MTPRead(0x00, sizeof(current), current))
+        return false;
+    if (memcmp(current, desired, sizeof(current)) != 0) {
+        /* AFE parameter update may reset the chip; do not open MOS here. */
+        SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
+        SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
+        MCUO_AFE_VPRO = 1;
+        Delay1ms(20);
+        for (i = 0U; i < sizeof(current); ++i) {
+            Feed_IWatchDog;
+            if (current[i] != desired[i] && !MTPWriteROM(i, 1U, desired + i)) {
+                ok = false;
+                break;
+            }
+        }
+        MCUO_AFE_VPRO = 0;
+        Delay1ms(1);
+        if (!ok || !MTPRead(0x00, sizeof(verify), verify) ||
+            memcmp(verify, desired, sizeof(verify)) != 0) return false;
+        AFE_Reset();
+        Delay1ms(5);
+        if (AFE_IsReady()) return false;
+    }
+    if (!MTPRead(MTP_CONF, 1U, &SH367309_Reg_Store.REG_MTP_CONF.all))
+        return false;
+    if (!SH367309_SetMosState(0U, 0U)) return false;
+    AFE_PARAM_WRITE_Flag = 0;
+    return true;
 }
 
 UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
