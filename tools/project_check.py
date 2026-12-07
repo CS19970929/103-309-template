@@ -56,7 +56,9 @@ def main():
     require(all(0x0801C000 <= v and v + 1024 <= 0x0801F000
                 and v % 1024 == 0 for v in pages), "storage page alignment/range")
     require(addr("FLASH_ADDR_APP_START") == 0x08004800, "APP start")
-    for filename in ("EEPROM.c", "EEPROM.h", "UpgradeParamPolicy.h", "Heat_Cool.c"):
+    for filename in ("EEPROM.c", "EEPROM.h", "UpgradeParamPolicy.h", "Heat_Cool.c",
+                     "I2C_AFE1.c", "SH367309_Func.c", "SH367309_DataDeal.c",
+                     "MosStartup.c", "ShortFunc.c", "rtc_sleep.c", "SleepDeal.c", "LowPowerSleep.c"):
         require(not (SRC / filename).exists(), "removed " + filename)
     for error in errors:
         print("ERROR:", error)

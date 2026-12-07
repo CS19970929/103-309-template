@@ -232,7 +232,5 @@ void AfeCurrent_StartupZeroCal(void);
 INT32 AfeCurrent_GetMeasuredCurrent_mA(void);
 INT32 AfeCurrent_GetCurrent_mA(void);
 void AfeCurrent_GetDiagnostics(AFE_CURRENT_DIAG *diag);
-void open_ctlc(void);
-void close_ctlc(void);
 
 #endif	/* DATADEAL_SYS_H */

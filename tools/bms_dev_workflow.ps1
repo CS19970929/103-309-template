@@ -134,6 +134,7 @@ try {
 
         Invoke-LoggedStep "SOC host C tests" {
             Invoke-Python -PyArgs @("tools\run_soc_host_c_test.py")
+            Invoke-Python -PyArgs @("tools\run_protection_host_c_test.py")
         }
 
         Invoke-LoggedStep "Current calibration host C tests" {

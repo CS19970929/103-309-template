@@ -24,10 +24,8 @@ void Runtime_Boot(void)
 	InitData_SOC();
 
 	InitTimer();
-	__enable_irq();
-
-
 	InitUSART_CommonUpper();
+	__enable_irq();
 
 	SystemRuntime_MarkBootReady();
 	SystemRuntime_SetProjectVersion(1U);

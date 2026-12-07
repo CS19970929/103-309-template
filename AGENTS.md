@@ -8,7 +8,7 @@
 - MCU 外设实现必须以仓库内 `103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0` 的头文件、驱动源码和当前工程已有实现为依据；禁止凭 STM32F0、其他 STM32F1 型号或 HAL 经验猜测。
 - 当前 AFE 路径以 `SH367309` 为主，真实行为以 `sh367309.c/h` 和相关端口实现为准。
 - `firmware/comm_tool_f103ret6` 是独立的 STM32F103RET6 通信工具固件，使用其自己的 Keil 工程、地址布局和 STM32F10x StdPeriph 配置；不得与主 BMS 固件参数混用。
-- 已知需要核对的硬件差异：主工程名含 `103RCT6`，Keil `Device` 为 `STM32F103C8`，而持久化地址位于 `0x08010000` 以上且代码检查 Flash 容量至少为 128 KB。修改器件、Flash 容量、链接布局或擦除页大小前，必须核实实物丝印、容量寄存器和量产硬件，不得根据文件名或 Keil 选项单独下结论。
+- 已知需要核对的硬件差异：主工程名含 `103RCT6`，Keil `Device` 为 `STM32F103C8`，而持久化地址位于 `0x08010000` 以上且代码检查 Flash 容量为 128 KiB，且当前布局要求 1 KiB 擦除页。修改器件、Flash 容量、链接布局或擦除页大小前，必须核实实物丝印、容量寄存器和量产硬件，不得根据文件名或 Keil 选项单独下结论。
 - 产品型号、板号和发布版本必须从当前配置、工程文件或用户输入确认；不要仅凭目录名推断。
 
 ## 默认工作方式
@@ -39,15 +39,15 @@
 
 - IAP 起始地址为 `0x08000000`，主 BMS App 起始地址为 `0x08004800`；地址定义以 `Flash.h`、Keil 工程和 scatter 文件三者一致为准。
 - 当前参数与状态存储位于 `0x0801C000`～`0x0801EFFF`，具体 slot、页面大小和格式以 `103 + 309/Project/Source/Flash.h`、`Flash.c`、`ConfigStore.c` 为准。
-- AFE/RW/SOC/SN 记录包含 magic、版本、长度、sequence 和 CRC；日志为独立 8 字节记录。格式变化直接独立初始化，不迁移旧数据；仍须验证双页切换、写后校验和掉电一致性。
-- 参数刷新由 `PROJECT_CFG_REFRESH_DEFAULTS` 和自动 Build ID 控制。AFE/RW 各自记录刷新身份；默认保留兼容格式参数，SOC、日志及 SN 不参与参数刷新。
-- SOC 快照使用 D008 `SocSnapshot`，不迁移旧格式。AFE、参数、SOC、日志和 SN 独立存储；硬件/软件版本由固件定义。
+- CONFIG/SOC/SN 记录包含 magic、版本、长度、sequence 和 CRC；日志为独立 8 字节记录。格式变化直接独立初始化，不迁移旧数据；仍须验证双页切换、写后校验和掉电一致性。
+- 参数刷新由 `PROJECT_CFG_REFRESH_DEFAULTS` 和自动 Build ID 控制。CONFIG 记录刷新身份；默认保留兼容格式参数，SOC、日志及 SN 不参与参数刷新。
+- SOC 快照使用 D008 `SocSnapshot`，不迁移旧格式。CONFIG（合并 AFE 和软件保护）、SOC、日志和 SN 独立存储；硬件/软件版本由固件定义。
 - 修改 Flash 地址、页大小、参数数量、CRC、版本字段或升级策略属于安全边界变化，必须同步最相关文档或脚本并完成针对性验证。
 
 ## 低功耗与唤醒
 
-- 运行模式为 RUN（NO_SLEEP）、RTC（HICCUP_MODE）、深睡（DEEP_MODE）；NORMAL_MODE 仅为旧命令入口别名。RTC 巡检有异常返回 RUN，深睡关闭 RTC 唤醒并保存 SOC/日志。
-- 低功耗改动必须沿 `rtc_sleep.*`、`SleepDeal.*`、`LowPowerSleep.*` 和对应 port/AFE 实现核对进入条件、AFE 睡眠、SOC/运行时保存、CAN/串口状态及唤醒恢复。
+- 运行模式为 `BMS_RUN`、`BMS_RTC`、`BMS_STOP`。RTC 巡检有异常返回 RUN，深睡关闭 RTC 唤醒并保存 SOC/日志。
+- 低功耗改动必须沿 `power.c/h`、RTC/BSP、`sh367309.c/h` 实现核对进入条件、AFE 睡眠、SOC/运行时保存、CAN/串口状态及唤醒恢复。
 - 已配置的唤醒相关路径包括 RTC、按键/MCU_WAKE、充电器/电流、AFE 以及 UART1/RS485；具体启用条件必须以编译配置和当前代码为准。
 - 必须验证无效唤醒回睡、充电唤醒、通信唤醒、低电压强制休眠、watchdog、外设恢复和复位后标志恢复。
 

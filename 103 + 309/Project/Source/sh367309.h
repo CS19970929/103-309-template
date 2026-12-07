@@ -98,7 +98,6 @@ extern AFEDATA Registers_AFE1;
 UINT8 MTPWrite(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf);
 UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf);
 UINT8 MTPWriteROM(UINT8 WrAddr, UINT8 Length, UINT8 *WrBuf);
-void InitAFE1_Sleep(UINT8 mode);
 void InitAFE1(void);
 UINT8 AFE_ReadSample(void);
 
@@ -348,10 +347,9 @@ UINT8 AFE_IsReady(void);
 void AFE_Reset(void);
 
 void AFE_Sleep(void);
+UINT8 AFE_ForceOutputsOff(void);
 
-void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF);
 bool SH367309_UpdataAfeConfig(void);
-void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void);
 
 
 UINT8 App_SH367309_Monitor(void);

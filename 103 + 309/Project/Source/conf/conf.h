@@ -137,13 +137,6 @@
 #define AFE_ODC2       		(450) 
 #endif	
 
-typedef enum GPIO_TYPE {
-	GPIO_PreCHG = 0,
-	GPIO_CHG,
-	GPIO_DSG,
-	GPIO_MAIN,
-}GPIO_Type;
-
 typedef struct
 {
   uint32_t    can_rcv_cnt_test;

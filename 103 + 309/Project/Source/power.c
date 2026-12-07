@@ -68,13 +68,13 @@ void Power_Boot(void)
 uint8_t Power_WokeFromStop(void) { return woke_from_stop; }
 void Power_RecordComm(void) { ++comm_count; }
 
-void Power_RequestStop(void)
+static void request_stop(uint8_t manual)
 {
-    if (!stop_requested) {
-        stop_requested=1U;
-        stop_tick=SysTime_Get10msTickCount();
-    }
+    if (!stop_requested) stop_tick=SysTime_Get10msTickCount();
+    if (manual || !stop_requested) stop_requested=manual?2U:1U;
 }
+
+void Power_RequestStop(void) { request_stop(1U); }
 
 static void enter_deep(void)
 {
@@ -92,11 +92,8 @@ static void enter_deep(void)
         if (LogRecord_Flush()) break;
         Feed_IWatchDog;
     }
-    (void)AFE_SetBalance(0U);
-    (void)SH367309_SetMosState(0U,0U);
-    boot_flag_write(FLASH_DEEP_SLEEP_VALUE);
-    InitAFE1_Sleep(0U);
     AFE_Sleep();
+    boot_flag_write(FLASH_DEEP_SLEEP_VALUE);
     MCU_RESET();
 }
 
@@ -140,7 +137,7 @@ static bool low_update(void)
     if (kind!=low_kind) { g_power.low_seconds=0U; low_kind=kind; }
     if (kind==LOW_NONE) { low_reset(); return false; }
     if (g_power.low_seconds<limit) ++g_power.low_seconds;
-    if (g_power.low_seconds>=limit) Power_RequestStop();
+    if (g_power.low_seconds>=limit) request_stop(0U);
     return true;
 }
 
@@ -193,6 +190,13 @@ void Power_Process(void)
     if (AppUpgrade_IsPending()) return;
     /* A manual/automatic request gets a bounded ACK window; never blocks IAP. */
     if (stop_requested) {
+        INT32 ma=AfeCurrent_GetCurrent_mA();
+        if (stop_requested==1U && (charger_present() ||
+            ma>=CURRENT_DEADBAND_MA || ma<=-(INT32)CURRENT_DEADBAND_MA)) {
+            stop_requested=0U;
+            low_reset(); storage_seconds=0U; g_power.idle_seconds=0U;
+            return;
+        }
         if ((!Sci_IsAnyPortBusy() && !Can_IsBusy()) ||
             (uint32_t)(SysTime_Get10msTickCount()-stop_tick)>=STOP_ACK_TICKS)
             enter_deep();
@@ -207,11 +211,11 @@ void Power_Process(void)
     low=low_update();
     if (System_ERROR_UserCallback(ERROR_STATUS_EEPROM_STORE)) {
         if (storage_seconds<STORAGE_FAIL_SECONDS) ++storage_seconds;
-        if (storage_seconds>=STORAGE_FAIL_SECONDS) Power_RequestStop();
+        if (storage_seconds>=STORAGE_FAIL_SECONDS) request_stop(0U);
         low=true;
     } else storage_seconds=0U;
 #ifdef _DI_SWITCH_SYS_ONOFF
-    if (MCUI_ENI_DI1!=0 && !(reason&(BLOCK_COMM|BLOCK_FLASH))) Power_RequestStop();
+    if (MCUI_ENI_DI1!=0 && !(reason&(BLOCK_COMM|BLOCK_FLASH))) request_stop(0U);
 #endif
     if (stop_requested || low || reason) { g_power.idle_seconds=0U; return; }
     if (++g_power.idle_seconds>=sys_time.time_enter_rtc) {

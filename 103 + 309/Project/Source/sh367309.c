@@ -549,28 +549,6 @@ UINT8 MTPRead(UINT8 RdAddr, UINT8 Length, UINT8 *RdBuf)
 	return result;
 }
 
-// 0为sleep模式，1为idle模式
-void InitAFE1_Sleep(UINT8 mode)
-{
-	GPIO_InitTypeDef GPIO_InitStructure;
-
-	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_8 | GPIO_Pin_9;
-	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
-	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
-	GPIO_Init(GPIOB, &GPIO_InitStructure);
-	GPIO_SetBits(GPIOB, GPIO_Pin_8 | GPIO_Pin_9); // 输出高
-
-	AFE_IsReady();
-	// 因为已经初始化过了，休眠的时候调用，不需要再次初始化参数
-	// 这玩意会复位模拟前端，导致MOS开关打开关闭反复
-	// SH367309_UpdataAfeConfig();
-
-	if (mode)
-	{
-		SH367309_Enable_AFE_Wdt_Cadc_Drivers();
-	}
-}
-
 void initAFE1_IIC(void)
 {
 	GPIO_InitTypeDef GPIO_InitStructure;
@@ -592,14 +570,13 @@ Others:
 void InitAFE1(void)
 {
 	initAFE1_IIC();
-	close_ctlc();
+	MCUO_AFE_CTLC=0;
 
 	AFE_Reset();
     if (!AFE_PARAM_WRITE_Flag) AFE_RequestConfig();
     if (AFE_IsReady() || !SH367309_UpdataAfeConfig()) {
-        SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
-        SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
-        open_ctlc();
+        (void)AFE_ForceOutputsOff();
+        MCUO_AFE_CTLC=1;
         return;
     }
 
@@ -610,7 +587,7 @@ void InitAFE1(void)
 	 */
 	AfeCurrent_StartupZeroCal();
 
-	open_ctlc();
+	MCUO_AFE_CTLC=1;
     /* Protection_Update opens the requested MOS after a valid sample. */
 }
 
@@ -709,8 +686,15 @@ void AFE_Reset(void)
 // 进入休眠模式
 void AFE_Sleep(void)
 {
-	SH367309_Reg_Store.REG_MTP_CONF.bits.SLEEP = 1;
-	MTPWrite(MTP_CONF, 1, &SH367309_Reg_Store.REG_MTP_CONF.all);
+    MTP_REG_CONF next;
+    initAFE1_IIC();
+    (void)AFE_ForceOutputsOff();
+    next=SH367309_Reg_Store.REG_MTP_CONF;
+    next.bits.CHGMOS=0U;
+    next.bits.DSGMOS=0U;
+    next.bits.PCHMOS=0U;
+    next.bits.SLEEP=1U;
+    (void)MTPWrite(MTP_CONF,1U,&next.all);
 }
 
 // 1，出问题，同时上报系统AFE错误
@@ -749,51 +733,42 @@ UINT8 AFE_IsReady(void)
 	return result;
 }
 
-/*******************************************************************************
-Function:EnableAFEWdtCadc()
-Description:使能CHG&DSG&PCHG输出，且使能WDT和CADC模块
-Input:
-Output:
-Others:
-*******************************************************************************/
-void SH367309_Enable_AFE_Wdt_Cadc_Drivers(void)
-{
-	// ucMTP_CONF |= 0x04;						//开启看门狗，不开看门狗行不行
-	// 结论，可以不开启。看门狗溢出，操作是
-	// 1，关闭充放电MOS和预充MOS
-	// 2，清除均衡
-	// 两者对于目前使用情况意义不大，休眠带电不允许开，MCU控驱动没意义
-	// 30x是需要开的，因为是自己的保护体系，这个309用的是他自己的体系，所以就算出问题
-	// 看门狗不关，他自己的保护体系判断是否关MOS，风险也不大。
-	SH367309_Reg_Store.REG_MTP_CONF.bits.CADCON = 1; // 开启CADC
-	SH367309_Reg_Store.REG_MTP_CONF.bits.CHGMOS = 1; // 充电MOS由AFE硬件控制
-	SH367309_Reg_Store.REG_MTP_CONF.bits.DSGMOS = 1; // 放电MOS由AFE硬件控制
-	MTPWrite(MTP_CONF, 1, &SH367309_Reg_Store.REG_MTP_CONF.all);
-}
-
 UINT8 SH367309_SetMosState(UINT8 charge, UINT8 discharge)
 {
     MTP_REG_CONF next = SH367309_Reg_Store.REG_MTP_CONF;
     next.bits.CADCON = 1U;
     next.bits.CHGMOS = charge != 0U;
     next.bits.DSGMOS = discharge != 0U;
+    next.bits.PCHMOS = 0U;
     if (next.all == SH367309_Reg_Store.REG_MTP_CONF.all) return 1U;
     if (!MTPWrite(MTP_CONF, 1U, &next.all)) return 0U;
     SH367309_Reg_Store.REG_MTP_CONF = next;
     return 1U;
 }
 
-void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
+/* For shutdown, persistent communication faults, and ROM programming,
+ * do not claim success from a stale cached command. Both outputs are
+ * attempted independently; IAP remains a best-effort caller. */
+UINT8 AFE_ForceOutputsOff(void)
 {
-    MTP_REG_CONF next = SH367309_Reg_Store.REG_MTP_CONF;
-    switch (Type) {
-    case GPIO_PreCHG: next.bits.PCHMOS = OnOFF != 0U; break;
-    case GPIO_CHG: next.bits.CHGMOS = OnOFF != 0U; break;
-    case GPIO_DSG: next.bits.DSGMOS = OnOFF != 0U; break;
-    default: return;
+    MTP_REG_CONF next=SH367309_Reg_Store.REG_MTP_CONF,verify;
+    UINT8 zero[2]={0U,0U},balance[2],mos_ok=0U,balance_ok=0U;
+    if (MTPRead(MTP_CONF,1U,&verify.all)) next=verify;
+    next.bits.CHGMOS=0U;
+    next.bits.DSGMOS=0U;
+    next.bits.PCHMOS=0U;
+    if (MTPWrite(MTP_CONF,1U,&next.all) && MTPRead(MTP_CONF,1U,&verify.all)) {
+        SH367309_Reg_Store.REG_MTP_CONF=verify;
+        mos_ok=!verify.bits.CHGMOS && !verify.bits.DSGMOS && !verify.bits.PCHMOS;
     }
-    if (MTPWrite(MTP_CONF, 1U, &next.all))
-        SH367309_Reg_Store.REG_MTP_CONF = next;
+    if (MTPWrite(MTP_BALANCEH,2U,zero) && MTPRead(MTP_BALANCEH,2U,balance)) {
+        SH367309_Reg_Store.u8_MTP_BALANCEH=balance[0];
+        SH367309_Reg_Store.u8_MTP_BALANCEL=balance[1];
+        g_stCellInfoReport.u16BalanceFlag1=balance[1];
+        g_stCellInfoReport.u16BalanceFlag2=balance[0];
+        balance_ok=!balance[0] && !balance[1];
+    }
+    return mos_ok && balance_ok;
 }
 
 UINT8 AFE_SetBalance(UINT16 mask)
@@ -1022,8 +997,7 @@ bool SH367309_UpdataAfeConfig(void)
         return false;
     if (memcmp(current, desired, sizeof(current)) != 0) {
         /* AFE parameter update may reset the chip; do not open MOS here. */
-        SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
-        SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
+        if (!AFE_ForceOutputsOff()) return false;
         MCUO_AFE_VPRO = 1;
         Delay1ms(20);
         for (i = 0U; i < sizeof(current); ++i) {

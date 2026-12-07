@@ -627,7 +627,7 @@ static void MonitorAFE(UINT8 result)
         System_ERROR_UserCallback(ERROR_AFE1);
         /* A transient I2C failure is not a MOS trip. Persistent failure
          * requests a safe state without trusting stale samples. */
-        (void)SH367309_SetMosState(0U, 0U);
+        (void)AFE_ForceOutputsOff();
     }
     if (m->fault_count >= MONITOR_AFE_RECOVER_TRIGGER &&
         (m->fault_count - MONITOR_AFE_RECOVER_TRIGGER) / MONITOR_AFE_RECOVER_RETRY_STEP == m->recover_count &&
@@ -637,18 +637,9 @@ static void MonitorAFE(UINT8 result)
     }
 }
 
-void open_ctlc(void)
-{
-    MCUO_AFE_CTLC = 1;
-}
-void close_ctlc(void)
-{
-    MCUO_AFE_CTLC = 0;
-}
-
 /* Only charge balancing; the 309 performs its internal balance timing.
  * Alternating physical channel groups limits adjacent-cell heating. */
-static void Balance_Update(UINT8 permitted)
+static UINT8 Balance_Update(UINT8 permitted)
 {
     UINT16 mask=0U;
     UINT16 held=((UINT16)SH367309_Reg_Store.u8_MTP_BALANCEH<<8) |
@@ -678,7 +669,7 @@ static void Balance_Update(UINT8 permitted)
             mask|=(UINT16)(1U<<best);
         }
     }
-    if (!AFE_SetBalance(mask)) System_ERROR_UserCallback(ERROR_AFE1);
+    return AFE_SetBalance(mask);
 }
 
 /* A single measurement path, used by RUN and RTC. No MOS/SOC side effects. */
@@ -707,8 +698,7 @@ void App_AFEGet(void)
     if (!error) {
         UINT8 mos_ok=Protection_Update();
         App_SOC(1U);
-        Balance_Update(mos_ok);
-        if (!mos_ok) error=1U;
+        if (!Balance_Update(mos_ok) || !mos_ok) error=1U;
     } else {
         Protection_Interrupt();
         App_SOC(0U);
