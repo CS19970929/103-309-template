@@ -10,4 +10,5 @@ void LowPowerSleep_SaveResetState(void)
 {
     Can_PrepareSleep();
     (void)SOC_SaveSnapshotBeforeSleep();
+    (void)LogRecord_Flush();
 }

@@ -3,7 +3,6 @@
 #define FLASH_STORAGE_MAGIC_SOC ((UINT32)0x534F4333)
 #define FLASH_STORAGE_MAGIC_AFE ((UINT32)0x41464531)
 #define FLASH_STORAGE_MAGIC_RW_PARAM ((UINT32)0x52575031)
-#define FLASH_STORAGE_MAGIC_LOG ((UINT32)0x4C4F4731)
 #define FLASH_STORAGE_MAGIC_FACTORY_AGING ((UINT32)0x41474531)
 #define FLASH_STORAGE_VERSION   ((UINT16)0x0001)
 #define FLASH_SIZE_REG_ADDR     ((UINT32)0x1FFFF7E0)
@@ -22,12 +21,17 @@ typedef struct
 	UINT16 reserved;
 } STORAGE_FLASH_HEADER;
 
-typedef struct
-{
-	UINT8 point;
-	UINT8 reserved;
-	UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2];
-} STORAGE_FLASH_LOG_DATA;
+/* Two existing log pages; 128 x 8-byte records per 1 KiB page.
+ * CRC covers sequence+event; commit is programmed last. */
+#define LOG_COMMIT ((UINT16)0x4C32U)
+#define LOG_CLEAR ((UINT16)0xFFFFU)
+typedef struct {
+    UINT16 seq;
+    UINT16 value;
+    UINT16 crc;
+    UINT16 commit;
+} FLASH_LOG_ENTRY;
+typedef char LogEntrySizeCheck[(sizeof(FLASH_LOG_ENTRY)==8U)?1:-1];
 
 typedef struct
 {
@@ -869,63 +873,141 @@ UINT8 StorageFlash_SaveRwParamData(const STORAGE_FLASH_RW_PARAM_DATA *data)
 	return result;
 }
 
-UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2])
+static const uint32_t log_pages[2] = {
+    FLASH_ADDR_STORAGE_LOG_SLOT_A, FLASH_ADDR_STORAGE_LOG_SLOT_B
+};
+
+typedef struct {
+    UINT8 found;
+    UINT8 page;
+    UINT16 seq;
+    uint32_t next[2];
+} LogScan;
+
+static UINT8 log_entry_valid(const FLASH_LOG_ENTRY *entry)
 {
-	STORAGE_FLASH_LOG_DATA data;
-
-	if ((point == 0) || (records == 0))
-	{
-		return 0;
-	}
-
-	if (!StorageFlash_LoadJournalPair(FLASH_ADDR_STORAGE_LOG_SLOT_A,
-									  FLASH_ADDR_STORAGE_LOG_SLOT_B,
-									  FLASH_STORAGE_MAGIC_LOG,
-									  (UINT16)sizeof(STORAGE_FLASH_LOG_DATA),
-									  (UINT8 *)&data))
-	{
-		return 0;
-	}
-
-	*point = data.point;
-	memcpy(records, data.records, sizeof(data.records));
-	return 1;
+    return entry->commit == LOG_COMMIT &&
+           StorageFlash_CalcCrc((const UINT8 *)entry, 4U) == entry->crc &&
+           (entry->value == LOG_CLEAR ||
+            ((entry->value & 0xFFU) > 0U && (entry->value & 0xFFU) < EVENT_NUM &&
+             (entry->value >> 8) <= 171U));
 }
 
-UINT8 StorageFlash_SaveLogData(UINT8 point, const UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2])
+static UINT8 log_seq_newer(UINT16 a, UINT16 b)
 {
-	STORAGE_FLASH_LOG_DATA data;
-	STORAGE_FLASH_LOG_DATA current_data;
-	UINT8 result;
+    UINT16 diff = (UINT16)(a-b);
+    return diff != 0U && diff < 0x8000U;
+}
 
-	if (records == 0)
-	{
-		System_ERROR_UserCallback(ERROR_EEPROM_STORE);
-		return 0;
-	}
+static LogScan log_scan(void)
+{
+    LogScan s = {0};
+    UINT8 page;
+    uint32_t addr;
+    for (page=0U; page<2U; ++page) {
+        s.next[page] = log_pages[page];
+        for (addr=log_pages[page]; addr+sizeof(FLASH_LOG_ENTRY)<=log_pages[page]+FLASH_STORAGE_PAGE_SIZE;
+             addr+=sizeof(FLASH_LOG_ENTRY)) {
+            const FLASH_LOG_ENTRY *entry = (const FLASH_LOG_ENTRY *)addr;
+            /* Do not overwrite a torn slot, even if it precedes another blank slot. */
+            if (!StorageFlash_IsAreaBlank(addr, (UINT16)sizeof(*entry)))
+                s.next[page] = addr+sizeof(*entry);
+            if (log_entry_valid(entry) && (!s.found || log_seq_newer(entry->seq,s.seq))) {
+                s.found=1U;
+                s.page=page;
+                s.seq=entry->seq;
+            }
+        }
+    }
+    return s;
+}
 
-	memset(&data, 0, sizeof(data));
-	data.point = point;
-	memcpy(data.records, records, sizeof(data.records));
+UINT8 StorageFlash_LoadLogData(UINT8 *point, UINT8 records[FLASH_STORAGE_LOG_RECORD_COUNT][2])
+{
+    LogScan scan;
+    UINT16 words[FLASH_STORAGE_LOG_RECORD_COUNT];
+    UINT8 present[FLASH_STORAGE_LOG_RECORD_COUNT] = {0};
+    UINT16 clear_age = FLASH_STORAGE_LOG_RECORD_COUNT;
+    UINT8 page;
+    uint32_t addr;
+    int age;
+    if (point == 0 || records == 0) return 0U;
+    *point=0U;
+    memset(records,0,FLASH_STORAGE_LOG_RECORD_COUNT*2U);
+    scan=log_scan();
+    if (!scan.found) return 1U;
+    for (page=0U; page<2U; ++page) {
+        for (addr=log_pages[page]; addr+sizeof(FLASH_LOG_ENTRY)<=log_pages[page]+FLASH_STORAGE_PAGE_SIZE;
+             addr+=sizeof(FLASH_LOG_ENTRY)) {
+            const FLASH_LOG_ENTRY *entry=(const FLASH_LOG_ENTRY *)addr;
+            UINT16 distance;
+            if (!log_entry_valid(entry)) continue;
+            distance=(UINT16)(scan.seq-entry->seq);
+            if (distance>=FLASH_STORAGE_LOG_RECORD_COUNT) continue;
+            if (entry->value==LOG_CLEAR) {
+                if (distance<clear_age) clear_age=distance;
+            } else {
+                words[distance]=entry->value;
+                present[distance]=1U;
+            }
+        }
+    }
+    for (age=(int)clear_age-1; age>=0; --age) {
+        if (!present[age]) continue;
+        records[*point][0]=(UINT8)words[age];
+        records[*point][1]=(UINT8)(words[age]>>8);
+        ++*point;
+    }
+    if (*point==FLASH_STORAGE_LOG_RECORD_COUNT) *point=0U;
+    return 1U;
+}
 
-	if (StorageFlash_LoadJournalPair(FLASH_ADDR_STORAGE_LOG_SLOT_A,
-									 FLASH_ADDR_STORAGE_LOG_SLOT_B,
-									 FLASH_STORAGE_MAGIC_LOG,
-									 (UINT16)sizeof(STORAGE_FLASH_LOG_DATA),
-									 (UINT8 *)&current_data) &&
-		(memcmp(&current_data, &data, sizeof(data)) == 0))
-	{
-		return 1;
-	}
+static UINT8 log_append_word(UINT16 value)
+{
+    LogScan scan=log_scan();
+    FLASH_LOG_ENTRY entry;
+    UINT8 page=scan.found?scan.page:0U;
+    UINT8 erase=0U;
+    uint32_t addr=scan.next[page];
+    FLASH_Status result=FLASH_COMPLETE;
+    if (!scan.found) {
+        addr=log_pages[page];
+        erase=1U;
+    } else if (addr+sizeof(entry)>log_pages[page]+FLASH_STORAGE_PAGE_SIZE) {
+        page^=1U;
+        addr=log_pages[page];
+        erase=1U;
+    }
+    entry.seq=scan.found?(UINT16)(scan.seq+1U):0U;
+    entry.value=value;
+    entry.crc=StorageFlash_CalcCrc((const UINT8 *)&entry,4U);
+    entry.commit=LOG_COMMIT;
+    StorageFlash_BeginWrite();
+    FLASH_Unlock();
+    FLASH_ClearFlag(FLASH_FLAG_EOP|FLASH_FLAG_PGERR|FLASH_FLAG_WRPRTERR);
+    if (erase) result=FlashErasePageVerified(log_pages[page]);
+    if (result==FLASH_COMPLETE) result=FlashProgramBytesVerified(addr,(const UINT8 *)&entry,6U);
+    if (result==FLASH_COMPLETE) result=FlashProgramHalfWordVerified(addr+6U,LOG_COMMIT);
+    FLASH_Lock();
+    StorageFlash_EndWrite();
+    if (result!=FLASH_COMPLETE || !log_entry_valid((const FLASH_LOG_ENTRY *)addr) ||
+        memcmp((const void *)addr,&entry,sizeof(entry))!=0) {
+        System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+        return 0U;
+    }
+    return 1U;
+}
 
-	StorageFlash_BeginWrite();
-	result = StorageFlash_SaveJournalPair(FLASH_ADDR_STORAGE_LOG_SLOT_A,
-										  FLASH_ADDR_STORAGE_LOG_SLOT_B,
-										  FLASH_STORAGE_MAGIC_LOG,
-										  (const UINT8 *)&data,
-										  (UINT16)sizeof(STORAGE_FLASH_LOG_DATA));
-	StorageFlash_EndWrite();
-	return result;
+UINT8 StorageFlash_AppendLog(UINT8 event, UINT8 delta)
+{
+    if (event==0U || event>=EVENT_NUM || delta>171U) return 0U;
+    return log_append_word((UINT16)(event | ((UINT16)delta<<8)));
+}
+
+UINT8 StorageFlash_ClearLog(void)
+{
+    /* A committed clear marker is atomic; older events are ignored on boot. */
+    return log_append_word(LOG_CLEAR);
 }
 
 UINT8 StorageFlash_LoadFactoryAgingData(STORAGE_FLASH_FACTORY_AGING_DATA *data)

@@ -49,6 +49,7 @@ extern UINT32 su32_Interval_S_Tcnt ;
 void App_LogRecord(void);
 void LogRecord_RequestStartup(void);
 void LogRecord_RequestSleep(void);
+UINT8 LogRecord_Flush(void);
 void Sci_ACK_0x03_ReadRegs_EventRecord(UINT8 t_u8BuffTemp[]);
 void Sci_WrReg_0x06_Reset_EventRecord(struct RS485MSG *s);
 UINT8 EEPROM_ResetData_EventRecord_ToDefault(void);
