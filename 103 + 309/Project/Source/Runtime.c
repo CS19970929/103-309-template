@@ -40,20 +40,23 @@ void Runtime_Boot(void)
 
 void Runtime_RunOnce(void)
 {
-	SysTime_LatchTaskFlags();
+    SysTime_LatchTaskFlags();
 
-	App_AFEGet();
-	App_CommonUpper();
-	App_AnlogCal();
+    App_CommonUpper();
+    App_Can();
+    App_FlashUpdate();
 
-	rtc_sleep();
+    /* Keep serving the ACK while the IAP deadline is pending. No AFE
+     * reconfiguration, low-power entry or periodic application work. */
+    if (AppUpgrade_IsPending()) {
+        Feed_IWatchDog;
+        return;
+    }
 
-	App_Can();
-	App_FlashUpdate();
+    App_AFEGet();
+    App_AnlogCal();
+    App_LogRecord();
+    rtc_sleep();
 
-	App_LogRecord();
-
-	Feed_IWatchDog;
-
-	// __WFI();
+    Feed_IWatchDog;
 }

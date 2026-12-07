@@ -38,6 +38,9 @@ typedef char StorageHeaderSizeCheck[(sizeof(STORAGE_FLASH_HEADER)==16U)?1:-1];
 typedef char StoragePageSizeCheck[(FLASH_STORAGE_PAGE_SIZE==1024U)?1:-1];
 
 static volatile UINT8 s_busy;
+static UINT8 s_iap_requested;
+static UINT32 s_iap_start_tick;
+#define IAP_ACK_TIMEOUT_TICKS 50U /* 500 ms */
 static UINT32 s_afe_refresh_id, s_rw_refresh_id;
 
 static UINT8 flash_available(void)
@@ -471,7 +474,15 @@ UINT8 AppUpgrade_RequestIap(void)
 	mailbox->request_inv = (UINT32)~APP_UPGRADE_MAILBOX_REQUEST;
 	mailbox->crc = AppUpgrade_MailboxCrc(APP_UPGRADE_MAILBOX_MAGIC, APP_UPGRADE_MAILBOX_REQUEST);
 
-	return AppUpgrade_IsIapRequested();
+	if (!AppUpgrade_IsIapRequested()) return 0U;
+	if (!s_iap_requested) s_iap_start_tick=SysTime_Get10msTickCount();
+	s_iap_requested=1U;
+	return 1U;
+}
+
+UINT8 AppUpgrade_IsPending(void)
+{
+    return s_iap_requested || u8FlashUpdateFlag || u8FlashUpdateE2PROM;
 }
 
 void StorageFlash_PrintBootCheck(void)
@@ -482,31 +493,40 @@ void StorageFlash_PrintBootCheck(void)
 
 void App_FlashUpdate(void)
 {
-	if (1 == u8FlashUpdateFlag)
-	{
-		SH367309_DriverMos_Ctrl(GPIO_CHG, 0);
-		SH367309_DriverMos_Ctrl(GPIO_DSG, 0);
-		__delay_ms(10);
-		u8FlashUpdateFlag = 0;
-		__disable_fault_irq();
-		MCU_RESET();
-	}
+    if (!AppUpgrade_IsPending()) return;
+    if (!s_iap_requested && !AppUpgrade_RequestIap()) return;
+    /* Normal ACK completion is preferred; a lost TX interrupt must not
+     * block a valid upgrade request forever. */
+    if (!u8FlashUpdateFlag &&
+        (UINT32)(SysTime_Get10msTickCount()-s_iap_start_tick)<IAP_ACK_TIMEOUT_TICKS)
+        return;
+
+    SH367309_DriverMos_Ctrl(GPIO_CHG,0U);
+    SH367309_DriverMos_Ctrl(GPIO_DSG,0U);
+    Feed_IWatchDog;
+    /* Independent best-effort checkpoints, never a gate to IAP. */
+    (void)SOC_SaveSnapshotBeforeSleep();
+    Feed_IWatchDog;
+    (void)LogRecord_Flush();
+    Feed_IWatchDog;
+    u8FlashUpdateFlag=0U;
+    u8FlashUpdateE2PROM=0U;
+    __disable_fault_irq();
+    MCU_RESET();
 }
 
 void APP_To_IAP_Jump(void)
 {
-	if (AppUpgrade_RequestIap() != 0U)
-	{
-		__disable_fault_irq();
-		MCU_RESET();
-	}
+    if (AppUpgrade_RequestIap()) {
+        u8FlashUpdateFlag=1U;
+        App_FlashUpdate();
+    }
 }
 
 void InitAreaSelect(void)
 {
-	if (AppUpgrade_IsIapRequested() != 0U)
-	{
-		__disable_fault_irq();
-		MCU_RESET();
-	}
+    if (AppUpgrade_IsIapRequested()) {
+        __disable_fault_irq();
+        MCU_RESET();
+    }
 }

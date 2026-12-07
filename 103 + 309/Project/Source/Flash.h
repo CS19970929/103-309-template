@@ -67,6 +67,7 @@ typedef struct {
 } STORAGE_FLASH_RW_PARAM_DATA;
 
 UINT8 AppUpgrade_RequestIap(void);
+UINT8 AppUpgrade_IsPending(void);
 
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data);
