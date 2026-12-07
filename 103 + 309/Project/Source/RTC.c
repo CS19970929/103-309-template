@@ -159,6 +159,16 @@ static UINT8 RTC_ReinitWithLsiClock(void)
 	return RTC_CLOCK_USE_LSI;
 }
 
+static UINT32 RTC_ReadCounterSafe(void)
+{
+    UINT16 hi, lo;
+    do {
+        hi = (UINT16)RTC->CNTH;
+        lo = (UINT16)RTC->CNTL;
+    } while (hi != (UINT16)RTC->CNTH);
+    return ((UINT32)hi << 16) | lo;
+}
+
 void Second_To_RTCtime(UINT32 AllSecond, struct RTC_ELEMENT *RTCtime)
 {
 
@@ -197,7 +207,7 @@ void Get_RTC_Time(void)
 {
 	UINT32 u32BJ_SecondTimeVar;
 
-	u32BJ_SecondTimeVar = RTC_GetCounter() + TIME_ZOOM;
+	u32BJ_SecondTimeVar = RTC_ReadCounterSafe() + TIME_ZOOM;
 	Second_To_RTCtime(u32BJ_SecondTimeVar, &s_rtc.time); // 把定时器的值转换为北京时间
 	RTC_time = s_rtc.time;
 }
@@ -309,10 +319,11 @@ static void RTC_ClearAlarmPending(void)
 
 static void RTC_DisableSecondInterrupt(void)
 {
-	// RTC_ITConfig(RTC_IT_SEC, DISABLE);
+	RTC_ITConfig(RTC_IT_SEC, DISABLE);
 	RTC_WaitForLastTaskSafe();
 	RTC_ClearITPendingBit(RTC_IT_SEC);
 	RTC_WaitForLastTaskSafe();
+    NVIC_ClearPendingIRQ(RTC_IRQn);
 }
 
 static void RTC_DisableAlarmInterrupt(void)
@@ -332,7 +343,7 @@ static void RTC_EnableAlarmAfterSeconds(UINT32 wake_seconds)
 		wake_seconds = 1U;
 	}
 	RTC_ClearAlarmPending();
-	start_counter = RTC_GetCounter();
+	start_counter = RTC_ReadCounterSafe();
 	s_rtc.stop_start_counter = start_counter;
 	s_rtc.last_wakeup_seconds = 0U;
 	RTC_SetAlarm(start_counter + wake_seconds);
@@ -386,10 +397,6 @@ void RTC_NVIC_Config(void)
 
 UINT32 RTC_GetWakeupPeriodSeconds(void)
 {
-	if(g_stLowPowerRtcStatus.mode == NORMAL_MODE)
-	{
-		return 20;
-	}
 	return RTC_WAKEUP_DEFAULT_SECONDS;
 }
 
@@ -412,6 +419,7 @@ void RTC_WKTimeConfig(void)
 void RTC_DisableStopWakeup(void)
 {
 	RTC_EnableBackupAccess();
+    RTC_DisableSecondInterrupt();
 	RTC_DisableAlarmInterrupt();
 }
 
@@ -514,7 +522,7 @@ static void RTC_HandleAlarmWakeup(void)
 		 * Use the RTC counter delta instead of the configured/default wake
 		 * period. Unsigned subtraction also handles the 32-bit counter wrap.
 		 */
-		s_rtc.last_wakeup_seconds = RTC_GetCounter() - s_rtc.stop_start_counter;
+		s_rtc.last_wakeup_seconds = RTC_ReadCounterSafe() - s_rtc.stop_start_counter;
 		sys_time.rtc_alm_cnt++;
 		s_rtc.wake = true;
 	}

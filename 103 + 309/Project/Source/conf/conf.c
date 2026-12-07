@@ -245,13 +245,13 @@ void InitWakeUp_RTCMode(void)
 
     jtag_disableAndConfIO();
 
-    // Conf_InitWakeupInputExti(GPIO_CHG_IN,
-    //                          PIN_CHG_IN,
-    //                          GPIO_PortSourceGPIOA,
-    //                          GPIO_PinSource0,
-    //                          EXTI_Line0,
-    //                          EXTI_Trigger_Rising_Falling,
-    //                          EXTI0_IRQn);
+    Conf_InitWakeupInputExti(GPIO_CHG_IN,
+                             PIN_CHG_IN,
+                             GPIO_PortSourceGPIOA,
+                             GPIO_PinSource0,
+                             EXTI_Line0,
+                             EXTI_Trigger_Rising,
+                             EXTI0_IRQn);
     Conf_InitWakeupInputExti(GPIO_SW,
                              PIN_SW,
                              GPIO_PortSourceGPIOA,
@@ -344,7 +344,7 @@ void Sys_StopMode(void)
     TIM_Cmd(TIM3, DISABLE);
     TIM_ClearITPendingBit(TIM3, TIM_IT_Update);
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, DISABLE);
-    LowPower_ClearWakeupPending();
+    NVIC_ClearPendingIRQ(TIM3_IRQn);
 
     __disable_irq();
     PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);

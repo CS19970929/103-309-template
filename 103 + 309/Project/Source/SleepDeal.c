@@ -36,64 +36,17 @@ UINT8 SleepDeal_IsWakeupValid(void)
 		return 1;
 	}
 
-#if 0
-	while (1)
-	{
-		if (!SleepDeal_IsKeyPressed())
-		{
-			return 0;
-		}
-
-		hold_cnt = 0;
-		while (SleepDeal_IsKeyPressed())
-		{
-			if (SleepDeal_IsChargerWakeupActive())
-			{
-				SleepDeal_MarkBootFromSleepChargerWakeup();
-				return 1;
-			}
-
-			__delay_ms(10);
-			if (++hold_cnt >= DI1_LONG_PRESS_WAKE_10MS)
-			{
-				return 1;
-			}
-		}
-
-		// display_cnt = 0;
-		// while (display_cnt < LEDBAR_SOC_DISPLAY_10MS)
-		// {
-		// 	if (SleepDeal_IsChargerWakeupActive())
-		// 	{
-		// 		SleepDeal_MarkBootFromSleepChargerWakeup();
-		// 		return 1;
-		// 	}
-		// 	if (SleepDeal_IsKeyPressed())
-		// 	{
-		// 		break;
-		// 	}
-
-		// 	__delay_ms(10);
-		// 	display_cnt++;
-		// }
-
-		// if (display_cnt >= LEDBAR_SOC_DISPLAY_10MS)
-		// {
-		// 	LedBar_PrepareForStop();
-		// 	return 0;
-		// }
-	}
-#endif
-
 	return 0U;
 }
 
 void SleepDeal_Continue(UINT8 sleep_mode)
 {
-	UINT16 boot_flag = FLASH_DEEP_SLEEP_VALUE;
-
+	(void)sleep_mode;
+	if (AppUpgrade_IsPending()) return;
 	LowPowerSleep_SaveResetState();
-	BootFlag_Write(boot_flag);
+	SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
+	SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
+	BootFlag_Write(FLASH_DEEP_SLEEP_VALUE);
 	InitAFE1_Sleep(0);
 	AFE_Sleep();
 	MCU_RESET();
@@ -180,10 +133,13 @@ UINT8 SleepDeal_IsBootFromSleepChargerWakeup(void)
 
 static void SleepDeal_WaitStopWakeup(void)
 {
-	do
-	{
-		Sys_StopMode();
-	} while (!SleepDeal_IsWakeupValid());
+	if (SleepDeal_IsChargerWakeupActive()) {
+        SleepDeal_MarkBootFromSleepChargerWakeup();
+        return;
+    }
+    do {
+        Sys_StopMode();
+    } while (!SleepDeal_IsWakeupValid());
 }
 
 void SleepDeal_HandleBootSleepStartup(void)
@@ -201,15 +157,20 @@ void SleepDeal_HandleBootSleepStartup(void)
 		break;
 	case FLASH_DEEP_SLEEP_VALUE:
 		s_sleep.boot_sleep = 1U;
-		BootFlag_Clear();
+		RTC_DisableStopWakeup();
 		IOstatus_DeepMode();
+        LowPower_ClearWakeupPending();
 		InitWakeUp_DeepMode();
 		// Sys_StandbyMode();		//??????IO???
 		SleepDeal_WaitStopWakeup();
+        LowPower_DisableWakeupExti();
+        RTC_RestoreRunInterrupts();
+        BootFlag_Clear();
 		break;
 	case FLASH_SLEEP_CHARGER_WAKE_VALUE:
 		s_sleep.boot_sleep = 1U;
 		s_sleep.chg_wake = 1U;
+        BootFlag_Clear();
 		break;
 	case FLASH_SLEEP_RESET_VALUE:
 		// ????

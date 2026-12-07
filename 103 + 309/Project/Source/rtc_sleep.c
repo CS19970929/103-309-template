@@ -1,93 +1,57 @@
 #include "main.h"
-#include "SH367309_DataDeal.h"
 #include "rtc_sleep_port.h"
-#include "DataDeal.h"
-#include "conf.h"
-#include "Sci_Upper.h"
-#include "RTC.h"
 #include "LowPowerSleep.h"
 
 #ifdef TERNARYLI
-#define LOW_POWER_FORCE_DEEP_SLEEP_MV ((uint16_t)2750U)
-#elif (defined(LIFEPO))
-#define LOW_POWER_FORCE_DEEP_SLEEP_MV ((uint16_t)2650U)
+#define FORCE_LOW_MV 2750U
+#else
+#define FORCE_LOW_MV 2650U
 #endif
-// #define LOW_POWER_FORCE_DEEP_SLEEP_SECONDS ((uint16_t)(60 * 10))
-#define LOW_POWER_FORCE_DEEP_SLEEP_SECONDS ((uint16_t)(60))
-#define LOW_POWER_DEEP_SLEEP_ICHG_LIMIT ((uint16_t)5U)
+#define FORCE_LOW_SECONDS 60U
+#define UV_SLEEP_SECONDS 180U
+#define STORAGE_FAIL_SLEEP_SECONDS 300U
 
 enum irqWakeup g_irq_t = NO_IRQ;
-volatile struct LOW_POWER_RTC_STATUS g_stLowPowerRtcStatus = {
-    NO_SLEEP,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U,
-    0U};
+volatile struct LOW_POWER_RTC_STATUS g_stLowPowerRtcStatus = { NO_SLEEP };
 volatile struct LOW_POWER_BLOCK_DEBUG g_stLowPowerBlockDebug;
+static UINT16 uv_seconds;
+static UINT16 store_error_seconds;
 
-typedef uint8_t (*BlockCheckFunc)(void);
-
-static uint8_t CheckChargeMa(void) { return (RtcSleep_PortGetChargeCurrentMa() >= 5U) ? 1U : 0U; }
-static uint8_t CheckDischargeMa(void) { return (RtcSleep_PortGetDischargeCurrentMa() >= 5U) ? 1U : 0U; }
-static uint8_t CheckCommBusy(void) { return (Sci_IsAnyPortBusy() || Can_IsBusy()) ? 1U : 0U; }
-static uint8_t CheckKeyActive(void) { return RtcSleep_PortIsMcuWakeActive(); }
-static uint8_t CheckFlashBusy(void) { return (StorageFlash_IsBusy() || u8FlashUpdateE2PROM) ? 1U : 0U; }
-static uint8_t CheckUpgrade(void) { return (u8FlashUpdateFlag != 0U) ? 1U : 0U; }
-static uint8_t CheckFault(void) { return (g_stCellInfoReport.unMdlFault_Third.all != 0U || g_stCellInfoReport.unMdlFault_Second.all != 0U || SH367309_Reg_Store.REG_BSTATUS1.bits.SC) ? 1U : 0U; }
-
-typedef struct
+static bool charger_present(void)
 {
-    uint32_t mask;
-    BlockCheckFunc check;
-} BlockReasonEntry;
+    return GPIO_ReadInputDataBit(GPIO_CHG_IN, PIN_CHG_IN) == Bit_SET;
+}
 
-static const BlockReasonEntry s_block_table[] = {
-    {LP_BLOCK_CHARGE, CheckChargeMa},
-    {LP_BLOCK_DISCHARGE, CheckDischargeMa},
-    {LP_BLOCK_COMM, CheckCommBusy},
-    {LP_BLOCK_KEY, CheckKeyActive},
-    {LP_BLOCK_FLASH_BUSY, CheckFlashBusy},
-    {LP_BLOCK_UPGRADE, CheckUpgrade},
-    {LP_BLOCK_FAULT, CheckFault},
-};
-
-#define BLOCK_TABLE_SIZE (sizeof(s_block_table) / sizeof(s_block_table[0]))
+static bool has_fault(void)
+{
+    return !s_system_status.bits.b1Status_AFE1 ||
+           g_stCellInfoReport.unMdlFault_Third.all != 0U ||
+           g_stCellInfoReport.unMdlFault_Second.all != 0U ||
+           SH367309_Reg_Store.REG_BSTATUS1.bits.SC;
+}
 
 uint32_t LP_GetBlockReason(void)
 {
     uint32_t reason = 0U;
-    uint32_t i;
-
-    for (i = 0U; i < BLOCK_TABLE_SIZE; i++)
-    {
-        if (s_block_table[i].check() != 0U)
-        {
-            reason |= s_block_table[i].mask;
-        }
+    INT32 ma = AfeCurrent_GetCurrent_mA();
+    UINT8 comm = SleepDeal_GetExternalCommCounter();
+    if (ma >= CURRENT_DEADBAND_MA || charger_present()) reason |= LP_BLOCK_CHARGE;
+    if (ma <= -(INT32)CURRENT_DEADBAND_MA) reason |= LP_BLOCK_DISCHARGE;
+    if (Sci_IsAnyPortBusy() || Can_IsBusy()) reason |= LP_BLOCK_COMM;
+    if (StorageFlash_IsBusy()) reason |= LP_BLOCK_FLASH_BUSY;
+    if (AppUpgrade_IsPending()) reason |= LP_BLOCK_UPGRADE;
+    if (has_fault()) reason |= LP_BLOCK_FAULT;
+    if (comm != g_stLowPowerRtcStatus.comm) {
+        g_stLowPowerRtcStatus.comm = comm;
+        reason |= LP_BLOCK_EXT_COMM;
     }
-
-    {
-        uint8_t comm = RtcSleep_PortGetExternalCommCounter();
-        if (comm != g_stLowPowerRtcStatus.comm)
-        {
-            g_stLowPowerRtcStatus.comm = comm;
-            reason |= LP_BLOCK_EXT_COMM;
-        }
-    }
-
     return reason;
 }
 
-static void lp_update_block_debug(uint32_t reason)
+static void publish_block(uint32_t reason)
 {
+    g_stLowPowerRtcStatus.block = reason;
+    g_stLowPowerRtcStatus.idleMax = sys_time.time_enter_rtc;
     g_stLowPowerBlockDebug.charge_current = (reason & LP_BLOCK_CHARGE) != 0U;
     g_stLowPowerBlockDebug.discharge_current = (reason & LP_BLOCK_DISCHARGE) != 0U;
     g_stLowPowerBlockDebug.comm_busy = (reason & LP_BLOCK_COMM) != 0U;
@@ -98,271 +62,134 @@ static void lp_update_block_debug(uint32_t reason)
     g_stLowPowerBlockDebug.fault = (reason & LP_BLOCK_FAULT) != 0U;
 }
 
-static void lp_refresh_status(void)
-{
-    g_stLowPowerRtcStatus.rtc = RTC_IsStopWakeup();
-    g_stLowPowerRtcStatus.idleMax = sys_time.time_enter_rtc;
-}
-
-void low_power_log_and_commit_sleep(uint8_t sleep_mode)
-{
-    if ((sleep_mode != NORMAL_MODE) && (sleep_mode != DEEP_MODE))
-    {
-        LowPower_Request(NO_SLEEP);
-        return;
-    }
-
-    RtcSleep_PortCommitResetSleep(sleep_mode);
-}
-
 void LowPower_Request(enum _SLEEP_MODE mode)
 {
-    switch (mode)
-    {
-    case HICCUP_MODE:
-    case NORMAL_MODE:
-    case DEEP_MODE:
-    case NO_SLEEP:
-        g_stLowPowerRtcStatus.mode = (uint8_t)mode;
-        break;
-    default:
-        break;
-    }
-
-    lp_refresh_status();
+    if (mode == NORMAL_MODE) mode = DEEP_MODE;
+    if (mode == NO_SLEEP || mode == HICCUP_MODE || mode == DEEP_MODE)
+        g_stLowPowerRtcStatus.mode = mode;
 }
 
-static uint8_t lp_select_deep_if_low_voltage(void)
+static void reset_low_counters(void)
 {
-#ifdef _DI_SWITCH_SYS_ONOFF
-    // if (1 == MCUI_ENI_DI1 && g_stCellInfoReport.u16Ichg < 5)
-    if (1 == MCUI_ENI_DI1)
-    {
-        LowPower_Request(NORMAL_MODE);
-        return 1U;
-    }
-#endif // _DI_SWITCH_SYS_ONOFF
-
-#ifdef _DI_SWITCH_longKEY_ONOFF
-    static UINT16 su16_AntiShake_Cnt2 = 0;
-
-    if (0 == MCUI_ENI_DI1)
-    {
-        if (++su16_AntiShake_Cnt2 >= 3)
-        {
-            su16_AntiShake_Cnt2 = 0;
-            LowPower_Request(NORMAL_MODE);
-        }
-    }
-    else
-        su16_AntiShake_Cnt2 = 0;
-
-#endif // _DI_SWITCH_longKEY_ONOFF
-
-    if ((RtcSleep_PortGetCellMinMv() <= LOW_POWER_FORCE_DEEP_SLEEP_MV) &&
-        (RtcSleep_PortGetChargeCurrentMa() <= LOW_POWER_DEEP_SLEEP_ICHG_LIMIT))
-    {
-        g_stLowPowerRtcStatus.idle = 0U;
-        g_stLowPowerRtcStatus.block = 0U;
-        if (++g_stLowPowerRtcStatus.force >= LOW_POWER_FORCE_DEEP_SLEEP_SECONDS)
-        {
-            LowPower_Request(DEEP_MODE);
-        }
-        return 1U;
-    }
-
-    if ((RtcSleep_PortGetCellMinMv() <= RtcSleep_PortGetLowVoltageSleepMv()) &&
-        (RtcSleep_PortGetChargeCurrentMa() <= LOW_POWER_DEEP_SLEEP_ICHG_LIMIT))
-    {
-        g_stLowPowerRtcStatus.idle = 0U;
-        g_stLowPowerRtcStatus.block = 0U;
-        if (++g_stLowPowerRtcStatus.vlow >= (uint32_t)OtherElement.u16Sleep_TimeVlow * 60U)
-        {
-            LowPower_Request(DEEP_MODE);
-        }
-        return 1U;
-    }
-
-    g_stLowPowerRtcStatus.vlow = 0U;
+    uv_seconds = 0U;
     g_stLowPowerRtcStatus.force = 0U;
-    return 0U;
+    g_stLowPowerRtcStatus.vlow = 0U;
+    store_error_seconds = 0U;
 }
 
-static void lp_update_sleep_request(void)
+/* Low voltage timers run only in RUN, with a valid sample and no current. */
+static bool low_voltage_pending(void)
 {
-    if (lp_select_deep_if_low_voltage() != 0U)
-    {
-        lp_update_block_debug(0U);
-        lp_refresh_status();
-        return;
-    }
-
-    g_stLowPowerRtcStatus.block = LP_GetBlockReason();
-    lp_update_block_debug(g_stLowPowerRtcStatus.block);
-    if (g_stLowPowerRtcStatus.block != 0U)
-    {
-        g_stLowPowerRtcStatus.idle = 0U;
-        lp_refresh_status();
-        return;
-    }
-
-    if (++g_stLowPowerRtcStatus.idle >= sys_time.time_enter_rtc)
-    {
-        g_stLowPowerRtcStatus.idle = 0U;
-        LowPower_Request(HICCUP_MODE);
-    }
-    lp_refresh_status();
-}
-
-static bool rtc_sleep_has_wakeup_exception(void)
-{
-    enum irqWakeup source = NO_IRQ;
-
-    if (RtcSleep_PortUpdateRtcData() == 0U)
-    {
-        return true;
-    }
-
-    if (g_stLowPowerRtcStatus.mode != HICCUP_MODE)
-    {
+    UINT16 mv = g_stCellInfoReport.u16VCellMin;
+    if (!s_system_status.bits.b1Status_AFE1) {
+        reset_low_counters();
         return false;
     }
-
-    if (RtcSleep_PortHasCurrentWake(&source) != 0U)
-    {
-        g_irq_t = source;
+    if (g_stCellInfoReport.unMdlFault_Third.bits.b1CellUvp) {
+        g_stLowPowerRtcStatus.force = 0U;
+        g_stLowPowerRtcStatus.vlow = 0U;
+        if (++uv_seconds >= UV_SLEEP_SECONDS) LowPower_Request(DEEP_MODE);
         return true;
     }
-
-    if (RtcSleep_PortHasAfeWake(&source) != 0U)
-    {
-        g_irq_t = source;
+    uv_seconds = 0U;
+    if (mv <= FORCE_LOW_MV) {
+        g_stLowPowerRtcStatus.vlow = 0U;
+        if (++g_stLowPowerRtcStatus.force >= FORCE_LOW_SECONDS)
+            LowPower_Request(DEEP_MODE);
         return true;
     }
-
+    g_stLowPowerRtcStatus.force = 0U;
+    if (mv <= OtherElement.u16Sleep_Vlow) {
+        if (++g_stLowPowerRtcStatus.vlow >= (UINT32)OtherElement.u16Sleep_TimeVlow * 60U)
+            LowPower_Request(DEEP_MODE);
+        return true;
+    }
+    g_stLowPowerRtcStatus.vlow = 0U;
     return false;
 }
 
-static void rtc_sleep_prepare_rtc(void)
+static void rtc_idle(void)
 {
+    enum irqWakeup source;
     g_stLowPowerRtcStatus.cycles = 0U;
     g_stLowPowerRtcStatus.sleep = 0U;
-    Init_RTC();
-    IOstatus_RTCMode();
-    if (g_stLowPowerRtcStatus.mode == HICCUP_MODE)
-    {
-        InitWakeUp_RTCMode();
-    }
-    else
-    {
-        InitWakeUp_Base();
-    }
-
-    LowPowerSleep_SaveCoreState();
     g_irq_t = NO_IRQ;
-    MCUO_DEBUG_LED1 = 1;
-    lp_refresh_status();
-}
+    LowPowerSleep_SaveCoreState();
+    IOstatus_RTCMode();
+    LowPower_ClearWakeupPending();
+    InitWakeUp_RTCMode();
 
-static bool rtc_sleep_run_hiccup_cycle(void)
-{
-    // todo !!!!
-    RTC_ClearStopWakeup();
-    RTC_WKTimeConfig();
-    sys_time.rtc_sec_cnt = RTC_GetCounter();
-
-    RtcSleep_PortEnterStop();
-    // RtcSleep_PortDisableStopWakeup();
-
-    MCUO_DEBUG_LED1 = 0;
-    initAFE1_IIC();
-
-    if ((RTC_IsStopWakeup() != 0U) && !rtc_sleep_has_wakeup_exception())
-    {
+    while (g_irq_t == NO_IRQ && !charger_present()) {
+        RTC_ClearStopWakeup();
+        RTC_WKTimeConfig();
+        if (g_irq_t != NO_IRQ || charger_present()) break;
+        RtcSleep_PortEnterStop();
+        if (g_irq_t != NO_IRQ || !RTC_IsStopWakeup() || charger_present()) break;
         ++g_stLowPowerRtcStatus.cycles;
-        g_stLowPowerRtcStatus.sleep += RtcSleep_PortGetLastWakeupSeconds();
+        g_stLowPowerRtcStatus.sleep += RTC_GetLastWakeupPeriodSeconds();
+        initAFE1_IIC();
+        if (!RtcSleep_PortUpdateRtcData() ||
+            RtcSleep_PortHasCurrentWake(&source) ||
+            RtcSleep_PortHasAfeWake(&source) ||
+            g_stCellInfoReport.u16VCellMin <= OtherElement.u16Sleep_Vlow ||
+            g_stCellInfoReport.u16VCellMin <= FORCE_LOW_MV)
+            break;
         g_stLowPowerRtcStatus.test_sample_voltage = g_stCellInfoReport.u16VCell[0];
-
-        lp_refresh_status();
-
-        if (g_stCellInfoReport.u16VCellMin <= AFE_Parameters_RS485_Struction.u16VcellUvp.curValue ||
-            !SystemRuntime_IsDischargeMosOpen())
-        {
-            low_power_log_and_commit_sleep(DEEP_MODE);
-            // return false;
-        }
-
-        MCUO_DEBUG_LED1 = 1;
-        return true;
     }
-    else if (g_stLowPowerRtcStatus.mode == NORMAL_MODE && (RTC_IsStopWakeup() == 0U))
-    {
-        extern UINT8 SleepDeal_IsWakeupValid(void);
-        if (SleepDeal_IsWakeupValid())
-        {
-            return false;
-        }
-        else
-        {
-            MCUO_DEBUG_LED1 = 1;
-            return true;
-        }
-    }
-
-    return false;
+    g_stLowPowerRtcStatus.rtc = RTC_IsStopWakeup();
+    RtcSleep_PortDisableStopWakeup();
+    LowPower_Request(NO_SLEEP);
+    RtcSleep_PortRestoreAfterStop();
+    RTC_ClearStopWakeup();
+    g_stLowPowerRtcStatus.last = g_stLowPowerRtcStatus.sleep;
+    RtcSleep_PortAddRuntimeSeconds(g_stLowPowerRtcStatus.sleep);
+    reset_low_counters();
+    App_SOC(0U);
 }
 
 void rtc_sleep(void)
 {
-    uint8_t sleep_mode;
-
-    if (RtcSleep_PortIsOneSecondTick() == 0U)
-    {
-        lp_refresh_status();
+    uint32_t reason;
+    bool low_pending;
+    if (AppUpgrade_IsPending()) return;
+    if (g_stLowPowerRtcStatus.mode == DEEP_MODE) {
+        RtcSleep_PortCommitResetSleep(DEEP_MODE);
         return;
     }
-
-    lp_update_sleep_request();
-    sleep_mode = g_stLowPowerRtcStatus.mode;
-
-    if ((sleep_mode != HICCUP_MODE) &&
-        (sleep_mode != NORMAL_MODE) &&
-        (sleep_mode != DEEP_MODE))
-    {
+    if (!RtcSleep_PortIsOneSecondTick()) return;
+    reason = LP_GetBlockReason();
+    publish_block(reason);
+#ifdef _DI_SWITCH_SYS_ONOFF
+    if (MCUI_ENI_DI1 != 0 && !(reason & (LP_BLOCK_CHARGE | LP_BLOCK_DISCHARGE |
+          LP_BLOCK_COMM | LP_BLOCK_EXT_COMM | LP_BLOCK_FLASH_BUSY | LP_BLOCK_UPGRADE))) {
+        LowPower_Request(DEEP_MODE);
+        RtcSleep_PortCommitResetSleep(DEEP_MODE);
         return;
     }
-
-    switch (sleep_mode)
-    {
-    case DEEP_MODE:
-        low_power_log_and_commit_sleep(sleep_mode);
-        break;
-    case NORMAL_MODE:
-    case HICCUP_MODE:
-        rtc_sleep_prepare_rtc();
-        if (sleep_mode == NORMAL_MODE)
-            MCUO_AFE_CTLC = 0;
-
-        while (rtc_sleep_run_hiccup_cycle())
-        {
-        }
-
-        if (sleep_mode == NORMAL_MODE)
-            MCUO_AFE_CTLC = 1;
-
-        RtcSleep_PortDisableStopWakeup();
-        {
-            RTC_ClearStopWakeup();
-            LowPower_Request(NO_SLEEP);
-            // todo 仔细梳理下配置
-            RtcSleep_PortRestoreAfterStop();
-
-            g_stLowPowerRtcStatus.last = g_stLowPowerRtcStatus.sleep;
-            RtcSleep_PortAddRuntimeSeconds(g_stLowPowerRtcStatus.sleep);
-        }
-        break;
-    default:
-        LowPower_Request(NO_SLEEP);
-        break;
+#endif
+    if (reason & (LP_BLOCK_CHARGE | LP_BLOCK_DISCHARGE | LP_BLOCK_COMM |
+                  LP_BLOCK_EXT_COMM | LP_BLOCK_FLASH_BUSY | LP_BLOCK_UPGRADE)) {
+        reset_low_counters();
+        g_stLowPowerRtcStatus.idle = 0U;
+        return;
+    }
+    low_pending = low_voltage_pending();
+    if (s_system_status.bits.b1Status_AFE1 &&
+        System_ERROR_UserCallback(ERROR_STATUS_EEPROM_STORE)) {
+        if (++store_error_seconds >= STORAGE_FAIL_SLEEP_SECONDS) LowPower_Request(DEEP_MODE);
+        low_pending = true;
+    } else store_error_seconds = 0U;
+    if (g_stLowPowerRtcStatus.mode == DEEP_MODE) {
+        RtcSleep_PortCommitResetSleep(DEEP_MODE);
+        return;
+    }
+    if (low_pending || reason != 0U) {
+        g_stLowPowerRtcStatus.idle = 0U;
+        return;
+    }
+    if (++g_stLowPowerRtcStatus.idle >= sys_time.time_enter_rtc) {
+        g_stLowPowerRtcStatus.idle = 0U;
+        LowPower_Request(HICCUP_MODE);
+        rtc_idle();
     }
 }
