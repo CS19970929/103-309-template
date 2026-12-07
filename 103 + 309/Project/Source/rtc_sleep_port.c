@@ -15,12 +15,14 @@ UINT16 RtcSleep_PortGetCellMinMv(void)
 
 UINT16 RtcSleep_PortGetChargeCurrentMa(void)
 {
-    return g_stCellInfoReport.u16Ichg;
+    INT32 ma = AfeCurrent_GetCurrent_mA();
+    return ma > 65535 ? 65535U : (ma > 0 ? (UINT16)ma : 0U);
 }
 
 UINT16 RtcSleep_PortGetDischargeCurrentMa(void)
 {
-    return g_stCellInfoReport.u16IDischg;
+    INT32 ma = AfeCurrent_GetCurrent_mA();
+    return ma < -65535 ? 65535U : (ma < 0 ? (UINT16)(-ma) : 0U);
 }
 
 UINT16 RtcSleep_PortGetLowVoltageSleepMv(void)

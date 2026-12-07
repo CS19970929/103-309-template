@@ -8,7 +8,9 @@
 #include "conf_gpio.h"
 #include "Project_Config.h"
 
+#if PROJECT_CFG_DEBUG_MONITOR_ENABLE
 #define __EnableLowPowerDebug__
+#endif
 // #define __SOC_5_PROTECT_
 // #define DISP_VBAT_AND_TEMP_
 // #define VCELL_DISP_TEST

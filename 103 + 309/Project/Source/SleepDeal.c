@@ -138,8 +138,10 @@ static void SleepDeal_WaitStopWakeup(void)
         return;
     }
     do {
-        Sys_StopMode();
-    } while (!SleepDeal_IsWakeupValid());
+        if (g_irq_t == NO_IRQ) Sys_StopMode();
+        if (g_irq_t != NO_IRQ && SleepDeal_IsWakeupValid()) break;
+        g_irq_t = NO_IRQ;
+    } while (1);
 }
 
 void SleepDeal_HandleBootSleepStartup(void)
@@ -160,6 +162,7 @@ void SleepDeal_HandleBootSleepStartup(void)
 		RTC_DisableStopWakeup();
 		IOstatus_DeepMode();
         LowPower_ClearWakeupPending();
+        g_irq_t = NO_IRQ;
 		InitWakeUp_DeepMode();
 		// Sys_StandbyMode();		//??????IO???
 		SleepDeal_WaitStopWakeup();

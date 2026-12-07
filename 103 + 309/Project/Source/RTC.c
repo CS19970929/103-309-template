@@ -413,6 +413,7 @@ void RTC_WKTimeConfig(void)
 	RTC_DisableSecondInterrupt();
 	RTC_DisableAlarmInterrupt();
 	wake_seconds = RTC_GetWakeupPeriodSeconds();
+	RTC_AlarmConfig(); /* EXTI17 is disabled when leaving RTC mode. */
 	RTC_EnableAlarmAfterSeconds(wake_seconds);
 }
 

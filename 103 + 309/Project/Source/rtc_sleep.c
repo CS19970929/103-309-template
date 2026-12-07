@@ -11,7 +11,7 @@
 #define UV_SLEEP_SECONDS 180U
 #define STORAGE_FAIL_SLEEP_SECONDS 300U
 
-enum irqWakeup g_irq_t = NO_IRQ;
+volatile enum irqWakeup g_irq_t = NO_IRQ;
 volatile struct LOW_POWER_RTC_STATUS g_stLowPowerRtcStatus = { NO_SLEEP };
 volatile struct LOW_POWER_BLOCK_DEBUG g_stLowPowerBlockDebug;
 static UINT16 uv_seconds;

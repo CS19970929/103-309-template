@@ -178,6 +178,7 @@ void EXTI0_IRQHandler(void)
   {
     sys_time.cnt_PA0_irq++;
     handled = 1U;
+    g_irq_t = CHG_IRQ;
     EXTI_ClearITPendingBit(EXTI_Line0);
   }
   if (handled == 0U)
@@ -220,11 +221,13 @@ void EXTI15_10_IRQHandler(void)
   if (EXTI_GetITStatus(EXTI_Line12) != RESET)
   {
     handled = 1U;
+    g_irq_t = rs485_irq;
     EXTI_ClearITPendingBit(EXTI_Line12);
   }
   if (EXTI_GetITStatus(EXTI_Line13) != RESET)
   {
     handled = 1U;
+    g_irq_t = rs485_irq;
     EXTI_ClearITPendingBit(EXTI_Line13);
   }
   if (handled == 0U)
@@ -254,6 +257,7 @@ void EXTI9_5_IRQHandler(void)
   if (EXTI_GetITStatus(EXTI_Line7) != RESET)
   {
     handled = 1U;
+    g_irq_t = uart1_irq;
     EXTI_ClearITPendingBit(EXTI_Line7);
   }
   if (EXTI_GetITStatus(EXTI_Line9) != RESET)
