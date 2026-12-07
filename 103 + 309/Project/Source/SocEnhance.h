@@ -46,6 +46,7 @@ bool soc_ocv_valid(const SocSample *s);
 unsigned soc_estimate(const SocConfig *c,const SocSample *s);
 unsigned soc_percent(const Soc *soc,const SocConfig *c);
 void soc_reset_endpoint(Soc *soc);
+void soc_idle_chase(Soc *soc, const SocConfig *c, uint32_t ms);
 void soc_manual(Soc *soc, const SocConfig *c, unsigned percent, uint32_t ms);
 void soc_sample(Soc *soc, const SocConfig *c, const SocSample *s, const SocTrips *output,
                 bool valid, uint32_t ms);
@@ -56,3 +57,4 @@ uint8_t SOC_SaveSnapshotBeforeSleep(void);
 uint8_t SOC_ResetStoredSnapshotToDefault(void);
 uint8_t SOC_RequestSetOnce(uint8_t percent);
 void SOC_ConfigChanged(void);
+void SOC_RtcElapsed(uint32_t seconds);

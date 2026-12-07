@@ -74,6 +74,13 @@ void App_SOC(uint8_t valid)
     SOC_PublishReportData();
 }
 
+void SOC_RtcElapsed(uint32_t seconds)
+{
+    s_ms += seconds*1000U;
+    soc_idle_chase(&s_soc, &s_config, s_ms);
+    SOC_PublishReportData();
+}
+
 void SOC_ConfigChanged(void)
 {
     SocConfig next = read_config();

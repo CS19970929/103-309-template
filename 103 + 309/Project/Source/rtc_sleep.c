@@ -82,7 +82,7 @@ static void reset_low_counters(void)
 static bool low_voltage_pending(void)
 {
     UINT16 mv = g_stCellInfoReport.u16VCellMin;
-    if (!s_system_status.bits.b1Status_AFE1) {
+    if (!s_system_status.bits.b1Status_AFE1 || AFE_PARAM_WRITE_Flag) {
         reset_low_counters();
         return false;
     }
@@ -135,6 +135,7 @@ static void rtc_idle(void)
             g_stCellInfoReport.u16VCellMin <= OtherElement.u16Sleep_Vlow ||
             g_stCellInfoReport.u16VCellMin <= FORCE_LOW_MV)
             break;
+        SOC_RtcElapsed(RTC_GetLastWakeupPeriodSeconds());
         g_stLowPowerRtcStatus.test_sample_voltage = g_stCellInfoReport.u16VCell[0];
     }
     g_stLowPowerRtcStatus.rtc = RTC_IsStopWakeup();
@@ -168,8 +169,7 @@ void rtc_sleep(void)
         return;
     }
 #endif
-    if (reason & (LP_BLOCK_CHARGE | LP_BLOCK_DISCHARGE | LP_BLOCK_COMM |
-                  LP_BLOCK_EXT_COMM | LP_BLOCK_FLASH_BUSY | LP_BLOCK_UPGRADE)) {
+    if (reason & (LP_BLOCK_CHARGE | LP_BLOCK_DISCHARGE)) {
         reset_low_counters();
         g_stLowPowerRtcStatus.idle = 0U;
         return;

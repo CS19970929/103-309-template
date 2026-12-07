@@ -2213,6 +2213,7 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 				Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
 			return;
 		}
+        Sci_ApplyOtherElementSideEffects(0U, E2P_PARA_NUM_OTHER_ELEMENT1);
 	}
 	else
 	{

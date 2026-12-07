@@ -125,6 +125,32 @@ void soc_reset_endpoint(Soc *p)
     p->was_charging=false;
 }
 
+/* RTC advances only an existing display correction, not the stored charge. */
+void soc_idle_chase(Soc *p, const SocConfig *c, uint32_t ms)
+{
+    unsigned target, gap, steps;
+    p->pending_endpoint = p->early_direction = 0;
+    p->was_charging = false;
+    if (!p->initialized || !p->chase_direction) return;
+    target = soc_percent(p,c);
+    if (!p->endpoint) {
+        if (!target && p->state.percent) target=1;
+        if (target==100 && p->state.percent<100) target=99;
+    }
+    if ((p->chase_direction==SOC_FULL && target<=p->state.percent) ||
+        (p->chase_direction==SOC_EMPTY && target>=p->state.percent)) {
+        p->chase_direction=0;
+        return;
+    }
+    steps=(ms-p->display_ms)/ENDPOINT_DISPLAY_MS;
+    gap=target>p->state.percent?target-p->state.percent:p->state.percent-target;
+    if (steps>gap) steps=gap;
+    if (target>p->state.percent) p->state.percent+=steps;
+    else p->state.percent-=steps;
+    p->display_ms+=steps*ENDPOINT_DISPLAY_MS;
+    if (p->state.percent==target) p->chase_direction=0;
+}
+
 void soc_manual(Soc *p, const SocConfig *c, unsigned percent, uint32_t ms)
 {
     if (percent > 100) return;

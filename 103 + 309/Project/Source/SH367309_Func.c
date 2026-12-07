@@ -304,11 +304,12 @@ UINT8 App_SH367309_Monitor(void)
     SH367309_Reg_Store.REG_BSTATUS1.all = regs[3];
     SH367309_Reg_Store.REG_BSTATUS2.all = regs[4];
     SH367309_Reg_Store.REG_BSTATUS3.all = regs[5];
+    g_stCellInfoReport.u16BalanceFlag1 = regs[2];
+    g_stCellInfoReport.u16BalanceFlag2 = regs[1];
     SystemRuntime_SetMosStatus(SH367309_Reg_Store.REG_BSTATUS3.bits.CHG_FET,
                                SH367309_Reg_Store.REG_BSTATUS3.bits.DSG_FET);
     Fault_ChangeToMCU();
-    if (SH367309_Reg_Store.REG_BSTATUS3.bits.EEPR_WR)
-        System_ERROR_UserCallback(ERROR_EEPROM_STORE);
+    /* EEPR_WR is AFE status, not an MCU Flash write failure. */
     if (SH367309_Reg_Store.REG_BSTATUS1.bits.PF)
         System_ERROR_UserCallback(ERROR_SPI);
     if (SH367309_Reg_Store.REG_BSTATUS1.bits.WDT)
