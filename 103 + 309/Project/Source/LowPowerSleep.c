@@ -3,11 +3,11 @@
 
 void LowPowerSleep_SaveCoreState(void)
 {
-	Can_PrepareSleep();
-	SOC_SaveSnapshotBeforeSleep();
+    Can_PrepareSleep();
 }
 
 void LowPowerSleep_SaveResetState(void)
 {
-	LowPowerSleep_SaveCoreState();
+    Can_PrepareSleep();
+    (void)SOC_SaveSnapshotBeforeSleep();
 }

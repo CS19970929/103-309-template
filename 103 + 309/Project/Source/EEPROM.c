@@ -155,6 +155,13 @@ static UINT8 EEPROM_RWParamDataIsValid(const STORAGE_FLASH_RW_PARAM_DATA *data)
 	const struct OTHER_ELEMENT other_max = OtherElement_max;
 	const struct HEAT_COOL_ELEMENT heat_cool_min = HeatCoolElement_Min;
 	const struct HEAT_COOL_ELEMENT heat_cool_max = HeatCoolElement_Max;
+	/* SOC core uses 0.1 Ah units, ordered endpoint voltages and a bounded capacity. */
+	if (data->other[24] == 0U || data->other[24] > 10000U ||
+		data->other[27] < 1500U || (UINT32)data->other[27] + 100U >= data->other[26] ||
+		data->other[26] > (PROJECT_CFG_BAT_CHEMISTRY == 1 ? 3700U : 4300U))
+	{
+		return 0U;
+	}
 	/* Reject a shunt configuration whose scaled divisor is zero. */
 	if (data->other[29] == 0U || ((UINT32)data->other[30] * 1000U) / data->other[29] == 0U)
 	{

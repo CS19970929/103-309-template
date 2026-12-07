@@ -36,8 +36,7 @@ const unsigned char SeriesSelect_AFE1[16][16] = {
 #define CURRENT_FIXED_SCALE ((UINT32)4U)
 #define CURRENT_REPORT_MA_PER_LSB ((UINT16)100U)
 /* Preserve the product-visible 0.2 A deadband regardless of calibration result. */
-// #define CURRENT_DEADBAND_MA ((UINT16)200U)
-#define CURRENT_DEADBAND_MA ((UINT16)0U)
+/* CURRENT_DEADBAND_MA is shared with the portable SOC core. */
 
 typedef struct _AFE_CURRENT_RUNTIME
 {
@@ -1090,11 +1089,13 @@ void new_todo_logi(void)
 
 void App_AFEGet(void)
 {
+    UINT8 sample_error;
     if (0U == SysTime_Take200msTaskPeriod())
         return;
 
     MCUO_DEBUG_LED1 = !MCUO_DEBUG_LED1;
-    MonitorAFE(0, UpdateVoltageFromBqMaximo());
+    sample_error = UpdateVoltageFromBqMaximo();
+    MonitorAFE(0, sample_error);
 
     DataLoad_CellVolt();
     DataLoad_CellVoltMaxMinFind();
@@ -1106,7 +1107,7 @@ void App_AFEGet(void)
 
     App_SH367309();
     new_todo_logi();
-    App_SOC();
+    App_SOC(sample_error == 0U);
 
 #ifdef VCELL_DISP_TEST
     // {
