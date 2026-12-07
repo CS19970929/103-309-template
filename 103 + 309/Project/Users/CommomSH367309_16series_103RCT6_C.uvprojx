@@ -276,7 +276,7 @@
               <OCR_RVCT4>
                 <Type>1</Type>
                 <StartAddress>0x8004800</StartAddress>
-                <Size>0x20000</Size>
+                <Size>0x17800</Size>
               </OCR_RVCT4>
               <OCR_RVCT5>
                 <Type>1</Type>
@@ -394,9 +394,9 @@
               <FilePath>..\Source\DataDeal.c</FilePath>
             </File>
             <File>
-              <FileName>EEPROM.c</FileName>
+              <FileName>ConfigStore.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\EEPROM.c</FilePath>
+              <FilePath>..\Source\ConfigStore.c</FilePath>
             </File>
             <File>
               <FileName>Fault.c</FileName>
@@ -482,11 +482,6 @@
               <FileName>Can_HDX.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Can_HDX.c</FilePath>
-            </File>
-            <File>
-              <FileName>CanFeidaoFrames.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\CanFeidaoFrames.c</FilePath>
             </File>
             <File>
               <FileName>LogRecord.c</FileName>
@@ -1120,7 +1115,7 @@
               <OCR_RVCT4>
                 <Type>1</Type>
                 <StartAddress>0x8004800</StartAddress>
-                <Size>0x20000</Size>
+                <Size>0x17800</Size>
               </OCR_RVCT4>
               <OCR_RVCT5>
                 <Type>1</Type>
@@ -1238,9 +1233,9 @@
               <FilePath>..\Source\DataDeal.c</FilePath>
             </File>
             <File>
-              <FileName>EEPROM.c</FileName>
+              <FileName>ConfigStore.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\EEPROM.c</FilePath>
+              <FilePath>..\Source\ConfigStore.c</FilePath>
             </File>
             <File>
               <FileName>Fault.c</FileName>
@@ -1326,11 +1321,6 @@
               <FileName>Can_HDX.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Can_HDX.c</FilePath>
-            </File>
-            <File>
-              <FileName>CanFeidaoFrames.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\CanFeidaoFrames.c</FilePath>
             </File>
             <File>
               <FileName>LogRecord.c</FileName>

@@ -38,10 +38,10 @@
 ## 参数与持久化
 
 - IAP 起始地址为 `0x08000000`，主 BMS App 起始地址为 `0x08004800`；地址定义以 `Flash.h`、Keil 工程和 scatter 文件三者一致为准。
-- 当前参数与状态存储集中在 `0x0801C000`～`0x0801FC00` 区域，具体 slot、页面大小和兼容逻辑以 `103 + 309/Project/Source/Flash.h`、`Flash.c`、`EEPROM.c` 为准。
+- 当前参数与状态存储集中在 `0x0801C000`～`0x0801FC00` 区域，具体 slot、页面大小和兼容逻辑以 `103 + 309/Project/Source/Flash.h`、`Flash.c`、`ConfigStore.c` 为准。
 - 持久化记录包含 magic、版本、长度、sequence 和 CRC；修改结构时必须检查旧版本读取、双 slot/日志页切换、写后校验和掉电一致性。
 - 参数升级策略版本由 `PROJECT_CFG_UPGRADE_PARAM_POLICY_VERSION` 控制，落盘标志地址为 `FLASH_ADDR_UPGRADE_PARAM_FLAG`。不得因未知或旧版本标志而无条件覆盖全部历史参数；只执行当前发布明确要求的迁移动作。
-- SOC 快照当前格式版本为 `FLASH_STORAGE_SOC_DATA_VERSION_V2`，已有 V1 兼容读取路径；修改时必须保留可验证的迁移行为。
+- SOC 快照使用 D008 `SocSnapshot`，不迁移旧格式。AFE、参数、SOC、日志和 SN 独立存储；硬件/软件版本由固件定义。
 - 修改 Flash 地址、页大小、参数数量、CRC、版本字段或升级策略属于安全边界变化，必须同步最相关文档或脚本并完成针对性验证。
 
 ## 低功耗与唤醒

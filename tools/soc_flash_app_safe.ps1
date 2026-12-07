@@ -19,6 +19,11 @@ if ($appAddress -ne 0x08004800) {
     throw "Refuse to flash SOC app at $Address. This project app starts at 0x08004800; 0x08000000 is the IAP area."
 }
 
+$size = (Get-Item -LiteralPath $resolvedBin.Path).Length
+if ($size -le 0 -or $size -gt 0x17800) {
+    throw "APP binary size $size exceeds the region ending at 0x0801C000."
+}
+
 $args = @(
     "-c", "port=SWD",
     "-w", $resolvedBin.Path,

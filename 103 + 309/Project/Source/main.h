@@ -10,7 +10,7 @@
 #include "Sci_Upper.h"
 #include "System_Init.h"
 #include "System_Monitor.h"
-#include "EEPROM.h"
+#include "ConfigStore.h"
 #include "Fault.h"
 #include "SOC.h"
 #include "ADC.h"

@@ -176,9 +176,6 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s);
 void Sci_WrReg_0x06_BMS_FunctionON(struct RS485MSG *s);
 void Sci_WrReg_0x06_BMS_FunctionOFF(struct RS485MSG *s);
 void Sci_WrReg_0x06_SetSocOnce(struct RS485MSG *s);
-void Sci_WrReg_0x06_FactoryAgingResetTime(struct RS485MSG *s);
-void Sci_WrReg_0x06_FactoryAgingSetHours(struct RS485MSG *s);
-
 static UINT8 Sci_BmsFunctionIdIsSupported(UINT16 id)
 {
 	switch (id)
@@ -548,22 +545,13 @@ static void Sci_PutZeroWordsBE(UINT8 buff[], UINT16 *index, UINT16 count)
 	}
 }
 
+/* This board does not implement factory aging; preserve the four-word
+ * read window without reporting invented state or shifting protocol fields. */
 static void Sci_PutFactoryAgingStatusWords(UINT8 buff[], UINT16 *index)
 {
-////	UINT32 remaining_seconds;
-////	UINT32 remaining_minutes;
-
-////	remaining_seconds = FactoryAging_GetRemainingSeconds();
-////	remaining_minutes = (remaining_seconds + 59U) / 60U;
-////	if (remaining_minutes > 0xFFFFU)
-////	{
-////		remaining_minutes = 0xFFFFU;
-////	}
-
-////	Sci_PutWordBE(buff, index, (UINT16)FactoryAging_GetState());
-////	Sci_PutWordBE(buff, index, (UINT16)remaining_minutes);
-////	Sci_PutWordBE(buff, index, (UINT16)(remaining_seconds >> 16));
-////	Sci_PutWordBE(buff, index, (UINT16)remaining_seconds);
+    UINT8 i;
+    for (i = 0U; i < RS485_ADDR_AGING_STATUS_WORDS; ++i)
+        Sci_PutWordBE(buff, index, 0U);
 }
 
 static UINT8 Sci_RecordBackIndex(UINT8 point, UINT16 back)
@@ -1925,7 +1913,7 @@ void Sci_WrRegs_0x10_CalibCoef(UINT16 u16Channel, struct RS485MSG *s)
 	g_u16CalibCoefK[calib_index] = k;
 	g_i16CalibCoefB[calib_index] = b;
 
-	if (!EEPROM_SaveRWParametersToFlash())
+	if (!ConfigStore_Save())
 	{
 		g_u16CalibCoefK[calib_index] = old_k;
 		g_i16CalibCoefB[calib_index] = old_b;
@@ -1965,7 +1953,7 @@ void Sci_WrRegs_0x10_Protect(UINT16 u16Channel, struct RS485MSG *s)
 	Sci_CopyWords(snapshot, base, E2P_PARA_NUM_PROTECT);
 	Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
 
-	if (!EEPROM_SaveRWParametersToFlash())
+	if (!ConfigStore_Save())
 	{
 		Sci_CopyWords(base, snapshot, E2P_PARA_NUM_PROTECT);
 		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -1982,6 +1970,7 @@ void Sci_WrRegs_0x10_SocTable(struct RS485MSG *s)
 
 void Sci_WrRegs_0x10_RTC(struct RS485MSG *s)
 {
+    Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
 }
 
 void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
@@ -2015,7 +2004,7 @@ void Sci_WrRegs_0x10_OtherElement(UINT16 u16Channel, struct RS485MSG *s)
 	Sci_CopyWords(snapshot, base, E2P_PARA_NUM_OTHER_ELEMENT1);
 	Sci_WriteWordsFromRequest(s, base, offset, u16WrRegNum);
 
-	if (!EEPROM_SaveRWParametersToFlash())
+	if (!ConfigStore_Save())
 	{
 		Sci_CopyWords(base, snapshot, E2P_PARA_NUM_OTHER_ELEMENT1);
 		Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -2079,38 +2068,18 @@ void Sci_WrRegs_0x10_FlashConnect(struct RS485MSG *s)
  */
 void Sci_WrRegs_0x10_SN_Version(UINT16 startADDR, struct RS485MSG *s)
 {
-	UINT16 u16WrSNlength;
-
-	u16WrSNlength = (UINT16)((UINT16)s->u16Buffer[5] + ((UINT16)s->u16Buffer[4] << 8)) << 1;
-
-	switch (startADDR - RS485_ADDR_SN_SERIAL_NUM)
-	{
-	case 0:
-		Sci_CopyProductIdBytes(ProductionInfor.BMS_SerialNumber,
-							   &ProductionInfor.BMS_SerialNumberLength,
-							   s,
-							   u16WrSNlength);
-		break;
-
-	case 1:
-		Sci_CopyProductIdBytes(ProductionInfor.BMS_HardWareVersion,
-							   &ProductionInfor.BMS_HardWareVersionLength,
-							   s,
-							   u16WrSNlength);
-		break;
-
-	case 2:
-		Sci_CopyProductIdBytes(ProductionInfor.BMS_SoftWareVersion,
-							   &ProductionInfor.BMS_SoftWareVersionLength,
-							   s,
-							   u16WrSNlength);
-		break;
-
-	default:
-		s->AckType = RS485_ACK_NEG;
-		s->ErrorType = RS485_ERROR_CMD_INVALID;
-		break;
-	}
+    UINT16 count = (UINT16)((UINT16)s->u16Buffer[5] + ((UINT16)s->u16Buffer[4] << 8));
+    UINT8 serial[PRODUCT_ID_LENGTH_MAX];
+    UINT16 length;
+    if (startADDR != RS485_ADDR_SN_SERIAL_NUM ||
+        count == 0U || count > PRODUCT_ID_LENGTH_MAX/2U ||
+        !Sci_WrRegsByteCountValid(s, count)) {
+        Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
+        return;
+    }
+    Sci_CopyProductIdBytes(serial, &length, s, (UINT16)(count*2U));
+    if (!ProductionID_SetSerial(serial))
+        Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
 }
 
 void Sci_WrReg_0x06_Reset_CalibCoef(struct RS485MSG *s)
@@ -2157,7 +2126,7 @@ void Sci_WrReg_0x06_Reset_CalibCoef(struct RS485MSG *s)
 		g_i16CalibCoefB[MDL_IDSG] = SYSBDEFAULT;
 	}
 
-	if (!EEPROM_SaveRWParametersToFlash())
+	if (!ConfigStore_Save())
 	{
 		g_u16CalibCoefK[MDL_ICHG] = old_chg_k;
 		g_i16CalibCoefB[MDL_ICHG] = old_chg_b;
@@ -2207,7 +2176,7 @@ void Sci_WrReg_0x06_Reset_ProtectElement(struct RS485MSG *s)
 			*(base + i) = *(&PrtE2PARAS_Default.u16VcellOvp_First + i);
 		}
 
-		if (!EEPROM_SaveRWParametersToFlash())
+		if (!ConfigStore_Save())
 		{
 			Sci_CopyWords(base, snapshot, E2P_PARA_NUM_PROTECT);
 			Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -2238,7 +2207,7 @@ void Sci_WrReg_0x06_Reset_OtherCanAdd(struct RS485MSG *s)
 			*(base + i) = *(&OtherElement_Default.u16Balance_OpenVoltage + i);
 		}
 
-		if (!EEPROM_SaveRWParametersToFlash())
+		if (!ConfigStore_Save())
 		{
 			Sci_CopyWords(base, snapshot, E2P_PARA_NUM_OTHER_ELEMENT1);
 				Sci_SetWrError(s, RS485_ERROR_CMD_INVALID);
@@ -2320,44 +2289,9 @@ void Sci_WrReg_0x06_SetSocOnce(struct RS485MSG *s)
 	}
 }
 
-void Sci_WrReg_0x06_FactoryAgingResetTime(struct RS485MSG *s)
-{
-	// UINT16 u16SciRegData;
 
-	// u16SciRegData = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	// if (u16SciRegData != 0x005AU)
-	// {
-	// 	s->AckType = RS485_ACK_NEG;
-	// 	s->ErrorType = RS485_ERROR_DATA_INVALID;
-	// 	return;
-	// }
 
-	// if (FactoryAging_ResetTimeByHost() == 0U)
-	// {
-	// 	s->AckType = RS485_ACK_NEG;
-	// 	s->ErrorType = RS485_ERROR_CMD_INVALID;
-	// }
-}
 
-void Sci_WrReg_0x06_FactoryAgingSetHours(struct RS485MSG *s)
-{
-	// UINT16 u16SciRegData;
-
-	// u16SciRegData = s->u16Buffer[5] + (s->u16Buffer[4] << 8);
-	// if ((u16SciRegData < FACTORY_AGING_DURATION_HOURS_MIN) ||
-	// 	(u16SciRegData > FACTORY_AGING_DURATION_HOURS_MAX))
-	// {
-	// 	s->AckType = RS485_ACK_NEG;
-	// 	s->ErrorType = RS485_ERROR_DATA_INVALID;
-	// 	return;
-	// }
-
-	// if (FactoryAging_SetDurationHoursByHost(u16SciRegData) == 0U)
-	// {
-	// 	s->AckType = RS485_ACK_NEG;
-	// 	s->ErrorType = RS485_ERROR_CMD_INVALID;
-	// }
-}
 
 void InitUSART_CommonUpper(void)
 {

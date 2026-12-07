@@ -15,7 +15,7 @@ void Runtime_Boot(void)
 	InitNVIC();
 	InitIO();
 	InitUSART_CommonUpper();
-	InitE2PROM();
+	ConfigStore_Init();
 	InitAFE1();
 	InitCan();
 	InitADC();

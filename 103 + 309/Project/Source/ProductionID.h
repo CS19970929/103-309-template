@@ -23,7 +23,7 @@ extern PRODUCTION_ID_INFO ProductionInfor;
 
 void InitProID(void);
 void WriteProID_Default(void);
-void App_ProID_Deal(void);
+UINT8 ProductionID_SetSerial(const UINT8 *data);
 
 
 #endif	/* PRODUCTIONID_H */

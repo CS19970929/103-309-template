@@ -1,6 +1,7 @@
 #include "main.h"
 #include "BuildId.h"
 
+#define FLASH_STORAGE_MAGIC_SN ((UINT32)0x534E3031)
 #define FLASH_STORAGE_MAGIC_SOC ((UINT32)0x534F4333)
 #define FLASH_STORAGE_MAGIC_AFE ((UINT32)0x41464532)
 #define FLASH_STORAGE_MAGIC_RW_PARAM ((UINT32)0x52575032)
@@ -81,7 +82,8 @@ static UINT8 storage_page_allowed(uint32_t page)
     return page==FLASH_ADDR_STORAGE_AFE_SLOT_A || page==FLASH_ADDR_STORAGE_AFE_SLOT_B ||
            page==FLASH_ADDR_STORAGE_RW_PARAM_SLOT_A || page==FLASH_ADDR_STORAGE_RW_PARAM_SLOT_B ||
            page==FLASH_ADDR_STORAGE_SOC_SLOT_A || page==FLASH_ADDR_STORAGE_SOC_SLOT_B ||
-           page==FLASH_ADDR_STORAGE_LOG_SLOT_A || page==FLASH_ADDR_STORAGE_LOG_SLOT_B;
+           page==FLASH_ADDR_STORAGE_LOG_SLOT_A || page==FLASH_ADDR_STORAGE_LOG_SLOT_B ||
+           page==FLASH_ADDR_STORAGE_SN_SLOT_A || page==FLASH_ADDR_STORAGE_SN_SLOT_B;
 }
 
 static UINT8 StorageFlash_IsAreaBlank(uint32_t addr, UINT16 length)
@@ -235,6 +237,20 @@ static UINT8 journal_save(const uint32_t pages[2], UINT32 magic, const void *dat
 static const uint32_t afe_pages[2]={FLASH_ADDR_STORAGE_AFE_SLOT_A,FLASH_ADDR_STORAGE_AFE_SLOT_B};
 static const uint32_t rw_pages[2]={FLASH_ADDR_STORAGE_RW_PARAM_SLOT_A,FLASH_ADDR_STORAGE_RW_PARAM_SLOT_B};
 static const uint32_t soc_pages[2]={FLASH_ADDR_STORAGE_SOC_SLOT_A,FLASH_ADDR_STORAGE_SOC_SLOT_B};
+
+static const uint32_t sn_pages[2]={FLASH_ADDR_STORAGE_SN_SLOT_A,FLASH_ADDR_STORAGE_SN_SLOT_B};
+
+UINT8 StorageFlash_LoadSerial(UINT8 *data, UINT16 length)
+{
+    if (length != PRODUCT_ID_LENGTH_MAX) return 0U;
+    return journal_load(sn_pages,FLASH_STORAGE_MAGIC_SN,data,length);
+}
+
+UINT8 StorageFlash_SaveSerial(const UINT8 *data, UINT16 length)
+{
+    if (length != PRODUCT_ID_LENGTH_MAX) return 0U;
+    return journal_save(sn_pages,FLASH_STORAGE_MAGIC_SN,data,length);
+}
 
 static UINT32 refresh_receipt(UINT32 previous)
 {

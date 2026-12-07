@@ -29,6 +29,8 @@
 #define FLASH_ADDR_STORAGE_LOG_SLOT_B    ((UINT32)0x0801D800)
 #define FLASH_ADDR_STORAGE_SOC_SLOT_A    FLASH_ADDR_SH367309_VALUE
 #define FLASH_ADDR_STORAGE_SOC_SLOT_B    FLASH_ADDR_SH367309_FLAG
+#define FLASH_ADDR_STORAGE_SN_SLOT_A     ((UINT32)0x0801E400)
+#define FLASH_ADDR_STORAGE_SN_SLOT_B     ((UINT32)0x0801EC00)
 
 #define FLASH_STORAGE_AFE_WORD_COUNT     ((UINT16)24)
 #define FLASH_STORAGE_RW_PARAM_PROTECT_WORD_COUNT   65
@@ -69,6 +71,8 @@ typedef struct {
 UINT8 AppUpgrade_RequestIap(void);
 UINT8 AppUpgrade_IsPending(void);
 
+UINT8 StorageFlash_LoadSerial(UINT8 *data, UINT16 length);
+UINT8 StorageFlash_SaveSerial(const UINT8 *data, UINT16 length);
 UINT8 StorageFlash_LoadSocData(STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_SaveSocData(const STORAGE_FLASH_SOC_DATA *data);
 UINT8 StorageFlash_LoadAfeData(UINT16 *values, UINT16 word_count);

@@ -51,7 +51,7 @@ static UINT8 config_valid(const STORAGE_FLASH_RW_PARAM_DATA *d)
            d->dsg_b>=CURRENT_CAL_B_MIN_Q10_A && d->dsg_b<=CURRENT_CAL_B_MAX_Q10_A;
 }
 
-UINT8 EEPROM_SaveRWParametersToFlash(void)
+UINT8 ConfigStore_Save(void)
 {
     STORAGE_FLASH_RW_PARAM_DATA data;
     memset(&data,0,sizeof(data));
@@ -65,7 +65,7 @@ UINT8 EEPROM_SaveRWParametersToFlash(void)
     return StorageFlash_SaveRwParamData(&data);
 }
 
-void InitE2PROM(void)
+void ConfigStore_Init(void)
 {
     STORAGE_FLASH_RW_PARAM_DATA data;
     load_defaults();
@@ -77,7 +77,7 @@ void InitE2PROM(void)
         g_i16CalibCoefB[MDL_ICHG]=data.chg_b;
         g_i16CalibCoefB[MDL_IDSG]=data.dsg_b;
         update_runtime_config();
-    } else if (!EEPROM_SaveRWParametersToFlash()) {
+    } else if (!ConfigStore_Save()) {
         System_ERROR_UserCallback(ERROR_EEPROM_STORE);
     }
     ReadEEPROM_AFE_Parameters();
