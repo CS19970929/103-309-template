@@ -347,6 +347,11 @@ void Sys_StopMode(void)
     NVIC_ClearPendingIRQ(TIM3_IRQn);
 
     __disable_irq();
+    /* Do not sleep after an external wake IRQ has already been serviced. */
+    if (g_irq_t != NO_IRQ) {
+        __enable_irq();
+        return;
+    }
     PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
 
     cpu_frequency_conf();

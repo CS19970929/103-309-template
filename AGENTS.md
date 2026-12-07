@@ -38,15 +38,15 @@
 ## 参数与持久化
 
 - IAP 起始地址为 `0x08000000`，主 BMS App 起始地址为 `0x08004800`；地址定义以 `Flash.h`、Keil 工程和 scatter 文件三者一致为准。
-- 当前参数与状态存储集中在 `0x0801C000`～`0x0801FC00` 区域，具体 slot、页面大小和兼容逻辑以 `103 + 309/Project/Source/Flash.h`、`Flash.c`、`ConfigStore.c` 为准。
-- 持久化记录包含 magic、版本、长度、sequence 和 CRC；修改结构时必须检查旧版本读取、双 slot/日志页切换、写后校验和掉电一致性。
-- 参数升级策略版本由 `PROJECT_CFG_UPGRADE_PARAM_POLICY_VERSION` 控制，落盘标志地址为 `FLASH_ADDR_UPGRADE_PARAM_FLAG`。不得因未知或旧版本标志而无条件覆盖全部历史参数；只执行当前发布明确要求的迁移动作。
+- 当前参数与状态存储位于 `0x0801C000`～`0x0801EFFF`，具体 slot、页面大小和格式以 `103 + 309/Project/Source/Flash.h`、`Flash.c`、`ConfigStore.c` 为准。
+- AFE/RW/SOC/SN 记录包含 magic、版本、长度、sequence 和 CRC；日志为独立 8 字节记录。格式变化直接独立初始化，不迁移旧数据；仍须验证双页切换、写后校验和掉电一致性。
+- 参数刷新由 `PROJECT_CFG_REFRESH_DEFAULTS` 和自动 Build ID 控制。AFE/RW 各自记录刷新身份；默认保留兼容格式参数，SOC、日志及 SN 不参与参数刷新。
 - SOC 快照使用 D008 `SocSnapshot`，不迁移旧格式。AFE、参数、SOC、日志和 SN 独立存储；硬件/软件版本由固件定义。
 - 修改 Flash 地址、页大小、参数数量、CRC、版本字段或升级策略属于安全边界变化，必须同步最相关文档或脚本并完成针对性验证。
 
 ## 低功耗与唤醒
 
-- 当前工程已有 `HICCUP_MODE`、`NORMAL_MODE`、`DEEP_MODE` 及 STOP/复位睡眠流程；不得仅因空闲新增入口、改写模式含义或绕过现有状态保存顺序。
+- 运行模式为 RUN（NO_SLEEP）、RTC（HICCUP_MODE）、深睡（DEEP_MODE）；NORMAL_MODE 仅为旧命令入口别名。RTC 巡检有异常返回 RUN，深睡关闭 RTC 唤醒并保存 SOC/日志。
 - 低功耗改动必须沿 `rtc_sleep.*`、`SleepDeal.*`、`LowPowerSleep.*` 和对应 port/AFE 实现核对进入条件、AFE 睡眠、SOC/运行时保存、CAN/串口状态及唤醒恢复。
 - 已配置的唤醒相关路径包括 RTC、按键/MCU_WAKE、充电器/电流、AFE 以及 UART1/RS485；具体启用条件必须以编译配置和当前代码为准。
 - 必须验证无效唤醒回睡、充电唤醒、通信唤醒、低电压强制休眠、watchdog、外设恢复和复位后标志恢复。
@@ -84,5 +84,5 @@
 
 - 修改用户上位机代码后，必须立即编译最新 exe。
 - CAN 用户上位机固定在 `BMS_CommTool_Upgrade_UI.exe` 基础上修改，生成文件必须覆盖 `dist\BMS_CommTool_Upgrade_UI.exe`，不要另起新的 exe 名称。
-- 老化剩余时间必须在原上位机界面里单独可见，入口是 `其它功能 -> 常用功能 -> 读取老化时间`，通过 `0x13 BMS_AGING_STATUS` 解析 `0x14F80208` 广播。
+- 当前 C073 模板无老化功能，原协议保留字段返回 0，写老化功能不支持。
 - BMS 序列号、硬件版本、软件版本必须在原上位机 `实时监控` 界面最底部边栏显示，读取来源固定为 `0xC002` 的 48 个寄存器。

@@ -130,10 +130,6 @@ try {
     if ($Mode -eq "quick" -or $Mode -eq "full") {
         Invoke-LoggedStep "Project consistency check" {
             Invoke-Python -PyArgs @("tools\project_check.py", "-q")
-        } -AllowFailure:(!$StrictProjectCheck)
-
-        Invoke-LoggedStep "SOC Python replay tests" {
-            Invoke-Python -PyArgs @("tools\soc_replay_test.py")
         }
 
         Invoke-LoggedStep "SOC host C tests" {

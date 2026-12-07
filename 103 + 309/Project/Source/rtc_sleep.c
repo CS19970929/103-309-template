@@ -24,7 +24,8 @@ static bool charger_present(void)
 
 static bool has_fault(void)
 {
-    return !s_system_status.bits.b1Status_AFE1 ||
+    return AFE_PARAM_WRITE_Flag != 0 ||
+           !s_system_status.bits.b1Status_AFE1 ||
            g_stCellInfoReport.unMdlFault_Third.all != 0U ||
            g_stCellInfoReport.unMdlFault_Second.all != 0U ||
            SH367309_Reg_Store.REG_BSTATUS1.bits.SC;
