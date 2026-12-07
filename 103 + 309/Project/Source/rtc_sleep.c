@@ -112,6 +112,7 @@ static bool low_voltage_pending(void)
 static void rtc_idle(void)
 {
     enum irqWakeup source;
+    if (!AFE_SetBalance(0U)) { LowPower_Request(NO_SLEEP); return; }
     g_stLowPowerRtcStatus.cycles = 0U;
     g_stLowPowerRtcStatus.sleep = 0U;
     g_irq_t = NO_IRQ;

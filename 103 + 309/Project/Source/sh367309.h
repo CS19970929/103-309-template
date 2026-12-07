@@ -595,4 +595,6 @@ void ReadEEPROM_AFE_Parameters(void);
 
 
 extern int AFE_PARAM_WRITE_Flag;
+void AFE_RequestConfig(void);
+UINT8 AFE_SetBalance(UINT16 mask);
 #endif

@@ -44,6 +44,7 @@ void SleepDeal_Continue(UINT8 sleep_mode)
 	(void)sleep_mode;
 	if (AppUpgrade_IsPending()) return;
 	LowPowerSleep_SaveResetState();
+    (void)AFE_SetBalance(0U);
 	SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
 	SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
 	BootFlag_Write(FLASH_DEEP_SLEEP_VALUE);

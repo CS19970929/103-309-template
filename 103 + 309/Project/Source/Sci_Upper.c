@@ -757,7 +757,7 @@ static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count)
 	{
 #if AFE_TYPE == bq76xx_afe
 #elif AFE_TYPE == sh36xx
-		AFE_PARAM_WRITE_Flag = 1;
+		AFE_RequestConfig();
 #else
 #error "error!!!"
 #endif
@@ -766,7 +766,7 @@ static void Sci_ApplyOtherElementSideEffects(UINT16 offset, UINT16 count)
 	if (Sci_RangeOverlaps(offset, count, 8, 8) ||
 		Sci_RangeOverlaps(offset, count, 28, 4))
 	{
-		AFE_PARAM_WRITE_Flag = 1;
+		AFE_RequestConfig();
 	}
 
 	if (Sci_RangeOverlaps(offset, count, 28, 4))

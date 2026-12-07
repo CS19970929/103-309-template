@@ -39,6 +39,7 @@ static UINT8 config_valid(const STORAGE_FLASH_RW_PARAM_DATA *d)
 {
     const struct PRT_E2ROM_PARAS pmin=E2P_PROTECT_MIN_PRT, pmax=E2P_PROTECT_MAX_PRT;
     const struct OTHER_ELEMENT omin=OtherElement_min, omax=OtherElement_max;
+    if (d->other[1]<=d->other[2]) return 0U;
     if (!words_valid(d->protect,&pmin,&pmax,FLASH_STORAGE_RW_PARAM_PROTECT_WORD_COUNT) ||
         !words_valid(d->other,&omin,&omax,FLASH_STORAGE_RW_PARAM_OTHER_WORD_COUNT) ||
         !Protection_Validate(d->protect)) return 0U;

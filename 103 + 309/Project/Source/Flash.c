@@ -517,6 +517,7 @@ void App_FlashUpdate(void)
         (UINT32)(SysTime_Get10msTickCount()-s_iap_start_tick)<IAP_ACK_TIMEOUT_TICKS)
         return;
 
+    (void)AFE_SetBalance(0U);
     SH367309_DriverMos_Ctrl(GPIO_CHG,0U);
     SH367309_DriverMos_Ctrl(GPIO_DSG,0U);
     Feed_IWatchDog;

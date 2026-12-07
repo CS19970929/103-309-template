@@ -646,6 +646,41 @@ void close_ctlc(void)
     MCUO_AFE_CTLC = 0;
 }
 
+/* Only charge balancing; the 309 performs its internal balance timing.
+ * Alternating physical channel groups limits adjacent-cell heating. */
+static void Balance_Update(UINT8 permitted)
+{
+    UINT16 mask=0U;
+    UINT16 held=((UINT16)SH367309_Reg_Store.u8_MTP_BALANCEH<<8) |
+                  SH367309_Reg_Store.u8_MTP_BALANCEL;
+    UINT8 phase=(UINT8)((SysTime_Get10msTickCount()/500U)&1U);
+    UINT8 slot,i,best;
+    if (permitted && !AFE_PARAM_WRITE_Flag &&
+        AfeCurrent_GetCurrent_mA()>=CURRENT_DEADBAND_MA &&
+        SystemRuntime_IsChargeMosOpen() && !Protection_HasTrip() &&
+        !SH367309_Reg_Store.REG_BSTATUS1.bits.PF &&
+        g_stCellInfoReport.u16VCellMin>=1500U &&
+        g_stCellInfoReport.u16VCellMax<=4500U &&
+        ADC_IsReady() && g_stCellInfoReport.u16TempMax<1000U &&
+        g_stCellInfoReport.u16Temperature[MOS_TEMP1]<1000U) {
+        for (slot=0;slot<4U;++slot) {
+            best=SeriesNum;
+            for (i=phase;i<SeriesNum;i+=2U) {
+                UINT16 bit=(UINT16)(1U<<i);
+                UINT16 mv=g_stCellInfoReport.u16VCell[i];
+                UINT16 delta=mv-g_stCellInfoReport.u16VCellMin;
+                UINT8 qualified=(held&bit)?delta>OtherElement.u16Balance_CloseWindow:
+                                             delta>=OtherElement.u16Balance_OpenWindow;
+                if (mv>=OtherElement.u16Balance_OpenVoltage && qualified && !(mask&bit) &&
+                    (best==SeriesNum || mv>g_stCellInfoReport.u16VCell[best])) best=i;
+            }
+            if (best==SeriesNum) break;
+            mask|=(UINT16)(1U<<best);
+        }
+    }
+    if (!AFE_SetBalance(mask)) System_ERROR_UserCallback(ERROR_AFE1);
+}
+
 void App_AFEGet(void)
 {
     static UINT8 config_delay;
@@ -666,8 +701,14 @@ void App_AFEGet(void)
         error = !App_SH367309_Monitor();
     }
     if (!error) {
-        if (!Protection_Update()) error=1U;
-    } else Protection_Interrupt();
-    App_SOC(error == 0U);
+        UINT8 mos_ok=Protection_Update();
+        App_SOC(1U);
+        Balance_Update(mos_ok);
+        if (!mos_ok) error=1U;
+    } else {
+        Protection_Interrupt();
+        App_SOC(0U);
+        (void)AFE_SetBalance(0U);
+    }
     MonitorAFE(error);
 }

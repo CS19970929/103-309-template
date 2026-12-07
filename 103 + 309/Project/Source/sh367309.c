@@ -595,7 +595,7 @@ void InitAFE1(void)
 	close_ctlc();
 
 	AFE_Reset();
-    AFE_PARAM_WRITE_Flag = 1;
+    if (!AFE_PARAM_WRITE_Flag) AFE_RequestConfig();
     if (AFE_IsReady() || !SH367309_UpdataAfeConfig()) {
         SH367309_DriverMos_Ctrl(GPIO_CHG, 0U);
         SH367309_DriverMos_Ctrl(GPIO_DSG, 0U);
@@ -796,6 +796,28 @@ void SH367309_DriverMos_Ctrl(GPIO_Type Type, UINT8 OnOFF)
         SH367309_Reg_Store.REG_MTP_CONF = next;
 }
 
+UINT8 AFE_SetBalance(UINT16 mask)
+{
+    UINT16 before=((UINT16)SH367309_Reg_Store.u8_MTP_BALANCEH<<8) |
+                    SH367309_Reg_Store.u8_MTP_BALANCEL;
+    UINT8 zero[2]={0U,0U}, next[2], verify[2];
+    if (before==mask) return 1U;
+    /* Clear the previous group before switching parity. */
+    if (before && !MTPWrite(MTP_BALANCEH,2U,zero)) return 0U;
+    next[0]=(UINT8)(mask>>8);
+    next[1]=(UINT8)mask;
+    if (mask && !MTPWrite(MTP_BALANCEH,2U,next)) {
+        (void)MTPWrite(MTP_BALANCEH,2U,zero);
+        return 0U;
+    }
+    if (!MTPRead(MTP_BALANCEH,2U,verify)) return 0U;
+    SH367309_Reg_Store.u8_MTP_BALANCEH=verify[0];
+    SH367309_Reg_Store.u8_MTP_BALANCEL=verify[1];
+    g_stCellInfoReport.u16BalanceFlag1=verify[1];
+    g_stCellInfoReport.u16BalanceFlag2=verify[0];
+    return verify[0]==next[0] && verify[1]==next[1];
+}
+
 UINT16 AFE_HardwareFaults(void)
 {
     union MDLCHGFAULT_REG fault = {0};
@@ -838,6 +860,13 @@ UINT8 App_SH367309_Monitor(void)
 }
 
 int AFE_PARAM_WRITE_Flag = 1;
+static UINT8 config_attempts;
+
+void AFE_RequestConfig(void)
+{
+    AFE_PARAM_WRITE_Flag=1;
+    config_attempts=0U;
+}
 
 static const UINT16 s_sh_afe_ocd1v_occv[16] = {20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 160, 180, 200};
 static const UINT16 g_u16ShAfeScvTable[16] = {50, 80, 110, 140, 170, 200, 230, 260, 290, 320, 350, 400, 500, 600, 800, 1000};
@@ -851,7 +880,7 @@ AFE_Parameters_RS485_Typedef AFE_Parameters_RS485_Struction = AFE_PARAMETERS_RS4
 
 
 
-static int Choose_Right_Value(UINT16 cur_Value, const UINT16 *AFE_list)
+static int Choose_Right_Value(UINT32 cur_Value, const UINT16 *AFE_list)
 {
 	int i = 0;
 	for (i = 0; i < 15; i++)
@@ -880,10 +909,10 @@ static bool Refresh_Parameters(void)
 
 	g_u32CS_Res_AFE = ((UINT32)OtherElement.u16Sys_CS_Res_Num * 1000) / OtherElement.u16Sys_CS_Res;
 
-	AFE_ROM_PARAMETERS_Struction.m00H_01H.CN = SeriesNum;
+	AFE_ROM_PARAMETERS_Struction.m00H_01H.CN = SeriesNum==16U ? 0U : SeriesNum;
 	AFE_ROM_PARAMETERS_Struction.m00H_01H.CTLC = 3;
 	// todo 待测试均衡
-	AFE_ROM_PARAMETERS_Struction.m00H_01H.BAL = 0;
+	AFE_ROM_PARAMETERS_Struction.m00H_01H.BAL = 1; /* MCU controls enable; AFE handles timing. */
 	// temp = (OtherElement.u16Balance_OpenVoltage + 10) / 20;
 #ifdef TERNARYLI
 	temp = (4180 + 10) / 20;
@@ -945,7 +974,7 @@ static bool Refresh_Parameters(void)
 
 	for (i = 0; i < 8; i++)
 	{
-		temp = iSheldTemp_10K_NTC[AFE_TEMPERATURE[i]];
+		temp = iSheldTemp_10K_NTC[AFE_TEMPERATURE[i]>140U?140U:AFE_TEMPERATURE[i]];
 		*(((UINT8 *)&AFE_ROM_PARAMETERS_Struction.m11H_19H) + i) = (UINT8)(((UINT32)temp << 9) / ((UINT32)SH367309_Reg_Store.TR_ResRef + temp));
 	}
     return true;
@@ -990,6 +1019,8 @@ bool SH367309_UpdataAfeConfig(void)
     UINT8 *desired = (UINT8 *)&AFE_ROM_PARAMETERS_Struction;
     bool ok = true;
     if (!AFE_PARAM_WRITE_Flag) return true;
+    if (config_attempts>=3U) return false;
+    ++config_attempts;
     if (!Refresh_Parameters() || !MTPRead(0x00, sizeof(current), current))
         return false;
     if (memcmp(current, desired, sizeof(current)) != 0) {
@@ -1017,6 +1048,7 @@ bool SH367309_UpdataAfeConfig(void)
         return false;
     if (!SH367309_SetMosState(0U, 0U)) return false;
     AFE_PARAM_WRITE_Flag = 0;
+    config_attempts=0U;
     return true;
 }
 
@@ -1053,7 +1085,7 @@ UINT8 Sci_WrRegs_0x10_AFE_Parameters(UINT16 u16Channel, struct RS485MSG *s)
 			return 1;
 		}
 
-		AFE_PARAM_WRITE_Flag = 1;
+		AFE_RequestConfig();
 		return 1;
 	}
 
@@ -1110,7 +1142,7 @@ UINT8 EEPROM_ResetData_AFE_ParametersToDefault(void)
         AFE_RestoreCurValues(old);
         return 0U;
     }
-    AFE_PARAM_WRITE_Flag=1;
+    AFE_RequestConfig();
     return 1U;
 }
 
@@ -1128,5 +1160,5 @@ void ReadEEPROM_AFE_Parameters(void)
         AFE_LoadDefaultValues();
         if (!AFE_SaveCurValuesToFlash()) System_ERROR_UserCallback(ERROR_EEPROM_STORE);
     }
-    AFE_PARAM_WRITE_Flag=1;
+    AFE_RequestConfig();
 }

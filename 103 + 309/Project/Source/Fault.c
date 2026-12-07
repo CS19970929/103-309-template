@@ -115,7 +115,7 @@ UINT8 Protection_Update(void)
                 continue;
             }
             if (level==2 && (i==PROT_OCC || i==PROT_OCD) && active &&
-                value[i]<=release) {
+                value[i]<=release && value[i]<threshold[level]) {
                 /* Avoid instant MOS reclose when opening MOS removes current. */
                 if (count[i][level]<150U) ++count[i][level];
                 if (count[i][level]<150U) continue;
@@ -123,6 +123,7 @@ UINT8 Protection_Update(void)
                 flags[level]&=(UINT16)~bit;
                 continue;
             }
+            if (active && level==2 && (i==PROT_OCC || i==PROT_OCD)) count[i][level]=0U;
             if (protection_step(&count[i][level],active,low,value[i],
                                 threshold[level],release,delay)) {
                 flags[level]|=bit;
