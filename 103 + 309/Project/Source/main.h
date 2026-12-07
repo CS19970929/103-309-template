@@ -19,12 +19,11 @@
 #include "Can_HDX.h"
 #include "sh367309.h"
 #include "Flash.h"
-#include "SleepDeal.h"
 #include "ProductionID.h"
 #include "LogRecord.h"
 #include "Runtime.h"
 #include "conf.h"
-#include "rtc_sleep.h"
+#include "power.h"
 
 
 #define UPDNLMT16(Var,Max,Min)	{(Var)=((Var)>=(Max))?(Max):(Var);(Var)=((Var)<=(Min))?(Min):(Var);}

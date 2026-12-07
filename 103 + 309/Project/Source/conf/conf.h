@@ -187,12 +187,10 @@ extern Time_T  sys_time;
 
 void InitIO(void);
 void InitWakeUp_Base(void);
-void InitWakeUp_NormalMode(void);
 void InitWakeUp_RTCMode(void);
 void InitWakeUp_DeepMode(void);
 void IOstatus_Base(void);
 void IOstatus_RTCMode(void);
-void IOstatus_NormalMode(void);
 void IOstatus_DeepMode(void);
 void LowPower_ClearWakeupPending(void);
 void LowPower_DisableWakeupExti(void);

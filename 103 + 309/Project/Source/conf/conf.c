@@ -197,48 +197,6 @@ void InitWakeUp_Base(void)
 #endif
 }
 
-void InitWakeUp_NormalMode(void)
-{
-    RCC_APB2PeriphClockCmd(CONF_APB2_WAKEUP_CLOCKS, ENABLE);
-
-    jtag_disableAndConfIO();
-
-    // Conf_InitWakeupInputExti(GPIO_CHG_IN,
-    //                          PIN_CHG_IN,
-    //                          GPIO_PortSourceGPIOA,
-    //                          GPIO_PinSource0,
-    //                          EXTI_Line0,
-    //                          EXTI_Trigger_Rising_Falling,
-    //                          EXTI0_IRQn);
-    Conf_InitWakeupInputExti(GPIO_SW,
-                             PIN_SW,
-                             GPIO_PortSourceGPIOA,
-                             GPIO_PinSource9,
-                             EXTI_Line9,
-                             EXTI_Trigger_Falling,
-                             EXTI9_5_IRQn);
-
-    {
-#ifdef UART1_WAKEUP_ENABLE
-        Conf_InitWakeupInputExti(GPIO_SCI1_RX,
-                                 PIN_SCI1_RX,
-                                 GPIO_PortSourceGPIOB,
-                                 GPIO_PinSource7,
-                                 EXTI_Line7,
-                                 EXTI_Trigger_Rising,
-                                 EXTI9_5_IRQn);
-#endif // UART1_WAKEUP_ENABLE
-    }
-
-    Conf_InitWakeupInputExti(GPIO_INT_WK_CMNT,
-                             PIN_INT_WK_CMNT,
-                             GPIO_PortSourceGPIOB,
-                             GPIO_PinSource12,
-                             EXTI_Line12,
-                             EXTI_Trigger_Rising,
-                             EXTI15_10_IRQn);
-}
-
 void InitWakeUp_RTCMode(void)
 {
     RCC_APB2PeriphClockCmd(CONF_APB2_WAKEUP_CLOCKS, ENABLE);
@@ -308,10 +266,7 @@ void IOstatus_RTCMode(void)
     RCC_APB2PeriphClockCmd(CONF_APB2_GPIO_CLOCKS, ENABLE);
 
     Conf_InitGpioMode(GPIOA, GPIO_Pin_All, GPIO_Mode_AIN);
-    if (g_stLowPowerRtcStatus.mode == NORMAL_MODE)
-        Conf_InitGpioMode(GPIOB, GPIO_Pin_All & (~PIN_AFE1_CTL) & (~PIN_AFE1_PRO_EN) & (~PIN_DBG_LED), GPIO_Mode_AIN);
-    else
-        Conf_InitGpioMode(GPIOB, GPIO_Pin_All & (~PIN_AFE1_CTL) & (~PIN_AFE1_PRO_EN) & (~PIN_DBG_LED) & (~PIN_BLE_EN), GPIO_Mode_AIN);
+    Conf_InitGpioMode(GPIOB, GPIO_Pin_All & (~PIN_AFE1_CTL) & (~PIN_AFE1_PRO_EN) & (~PIN_DBG_LED) & (~PIN_BLE_EN), GPIO_Mode_AIN);
 
     Conf_InitGpioMode(GPIOC, GPIO_Pin_All, GPIO_Mode_AIN);
     Conf_InitGpioMode(GPIOD, GPIO_Pin_All, GPIO_Mode_AIN);
@@ -325,11 +280,6 @@ void IOstatus_RTCMode(void)
     //                         Bit_SET);
 
     Conf_PrepareStopEntry();
-}
-
-void IOstatus_NormalMode(void)
-{
-    IOstatus_Base();
 }
 
 void IOstatus_DeepMode(void)
@@ -354,7 +304,9 @@ void Sys_StopMode(void)
     }
     PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
 
-    cpu_frequency_conf();
+    SystemInit();
+    SystemCoreClockUpdate();
+    InitDelay();
     __enable_irq();
     // __set_PRIMASK(0);
 }

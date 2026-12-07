@@ -83,7 +83,7 @@ UINT32 g_u32CS_Res_AFE;
 
 struct OTHER_ELEMENT OtherElement;
 
-void DataLoad_CellVolt(void)
+static void DataLoad_CellVolt(void)
 {
     UINT8 i;
     for (i = 0U; i < SeriesNum; ++i)
@@ -92,7 +92,7 @@ void DataLoad_CellVolt(void)
         g_stCellInfoReport.u16VCell[i] = 61001U;
 }
 
-void DataLoad_CellVoltMaxMinFind(void)
+static void DataLoad_CellVoltMaxMinFind(void)
 {
     UINT8 i;
     UINT16 t_u16VcellTemp;
@@ -144,7 +144,7 @@ void DataLoad_CellVoltMaxMinFind(void)
    (UINT16)(t_i32temp/100) 和
     (UINT16)(t_i32temp)/100不一样
 */
-void DataLoad_Temperature(void)
+static void DataLoad_Temperature(void)
 {
     UINT8 i;
     INT32 t_i32temp;
@@ -197,7 +197,7 @@ void DataLoad_Temperature(void)
 #endif
 }
 
-void DataLoad_TemperatureMaxMinFind(void)
+static void DataLoad_TemperatureMaxMinFind(void)
 {
     UINT8 i;
     UINT16 t_u16VcellTemp;
@@ -511,7 +511,7 @@ static UINT16 DataLoad_CurrentMilliAmpX4ToA10(UINT32 current_mA_x4)
     return (UINT16)report_value;
 }
 
-void DataLoad_Current(void)
+static void DataLoad_Current(void)
 {
     UINT16 raw_code;
     INT32 raw_signed;
@@ -681,6 +681,18 @@ static void Balance_Update(UINT8 permitted)
     if (!AFE_SetBalance(mask)) System_ERROR_UserCallback(ERROR_AFE1);
 }
 
+/* A single measurement path, used by RUN and RTC. No MOS/SOC side effects. */
+UINT8 Measure_Update(void)
+{
+    if (AFE_ReadSample()) return 0U;
+    DataLoad_CellVolt();
+    DataLoad_CellVoltMaxMinFind();
+    DataLoad_Temperature();
+    DataLoad_TemperatureMaxMinFind();
+    DataLoad_Current();
+    return App_SH367309_Monitor();
+}
+
 void App_AFEGet(void)
 {
     static UINT8 config_delay;
@@ -691,15 +703,7 @@ void App_AFEGet(void)
     if (AFE_PARAM_WRITE_Flag && !config_delay) {
         if (!SH367309_UpdataAfeConfig()) config_delay = 5U;
     }
-    error = AFE_ReadSample();
-    if (!error) {
-        DataLoad_CellVolt();
-        DataLoad_CellVoltMaxMinFind();
-        DataLoad_Temperature();
-        DataLoad_TemperatureMaxMinFind();
-        DataLoad_Current();
-        error = !App_SH367309_Monitor();
-    }
+    error = !Measure_Update();
     if (!error) {
         UINT8 mos_ok=Protection_Update();
         App_SOC(1U);

@@ -409,11 +409,6 @@
               <FilePath>..\Source\Flash.c</FilePath>
             </File>
             <File>
-              <FileName>LowPowerSleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\LowPowerSleep.c</FilePath>
-            </File>
-            <File>
               <FileName>sh367309.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\sh367309.c</FilePath>
@@ -447,11 +442,6 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
-            </File>
-            <File>
-              <FileName>SleepDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SleepDeal.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>
@@ -489,19 +479,9 @@
               <FilePath>..\Source\SocEnhance.c</FilePath>
             </File>
             <File>
-              <FileName>rtc_sleep_afe_sh367309.c</FileName>
+              <FileName>power.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_afe_sh367309.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep_port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_port.c</FilePath>
+              <FilePath>..\Source\power.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1228,11 +1208,6 @@
               <FilePath>..\Source\Flash.c</FilePath>
             </File>
             <File>
-              <FileName>LowPowerSleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\LowPowerSleep.c</FilePath>
-            </File>
-            <File>
               <FileName>sh367309.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\sh367309.c</FilePath>
@@ -1266,11 +1241,6 @@
               <FileName>Sci_Upper.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\Sci_Upper.c</FilePath>
-            </File>
-            <File>
-              <FileName>SleepDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SleepDeal.c</FilePath>
             </File>
             <File>
               <FileName>SOC.c</FileName>
@@ -1308,19 +1278,9 @@
               <FilePath>..\Source\SocEnhance.c</FilePath>
             </File>
             <File>
-              <FileName>rtc_sleep_afe_sh367309.c</FileName>
+              <FileName>power.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_afe_sh367309.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep.c</FilePath>
-            </File>
-            <File>
-              <FileName>rtc_sleep_port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\rtc_sleep_port.c</FilePath>
+              <FilePath>..\Source\power.c</FilePath>
             </File>
           </Files>
         </Group>

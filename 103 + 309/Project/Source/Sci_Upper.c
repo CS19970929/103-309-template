@@ -503,7 +503,7 @@ static void Sci_PutCurrentDiagWords(UINT8 buff[], UINT16 *index)
 	{
 		flags |= 0x0001U;
 	}
-	if (SleepDeal_IsBootFromSleepStartup() != 0U)
+	if (Power_WokeFromStop() != 0U)
 	{
 		flags |= 0x0002U;
 	}
@@ -1545,7 +1545,7 @@ static void Sci_PortIRQHandler(struct SCI_PORT_RUNTIME *pstPort)
 	{
 		UINT8 u8RxData;
 
-		SleepDeal_RecordExternalComm();
+		Power_RecordComm();
 		u8RxData = (UINT8)pstPort->pstUsart->DR;
 
 		if ((pstPort->pstProtocolOps != 0) &&
@@ -2230,7 +2230,7 @@ void Sci_WrReg_0x06_BMS_FunctionON(struct RS485MSG *s)
 		case 8: // �活模拟前端AFE1
 			break;
 		case 0x0A: 
-			LowPower_Request(DEEP_MODE);
+			Power_RequestStop();
 			break;
 		default:
 			break;

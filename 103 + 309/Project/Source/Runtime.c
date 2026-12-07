@@ -8,7 +8,7 @@ void Runtime_Boot(void)
 	Init_RTC();
 
 	InitDelay();
-	SleepDeal_HandleBootSleepStartup();
+	Power_Boot();
 
 	jtag_disableAndConfIO();
 
@@ -55,7 +55,7 @@ void Runtime_RunOnce(void)
     App_AFEGet();
     App_AnlogCal();
     App_LogRecord();
-    rtc_sleep();
+    Power_Process();
 
     Feed_IWatchDog;
 }

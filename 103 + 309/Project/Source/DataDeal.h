@@ -226,7 +226,8 @@ extern INT16  g_i16CalibCoefB[KB_NUM];
 extern struct OTHER_ELEMENT OtherElement;
 extern UINT32 g_u32CS_Res_AFE;
 
-void App_AFEGet(  void);
+void App_AFEGet(void);
+UINT8 Measure_Update(void);
 void AfeCurrent_StartupZeroCal(void);
 INT32 AfeCurrent_GetMeasuredCurrent_mA(void);
 INT32 AfeCurrent_GetCurrent_mA(void);
