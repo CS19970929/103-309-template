@@ -414,19 +414,14 @@
               <FilePath>..\Source\LowPowerSleep.c</FilePath>
             </File>
             <File>
-              <FileName>I2C_AFE1.c</FileName>
+              <FileName>sh367309.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\I2C_AFE1.c</FilePath>
+              <FilePath>..\Source\sh367309.c</FilePath>
             </File>
             <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\main.c</FilePath>
-            </File>
-            <File>
-              <FileName>MosStartup.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\MosStartup.c</FilePath>
             </File>
             <File>
               <FileName>PubFunc.c</FileName>
@@ -489,24 +484,9 @@
               <FilePath>..\Source\LogRecord.c</FilePath>
             </File>
             <File>
-              <FileName>ShortFunc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\ShortFunc.c</FilePath>
-            </File>
-            <File>
               <FileName>SocEnhance.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\SocEnhance.c</FilePath>
-            </File>
-            <File>
-              <FileName>SH367309_DataDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SH367309_DataDeal.c</FilePath>
-            </File>
-            <File>
-              <FileName>SH367309_Func.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SH367309_Func.c</FilePath>
             </File>
             <File>
               <FileName>rtc_sleep_afe_sh367309.c</FileName>
@@ -1253,19 +1233,14 @@
               <FilePath>..\Source\LowPowerSleep.c</FilePath>
             </File>
             <File>
-              <FileName>I2C_AFE1.c</FileName>
+              <FileName>sh367309.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Source\I2C_AFE1.c</FilePath>
+              <FilePath>..\Source\sh367309.c</FilePath>
             </File>
             <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\main.c</FilePath>
-            </File>
-            <File>
-              <FileName>MosStartup.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\MosStartup.c</FilePath>
             </File>
             <File>
               <FileName>PubFunc.c</FileName>
@@ -1328,24 +1303,9 @@
               <FilePath>..\Source\LogRecord.c</FilePath>
             </File>
             <File>
-              <FileName>ShortFunc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\ShortFunc.c</FilePath>
-            </File>
-            <File>
               <FileName>SocEnhance.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\SocEnhance.c</FilePath>
-            </File>
-            <File>
-              <FileName>SH367309_DataDeal.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SH367309_DataDeal.c</FilePath>
-            </File>
-            <File>
-              <FileName>SH367309_Func.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Source\SH367309_Func.c</FilePath>
             </File>
             <File>
               <FileName>rtc_sleep_afe_sh367309.c</FileName>

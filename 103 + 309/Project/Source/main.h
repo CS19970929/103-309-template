@@ -17,17 +17,12 @@
 #include "RTC.h"
 #include "PubFunc.h"
 #include "Can_HDX.h"
-#include "I2C_AFE1.h"
+#include "sh367309.h"
 #include "Flash.h"
 #include "SleepDeal.h"
 #include "ProductionID.h"
-#include "SH367309_Func.h"
-#include "SH367309_DataDeal.h"
 #include "LogRecord.h"
 #include "Runtime.h"
-#include "MosStartup.h"
-
-#include "ShortFunc.h"
 #include "conf.h"
 #include "rtc_sleep.h"
 

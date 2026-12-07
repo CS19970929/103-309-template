@@ -6,7 +6,7 @@
 - 主工程文件是 `103 + 309/Project/Users/CommomSH367309_16series_103RCT6_C.uvprojx`，有效 Keil 目标为 `FD_Release` 和 `FD_Debug`。
 - Keil `Device` 当前为 `STM32F103C8`，编译宏包含 `STM32F10X_MD` 和 `USE_STDPERIPH_DRIVER`；这描述的是当前工程配置，不等同于已经确认实物型号。
 - MCU 外设实现必须以仓库内 `103 + 309/Project/STM32F10x_StdPeriph_Lib_V3.5.0` 的头文件、驱动源码和当前工程已有实现为依据；禁止凭 STM32F0、其他 STM32F1 型号或 HAL 经验猜测。
-- 当前 AFE 路径以 `SH367309` 为主，真实行为以 `I2C_AFE1.*`、`SH367309_DataDeal.*`、`SH367309_Func.*` 和相关端口实现为准。
+- 当前 AFE 路径以 `SH367309` 为主，真实行为以 `sh367309.c/h` 和相关端口实现为准。
 - `firmware/comm_tool_f103ret6` 是独立的 STM32F103RET6 通信工具固件，使用其自己的 Keil 工程、地址布局和 STM32F10x StdPeriph 配置；不得与主 BMS 固件参数混用。
 - 已知需要核对的硬件差异：主工程名含 `103RCT6`，Keil `Device` 为 `STM32F103C8`，而持久化地址位于 `0x08010000` 以上且代码检查 Flash 容量至少为 128 KB。修改器件、Flash 容量、链接布局或擦除页大小前，必须核实实物丝印、容量寄存器和量产硬件，不得根据文件名或 Keil 选项单独下结论。
 - 产品型号、板号和发布版本必须从当前配置、工程文件或用户输入确认；不要仅凭目录名推断。
