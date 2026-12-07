@@ -87,7 +87,8 @@ void SOC_ConfigChanged(void)
     SocConfig next = read_config();
     uint8_t save = 0U;
     if (next.capacity_dah != s_config.capacity_dah) {
-        soc_resize(&s_soc, s_config.capacity_dah, next.capacity_dah);
+        if (s_soc.initialized) soc_resize(&s_soc, s_config.capacity_dah, next.capacity_dah);
+        else soc_set_cycles(&s_soc,&next,OtherElement.u16Soc_Cycle_times);
         save = 1U;
     }
     if (next.full_mv != s_config.full_mv || next.empty_mv != s_config.empty_mv) {

@@ -150,11 +150,34 @@ static void early_and_invalid(const SocConfig *c)
     assert(p.state.remaining_uas==11*200000 && !p.endpoint);
 }
 
+static void rtc_display_only(const SocConfig *c)
+{
+    Soc p={0};
+    SocTrips trips={0};
+    SocSample sample={.min_mv=3200,.max_mv=c->full_mv,.sum_mv=16U*3300U,.ma=-1000};
+    soc_manual(&p,c,80U,0U);
+    for (unsigned ms=0;ms<=1000;ms+=200) soc_sample(&p,c,&sample,&trips,true,ms);
+    assert(soc_percent(&p,c)==100U && p.state.percent==80U);
+    int64_t remaining=p.state.remaining_uas;
+    uint64_t discharged=p.discharged_uas;
+    soc_idle_chase(&p,c,10999U);
+    assert(p.state.percent==80U);
+    soc_idle_chase(&p,c,11000U);
+    assert(p.state.percent==81U);
+    soc_idle_chase(&p,c,201000U);
+    assert(p.state.percent==100U);
+    assert(p.state.remaining_uas==remaining && p.discharged_uas==discharged);
+    soc_manual(&p,c,50U,0U);
+    soc_idle_chase(&p,c,3600000U);
+    assert(p.state.percent==50U && soc_percent(&p,c)==50U);
+}
+
 int main(void)
 {
     SocConfig c;
     config_defaults(&c,16,false);
     voltage_endpoints(&c);
+    rtc_display_only(&c);
     voltage_edges(&c);
     early_and_invalid(&c);
     SocSample startup={.min_mv=3300,.max_mv=3300,.sum_mv=16*3300};

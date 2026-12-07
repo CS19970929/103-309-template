@@ -90,26 +90,20 @@ bool soc_ocv_valid(const SocSample *s)
 
 unsigned soc_estimate(const SocConfig *c,const SocSample *s)
 {
-    /* 无有效快照且不能可信查表时沿用旧分支的中性初值；
-     * 显式 OCV 重估由调用者先检查资格，不把 50% 当成测量值。 */
-    if (!soc_ocv_valid(s)) return 50;
-    static const struct OcvPoint {uint16_t mv; uint8_t percent;} lfp[]={
-        {2800,0},{3000,2},{3100,5},{3200,10},{3250,15},{3280,25},{3300,35},{3315,45},
-        {3330,55},{3340,65},{3350,75},{3370,85},{3400,95},{3450,98},{3500,100}
-    }, nmc[]={
-        {3000,0},{3300,5},{3450,10},{3550,20},{3650,30},{3700,40},{3750,50},{3800,60},
-        {3850,70},{3900,80},{4000,90},{4100,96},{4180,100}
-    };
-    unsigned average=s->sum_mv/c->cells;
-    const struct OcvPoint *curve=c->nmc?nmc:lfp;
-    unsigned count=c->nmc?sizeof(nmc)/sizeof(*nmc):sizeof(lfp)/sizeof(*lfp);
-    if (average<=curve[0].mv) return 0;
-    for (unsigned i=1;i<count;++i) {
-        if (average>curve[i].mv) continue;
-        unsigned span=curve[i].mv-curve[i-1].mv;
-        return curve[i-1].percent+(average-curve[i-1].mv)*(curve[i].percent-curve[i-1].percent)/span;
+    const uint16_t *curve=c->nmc?SocTable_TernaryLi:SOC_Table_LiFePO;
+    unsigned n=c->nmc?13U:15U, average, i;
+    /* The protocol window and initial OCV estimate use the same table.
+     * Ignore the trailing legacy padding. Invalid/non-rest samples use 50%. */
+    if (!c->cells || !soc_ocv_valid(s)) return 50U;
+    average=s->sum_mv/c->cells;
+    if (average>=curve[0]) return 100U;
+    for (i=0U;i+1U<n;++i) {
+        unsigned hi=curve[2U*i], lo=curve[2U*i+2U];
+        unsigned ph=curve[2U*i+1U], pl=curve[2U*i+3U];
+        if (average>=lo)
+            return pl+(average-lo)*(ph-pl)/(hi-lo);
     }
-    return 100;
+    return 0U;
 }
 
 unsigned soc_percent(const Soc *p,const SocConfig *c)
@@ -125,6 +119,16 @@ void soc_reset_endpoint(Soc *p)
     p->was_charging=false;
 }
 
+static unsigned display_target(const Soc *p,const SocConfig *c)
+{
+    unsigned target=soc_percent(p,c);
+    if (!p->endpoint) {
+        if (!target && p->state.percent) target=1U;
+        if (target==100U && p->state.percent<100U) target=99U;
+    }
+    return target;
+}
+
 /* RTC advances only an existing display correction, not the stored charge. */
 void soc_idle_chase(Soc *p, const SocConfig *c, uint32_t ms)
 {
@@ -132,11 +136,7 @@ void soc_idle_chase(Soc *p, const SocConfig *c, uint32_t ms)
     p->pending_endpoint = p->early_direction = 0;
     p->was_charging = false;
     if (!p->initialized || !p->chase_direction) return;
-    target = soc_percent(p,c);
-    if (!p->endpoint) {
-        if (!target && p->state.percent) target=1;
-        if (target==100 && p->state.percent<100) target=99;
-    }
+    target = display_target(p,c);
     if ((p->chase_direction==SOC_FULL && target<=p->state.percent) ||
         (p->chase_direction==SOC_EMPTY && target>=p->state.percent)) {
         p->chase_direction=0;
@@ -280,11 +280,7 @@ void soc_sample(Soc *p, const SocConfig *c, const SocSample *s, const SocTrips *
     p->was_charging=usable && ma<0;
 
     /* 正常积分保持 1 s 上报节拍，端点残差单独慢速追赶实时内部值。 */
-    unsigned target=soc_percent(p,c);
-    if (!p->endpoint) {
-        if (!target && p->state.percent) target=1;
-        if (target==100 && p->state.percent<100) target=99;
-    }
+    unsigned target=display_target(p,c);
     unsigned direction=target>p->state.percent?SOC_FULL:
                        target<p->state.percent?SOC_EMPTY:0;
     /* 反向电流使真实目标越过显示值时，立即结束慢速追赶，
